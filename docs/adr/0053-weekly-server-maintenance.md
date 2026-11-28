@@ -99,3 +99,6 @@
   잠금 풀림, 출력 파일 소유자만(600).
 - 이번 실행이 지나지 않은 길: Docker·Git·Tailscale을 실제로 올리는 길, Tailscale 복구, 재부팅과 `@reboot` 이어 하기 — 올릴 것과 재부팅 필요가 없었음. 시험(`test_maintenance_script.py`)으로만
   봤고, 처음 그 길을 지나는 토요일의 보고로 확인한다(위 '확인하지 못한 것').
+- 22:14 KST(사용자 승인) 서버 ubuntu crontab에 두 줄 등록 — `30 8 * * 6 …/maintenance.sh`·`@reboot …/maintenance.sh --after-reboot`(기존 다섯 줄 그대로, 등록 전 사본
+  `backups/crontab-before-maintenance-20261128.bak`). cron과 같은 최소 환경(`PATH=/usr/bin:/bin`)에서 `--dry-run`과 표시 파일 없는 `--after-reboot`(아무것도 하지 않고 0)를 확인.
+  첫 자동 실행은 2026-12-05 17:30 KST — 18:30까지 보고가 없으면 비상용 22로.
