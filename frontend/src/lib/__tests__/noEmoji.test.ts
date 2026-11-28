@@ -151,6 +151,13 @@ function repoFiles(dir: string, pattern: RegExp, skip: Set<string>, out: string[
 }
 
 describe("저장소 스크립트·문서에 이모지가 없다", () => {
+  it("프로젝트 스킬 셋의 SKILL.md가 아래 검사 목록에 들어 있다 — 폴더를 못 찾아 조용히 통과하지 않게(프로젝트 스킬 계획 단계 2)", () => {
+    expect(existsSync(SKILLS)).toBe(true);
+    const scanned = repoFiles(SKILLS, /\.md$/, new Set());
+    const expected = ["vultr-deploy", "qa-measure", "deliver-main"].map((name) => join(SKILLS, name, "SKILL.md"));
+    expect(expected.filter((path) => !scanned.includes(path))).toEqual([]);
+  });
+
   it("Makefile·scripts·compose·env 예시·README·CLAUDE.md·docs(지난 기록 제외)의 줄에 그림 문자·국기·이형 선택자가 없다", () => {
     const files = [
       ...REPO_FILES.map((name) => join(REPO, name)),
