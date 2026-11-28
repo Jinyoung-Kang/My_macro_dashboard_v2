@@ -114,6 +114,8 @@ const CASES: Case[] = [
   { name: "regimeLog", before: `/api/analytics/regime/log?limit=${"90"}`, after: endpoints.insight.regimeLog(90) },
   { name: "regimeTrackRecord", before: `/api/analytics/regime/track-record?asset=${encodeURIComponent("069500.KS")}`,
     after: endpoints.insight.regimeTrackRecord("069500.KS") },
+  { name: "eventReaction", before: `/api/analytics/event-reaction?x=${encodeURIComponent("etf:UUP")}&y=${encodeURIComponent("etf:XLRE")}&move=5&direction=abs&threshold=2.5`,
+    after: endpoints.insight.eventReaction({ x: "etf:UUP", y: "etf:XLRE", move: "5", direction: "abs", threshold: "2.5" }) },
   { name: "cot.asset", before: `/api/cot/asset?name=${encodeURIComponent("S&P 500 E-Mini")}`,
     after: endpoints.positioning.cotAsset("S&P 500 E-Mini") },
   { name: "cot.extremes",
@@ -395,6 +397,6 @@ describe("docs/API.md 백엔드 표와 대조", () => {
     const paths = [...strings, ...CASES.map(({ after }) => after)].map(documentedForm);
     expect(paths.filter((path) => !documented.has(path))).toEqual([]);
     // 경로를 만드는 함수는 모두 위 CASES에 한 줄 이상 있습니다. 새 함수를 만들었다면 CASES에 추가하고 이 숫자를 고치세요.
-    expect(functions).toBe(85);
+    expect(functions).toBe(86);
   });
 });

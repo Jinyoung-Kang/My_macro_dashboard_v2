@@ -20,6 +20,7 @@ import { EMPTY, formatNumber, withMinusSign } from "@/lib/format";
 import { correlationEstimated, correlationStrength } from "@/lib/correlation";
 import type { CorrelationResponse, SeriesRef } from "@/lib/types";
 import { endpoints } from "@/lib/endpoints";
+import { EventReactionSection } from "./EventReactionSection";
 
 /** 비교 방식 고르기의 선택지 — 고른 쌍 속성의 '방식' 글도 이 이름을 씁니다. */
 const MODES = [
@@ -85,6 +86,8 @@ function seriesItems(ref: SeriesRef | null): PropertyItem[] {
  * <p>칸 틀(작업대 실행 명세 §7 — 고른 쌍 검사): 왼쪽 '비교할 지표'(고르기 다섯), 가운데 KPI 띠(상관계수·표본 수)·주의 글·롤링 상관·산점도, 오른쪽 '고른 쌍' 속성.
  * 넓은 화면(xl)은 세 칸, lg는 '고른 쌍'이 가운데 아래, 좁은 화면은 한 칸(고르기 → 결과 → 고른 쌍). 상관 행렬(발산 팔레트)은 두지 않습니다 —
  * 상관 API가 한 쌍씩만 계산해(계열 20개면 190번 요청) 행렬 경로가 없습니다(새 API는 별도 결정).
+ *
+ * <p>그 아래 구역 '크게 움직인 뒤'(ADR 0054)는 X가 정해 둔 크기 이상 움직인 날 뒤 Y의 1·4·13주 수익률입니다 — {@link EventReactionSection}.
  */
 export default function CorrelationPage() {
   const catalog = useApi<{ series: SeriesRef[] }>(endpoints.insight.series);
@@ -265,6 +268,9 @@ export default function CorrelationPage() {
 
         {!loading && !data && <EmptyState message="지표를 고르면 계산합니다." />}
       </SplitPane>
+
+      {/* 사건 뒤 반응(ADR 0054) — 위 상관 구역과 따로 읽고(자기 계열 목록·10년 누적 이력), 자기 고르기를 가집니다. 화면 폭 전체(표가 아홉 칸). */}
+      <EventReactionSection />
     </div>
   );
 }

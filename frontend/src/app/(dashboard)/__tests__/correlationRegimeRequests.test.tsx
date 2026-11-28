@@ -68,15 +68,19 @@ const CORRELATION = endpoints.insight.correlation({ x: "liquidity:net", y: "etf:
 const REGIME = endpoints.insight.regime("5");
 const REGIME_LOG = endpoints.insight.regimeLog(60);
 const TRACK_SPY = endpoints.insight.regimeTrackRecord("SPY");
+// 사건 뒤 반응 구역(ADR 0054) — 목록과 기본 조합의 계산.
+const EVENT_OPTIONS = endpoints.insight.eventReactionOptions;
+const EVENT_DEFAULT = endpoints.insight.eventReaction({ x: "fred:DGS10", y: "etf:QQQ", move: "1", direction: "up", threshold: "10" });
 
 describe("상관 화면의 요청", () => {
-  it("열 때 계열 목록과 상관을 한 번씩 함께 부르고, 자동 갱신은 상관만 5분마다", async () => {
+  it("열 때 계열 목록·상관·사건 뒤 반응(목록과 계산)을 한 번씩 함께 부르고, 자동 갱신은 상관 5분·사건 뒤 반응 계산 10분", async () => {
     render(<CorrelationPage />);
-    // 둘 다 끝나지 않는 요청인데도 둘이 함께 나갑니다 — 계열 목록을 받은 뒤에 상관을 부르지 않습니다.
-    await waitFor(() => expect(calledPaths()).toHaveLength(2));
-    expect(counts()).toEqual({ [SERIES]: 1, [CORRELATION]: 1 });
+    // 모두 끝나지 않는 요청인데도 함께 나갑니다 — 계열 목록을 받은 뒤에 상관을, 사건 목록을 받은 뒤에 계산을 부르지 않습니다(기본 조합은 목록에 있는 값).
+    await waitFor(() => expect(calledPaths()).toHaveLength(4));
+    expect(counts()).toEqual({ [SERIES]: 1, [CORRELATION]: 1, [EVENT_OPTIONS]: 1, [EVENT_DEFAULT]: 1 });
 
-    expect(await refreshTimers()).toEqual({ 300_000: [CORRELATION] });
+    // 사건 목록은 다시 읽지 않습니다(계열·임계값은 배포 때만 바뀜).
+    expect(await refreshTimers()).toEqual({ 300_000: [CORRELATION], 600_000: [EVENT_DEFAULT] });
   });
 
   it("지표 X를 바꾸면 상관만 한 번 더 — 계열 목록은 다시 읽지 않는다", async () => {
@@ -95,7 +99,7 @@ describe("상관 화면의 요청", () => {
 
     const next = endpoints.insight.correlation({ x: "fred:NFCI", y: "etf:QQQ", window: "60", years: "3", mode: "change" });
     await waitFor(() => expect(counts()[next]).toBe(1));
-    expect(counts()).toEqual({ [SERIES]: 1, [CORRELATION]: 1, [next]: 1 });
+    expect(counts()).toEqual({ [SERIES]: 1, [CORRELATION]: 1, [next]: 1, [EVENT_OPTIONS]: 1, [EVENT_DEFAULT]: 1 });
   });
 });
 
