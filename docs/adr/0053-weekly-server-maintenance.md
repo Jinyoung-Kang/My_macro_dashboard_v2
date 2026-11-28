@@ -90,3 +90,12 @@
 - 확인하지 못한 것(2026-11-28): Tailscale 패키지를 올릴 때 `tailscale serve` 설정과 `accept-dns=false`가 유지되는지(첫 실제 실행에서 봄 — 어긋나면 복구 한 번이 고침),
   브라우저 이미지의 `apt-get upgrade`가 Chrome 설치가 남긴 Google 저장소까지 올리는지(그러면 Chrome도 그날 오름 — 판을 고정하지 않으므로 같은 뜻), 서버의 needrestart 판이 `-b -r l`을
   받는지(미리 보기에서 봄).
+
+## 기록 — 2026-11-28 첫 실제 실행(사용자가 지켜봄, cron 등록 전)
+
+- 배포 21:19 KST `main@c64ad970`(CI 6/6) 뒤 서버 `--dry-run`: 파일(`backups/`·`.git/index`)·syslog 변화 없음, 점검 넷 통과, 보류는 배포판 패키지 하나.
+- 21:44 KST `sudo systemd-run --uid=ubuntu … maintenance.sh`로 손으로 한 번: 7분 27초, 단계 0~7 모두 ✓ — 올릴 Docker·Git·Tailscale 없음, 이미지는 OS 패키지 층을 그날 값으로 새로
+  만들어 다시 기동(컨테이너 여섯 건강), Tailscale 확인 넷 통과(복구 안 씀), 재부팅 필요 없음, 기동 뒤 5분의 ERROR 1줄(수집기의 평소 출처 응답 줄), 운영 봇 보고 한 통(미발송 기록 없음),
+  잠금 풀림, 출력 파일 소유자만(600).
+- 이번 실행이 지나지 않은 길: Docker·Git·Tailscale을 실제로 올리는 길, Tailscale 복구, 재부팅과 `@reboot` 이어 하기 — 올릴 것과 재부팅 필요가 없었음. 시험(`test_maintenance_script.py`)으로만
+  봤고, 처음 그 길을 지나는 토요일의 보고로 확인한다(위 '확인하지 못한 것').
