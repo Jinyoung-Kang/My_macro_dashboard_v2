@@ -1,0 +1,92 @@
+name: 주간 의존성 점검
+
+# ADR 0053 단계 2. push 때 도는 CI(ci.yml)의 점검은 실패해도 빌드를 막지 않아(continue-on-error) 공시가 있어도 초록이고, Maven은 점검이
+# 없었습니다. 이 워크플로는 일정(월 08:00 KST)과 손으로만 돌고, 확인하지 않은 공시가 있거나 점검이 오류로 끝나면 빨강입니다 —
+# GitHub이 cron 줄을 마지막으로 고친 사용자에게 알립니다. 확인하고 보류한 공시는 scripts/qa/dep-audit-ack.txt(빨강으로 만들지 않고
+# 실행 요약에 매주 남김). Dependabot(.github/dependabot.yml — 보안 PR만)이 보지 못하는 고정판(constraints.txt·sidecar/pinned.txt)과
+# Maven 간접 의존성을 여기서 봅니다. 공개 저장소에서 60일 동안 활동이 없으면 GitHub이 일정을 끕니다.
+on:
+  schedule:
+    - cron: "0 23 * * 0"   # 일 23:00 UTC = 월 08:00 KST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip:
+    name: 수집기 고정판 (pip-audit)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: pip-audit (constraints.txt · sidecar/pinned.txt)
+        working-directory: collector
+        run: |
+          pip install pip-audit==2.10.1
+          ignore=()
+          while read -r eco id _; do
+            if [ "$eco" = pip ] && [ -n "$id" ]; then ignore+=(--ignore-vuln "$id"); fi
+          done < <(grep -Ev '^[[:space:]]*(#|$)' ../scripts/qa/dep-audit-ack.txt)
+          set +e
+          pip-audit --disable-pip --no-deps -r constraints.txt -r sidecar/pinned.txt "${ignore[@]}" > pip-audit.out 2>&1
+          rc=$?
+          cat pip-audit.out
+          {
+            echo "### 수집기 고정판(pip-audit) — 종료 코드 $rc (보류 목록 ${#ignore[@]}칸)"
+            echo '```'
+            tail -n 60 pip-audit.out
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+  npm:
+    name: 화면 운영 의존성 (npm audit)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: npm audit (--omit=dev, high 이상)
+        working-directory: frontend
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high > npm-audit.out 2>&1
+          rc=$?
+          cat npm-audit.out
+          {
+            echo "### 화면 운영 의존성(npm audit, high 이상) — 종료 코드 $rc"
+            echo '```'
+            tail -n 60 npm-audit.out
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+
+  maven:
+    name: 백엔드 런타임 의존성 (Advisory DB)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: scripts/qa/dep-advisories.sh (0 공시 없음 · 1 공시 · 2 조회 실패 — QA-1043)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          bash scripts/qa/dep-advisories.sh > dep-advisories.out 2>&1
+          rc=$?
+          grep -v '^✓ ' dep-advisories.out
+          {
+            echo "### 백엔드 런타임 의존성(GitHub Advisory DB) — 종료 코드 $rc"
+            echo '```'
+            grep -v '^✓ ' dep-advisories.out | tail -n 60
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
