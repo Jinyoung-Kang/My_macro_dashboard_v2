@@ -195,4 +195,5 @@
   설정 키 `briefing.afterCloseMinutes`(한국 `kr.`)는 `PaperSettingKeys`에서 확인했다.
 - 시험 더함: `collector/tests/test_project_skills.py` — 스킬 셋이 셋, 머리 칸을 YAML로 읽어 키가 `name`·`description`뿐이고 `name` = 폴더 이름, SKILL.md 60줄 안.
 - README 폴더 구조에 `.claude/skills/` 한 줄(폴더 구조가 바뀌면 README — 전역 규칙. 단계 4는 CLAUDE.md만 고치므로 지금).
-- 시험: `make test` 전체를 `7f81de06`에서 돌렸고(아래), 그 뒤 문서·스킬만 고친 커밋은 그 문서를 읽는 시험(수집기 아홉 파일 379 통과·25 건너뜀, `noEmoji.test.ts`)만 다시 돌렸다.
+- 시험: `make test` 전체를 `7f81de06`에서 — 수집기 3,924 통과·40 건너뜀 · 백엔드 4,192 · 프런트 523파일 5,176 통과. 그 뒤 문서·스킬만 고친 커밋은 그 문서를 읽는 시험
+  (수집기 아홉 파일 379 통과·25 건너뜀 — 새 `test_project_skills.py` 포함, `noEmoji.test.ts`)만 다시 돌렸다. 서버 코드가 바뀌지 않아 배포하지 않는다.
