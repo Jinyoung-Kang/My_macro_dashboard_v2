@@ -71,14 +71,12 @@ def test_QA1043_공시가_없으면_모두_통과로_찍고_0으로_끝난다(re
         "org.example:alpha@1.0.0", "org.example:beta@2.1.0", "org.example:gamma@3.2.1"]
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1043 재현 — 수정 전에는 공시가 있어도 0으로 끝남")
 def test_QA1043_공시가_있는_의존성이_있으면_1로_끝난다(repo):
     result = _run(repo, FAKE_VULN="org.example:beta@2.1.0")
     assert "✗ org.example:beta:2.1.0" in result.stdout and "GHSA-xxxx-yyyy-zzzz" in result.stdout
     assert result.returncode == 1
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1043 재현 — 수정 전에는 조회 실패를 공시 없음(✓)으로 찍고 0으로 끝남")
 def test_QA1043_Advisory_API를_부르지_못하면_통과로_찍지_않고_2로_끝난다(repo):
     result = _run(repo, FAKE_GH_FAIL="org.example:gamma@3.2.1")
     assert "✓ org.example:gamma:3.2.1" not in result.stdout
@@ -86,7 +84,6 @@ def test_QA1043_Advisory_API를_부르지_못하면_통과로_찍지_않고_2로
     assert result.returncode == 2
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1043 재현 — 수정 전에는 의존성 목록을 만들지 못하면 1(공시와 구분되지 않음)")
 def test_QA1043_의존성_목록을_만들지_못하면_2로_끝난다(repo):
     result = _run(repo, FAKE_MVN_FAIL="1")
     assert result.returncode == 2
