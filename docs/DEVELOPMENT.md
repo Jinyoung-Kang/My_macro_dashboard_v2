@@ -115,6 +115,37 @@ make smoke ARGS="--no-flows --only /liquidity --block '*/api/liquidity*'"   # �
   `QA_PROJECT=my_macrodash_v2_qa_login bash scripts/qa/qa-stack.sh down`(그 프로젝트의 볼륨만 지움) → 본 스택 `compose start`. 새 DB에는 보안 공지 씨앗이 없어 화면 전체(58개)는 본 스택에서 봅니다.
 - 순수 함수(인자·판정·가드) 시험은 `node --test scripts/qa/ui-smoke.test.js`이고 `make test-frontend`와 CI가 돌립니다.
 
+### 성능·화면 측정 도구 (QA 스택)
+
+모두 QA 스택(`bash scripts/qa/qa-stack.sh up` — 로그인 없는 모드 `QA_NO_LOGIN=1`도 됨)을 대상으로 합니다. 부하·장애·브라우저 시험은 로컬 스택(3002/8082/8002/5434)이나 운영 서버에 하지 않습니다(CLAUDE.md 절대 규칙).
+결과 파일·캡처에는 화면 글이 들어 있어 커밋하지 않습니다(작업 폴더·임시 폴더에만).
+
+| 알고 싶은 것 | 도구 | 쓰는 법 |
+|---|---|---|
+| 단발 API 응답 시간 | `ENV_FILE=.env.qa bash scripts/bench-api.sh` | 경로마다 7회 중앙값 |
+| 여러 명이 함께 부를 때 | `bash scripts/qa/k6/core-get.sh` | 11경로 혼합 1·5·20·50명 + 컨테이너 자원 |
+| 화면 점수(Lighthouse) | `bash scripts/qa/lighthouse.sh <출력 폴더> [N=3]` | 일곱 화면 N회 중앙값, 임시 폴더에서 실행, `BLOCK='*/api/info/sources*'`로 요청 막기 |
+| 화면마다 API 요청·CLS·LCP·긴 작업·DOM 수 | `node scripts/qa/page-apis.js --base http://127.0.0.1:13002 --out <JSON>` | 데스크톱·모바일. `--routes <파일>`(기본 `ui-audit-routes.txt`), `--block`, `--rate 4`면 CPU 4배 감속, `--fulfill <JSON> --local live.priceRefreshSeconds=0`이면 외부가 막힌 QA에서 응답을 바꿔 끼워 '출처가 정상일 때'의 화면을 잼 — 합성 응답은 `python3 scripts/qa/perf-seed.py detail` |
+| 경로마다 실행 문장 수·DB 시간 | `bash scripts/qa/sql-replay.sh <GET 목록> <폴더>` | |
+| 외부가 응답하지 않을 때 붙잡히는 경로 | `[FRESH=each] bash scripts/qa/hang-test.sh <GET 목록>` | 외부 대기 상한을 볼 때는 `FRESH=each`로 경로마다 수집기·백엔드를 다시 띄워 기억·호스트 잠금을 비움, `TARGET=collector`면 수집기 `/live/…`를 바로 |
+| 운영 규모 합성 자료 | `scripts/qa/perf-seed.py` | 보안 공지·버전 목록·13F 즐겨찾기, `feed`는 검색 피드 약 2,750줄, `detail`은 DB에 넣지 않는 합성 정상 응답 — 쓰는 법은 파일 머리 |
+| 화면 안 이동 시간 | `node scripts/qa/nav-timing.js --base http://127.0.0.1:13002` | 감속 없음·CPU 4배 다섯 번 중앙값 |
+| 처음 열 때 React가 그리는 컴포넌트·횟수 | `node scripts/qa/render-profile.js --base …` | 시간은 `next build --profile --no-mangling` 빌드에서만 |
+| 화면 감사(12px·누름 자리·넘침·대비·알약) | `node scripts/qa/ui-audit.js --base http://127.0.0.1:13002 --widths 390,1024,1440 --out <작업 폴더>` | 의존성 없는 머리 없는 크롬, 로그인 없는 모드 스택에. `--only <경로 일부>`. 작업대 개편 전후 비교 — [화면 감사 기록](qa/2026-11-16-workbench-ui-audit.md) |
+| 화면이 깨지지 않았는지(58개 + 흐름 다섯) | `make smoke` | 위 [브라우저 연기 시험](#브라우저-연기-시험-make-smoke) |
+
+### CI와 같은 판(JDK 21)으로 재기
+
+이 PC의 JDK는 25이고 CI는 Temurin 21입니다(CLAUDE.md '이 환경의 함정'). JDK 판에 따라 다른 컴파일 오류는 한쪽에서만 보입니다(`80db4ae` — 그때 맥 Homebrew JDK 27에서
+익명 `LinkedHashMap` 안의 `Entry`가 `Map.Entry`로 풀린 이름 충돌). CI와 같은 판으로 재려면 저장소 전체를 풀고(백엔드 폴더만 풀면 `../db/migrations`·수집기 대조 파일이 없어 실패)
+컨테이너에서 돌립니다. 테스트 DB는 로컬 postgres(5434)의 `macrodash_test`라 `make test-backend`와 겹쳐 돌리지 않습니다.
+
+```bash
+git archive HEAD | tar -x -C <임시>
+docker run --rm --network host -u 1000:1000 -e HOME=/tmp -e TEST_DATABASE_URL=jdbc:postgresql://localhost:5434/macrodash_test \
+  -v <임시>:/w -v $HOME/.m2:/m2 -w /w/backend maven:3.9-eclipse-temurin-21 mvn -B -Dmaven.repo.local=/m2/repository verify
+```
+
 ### 시험 없는 자리 목록 (`make coverage`)
 
 ```bash
@@ -352,6 +383,7 @@ frontend/src/
   GitHub이 메일로 알립니다(cron 줄을 마지막으로 고친 사람에게). push 때 도는 CI의 점검은 그대로 경고만 합니다.
 - **확인하고 보류한 공시**는 `scripts/qa/dep-audit-ack.txt`에 한 줄씩(생태계 · 공시 번호 · 결함 번호 · 결정 날짜 · 까닭) — 빨강으로 만들지 않고 실행 요약에 매주 남깁니다.
   줄은 사용자가 보류를 정한 뒤에만 더하고, 판을 올리면 지웁니다(npm audit은 거르는 길이 없어 해당 없음).
+- 주간 점검이 빨강이면 공시를 보고 고치거나(판 올림 — 위 Dependabot 처리와 같은 길), 사용자가 보류를 정하면 위 보류 목록에 한 줄. Dependabot 커밋을 그대로 main에 올리지 않습니다(CLAUDE.md '전달 방식').
 
 ## 5. Git
 
@@ -519,6 +551,16 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
   컨테이너에서 닿는 것입니다. 닫으려면 그 서비스를 tailnet·루프백 주소에만 듣게 하거나 망 수준 방화벽(계획서 D-11의 (가))을 둡니다 — 서버 설정이라 결정 뒤에.
 
 ### 배포
+
+배포 창 — 아래를 피해 고릅니다(시각은 정해 둔 곳에서 읽음 — 모의 매매 설정의 시각은 숫자를 외우지 말고 지금 설정을 봅니다):
+
+| 피할 것 | 언제 | 정해 둔 곳 |
+|---|---|---|
+| 한국 거래 창(실제 매매가 꺼져 있지 않으면 `deploy.sh`가 멈춤) | 평일 08:45~15:35 KST, 장 시간 변경일은 `kr.calendar.openTimeOverrides` | 아래 '배포' 둘째 항목 |
+| 미국 정규장(장중 감시·고정 장중 판단) | 09:30~16:00 ET — KST로 23:30~06:00(서머타임 22:30~05:00). 조기 폐장일(독립기념일 전날·추수감사절 다음 날·12-24)은 13:00 ET 마감 | `backend/…/analytics/UsMarketCalendar.java`(휴장일·`closeTime`) |
+| 정기 결정·장중 판단 고정 시각·마감 브리핑 | 설정 `decisionTimeKst`·`decisionBeforeOpenMinutes`·`intradayFixed`·`briefing.afterCloseMinutes`(한국은 `kr.`) | [ADR 0039](adr/0039-fixed-intraday-preopen-briefing.md), 화면의 모의 매매 설정 |
+| 주간 복기 | 일요일 21:00(미국)·22:00(한국) KST | `backend/…/feature/paper/PaperReviewJob.java` |
+| 서버 cron | 백업 매일 08:00·일 23:00 · 재부팅 점검(디스크 점검 포함) 16:10 · 버전 목록 16:20·07:20 · 백업 복원 확인 토 09:30 · 주간 유지보수 토 17:30(KST) | 아래 '백업'·'재부팅 뒤 확인'·'디스크'·'버전 목록'·'백업 복원 확인'·'주간 유지보수' |
 
 ```bash
 git clone git@github-v2:Jinyoung-Kang/My_macro_dashboard_v2.git ~/My_macro_dashboard_v2   # 서버(ubuntu), 처음 한 번 — 폴더 이름 고정
@@ -787,7 +829,7 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
 `https://ubuntu.com/pro/attach`에 입력합니다(토큰을 명령 인자·파일에 적지 않음).
 
 재부팅이 필요해지면(`/var/run/reboot-required`) 또는 Livepatch가 지금 커널을 지원하지 않거나 점검·적용이 실패하거나 지원 기한이 30일 안이거나 마지막 점검이
-48시간보다 오래되면 `scripts/vultr/reboot-check.sh`가 매일 16:10 KST에 운영 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`)으로 사유·패키지·권장 재부팅
+48시간보다 오래되면 `scripts/vultr/reboot-check.sh`가 매일 16:10 KST에(알리기만 — 재부팅은 사람이 권장 창 16:00~22:00 KST에, [ADR 0023](adr/0023-vultr-deployment.md)) 운영 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`)으로 사유·패키지·권장 재부팅
 시각과 할 일('실행:' — 재부팅이면 아래 재부팅·확인·DNS 복구 명령, Livepatch만이면 확인 명령, 2026-11-13)을 한 통 보냅니다(같은 날 같은 글은 한 번, 이상이 없으면
 보내지 않음 — syslog `journalctl -t my-macro-reboot-check`). Livepatch 상태는 root가 아니면 `sudo -n`으로 읽고(cron에는 사용자 세션 버스가 없어 root가 아닌 사용자의 snap 실행이 실패함 — QA-417 후속), 세 번까지 다시 묻고, 끝내 못 읽으면 마지막 오류의 첫 줄을 사유에 적습니다(QA-417). 그래서 서버의 ubuntu에는 비밀번호 없는 sudo가 있어야 합니다(`bootstrap.sh`). 같은 판정을 `deploy.sh` 끝 요약과 서버의
 `make status`가 한 줄로 찍습니다. cron 등록(서버 ubuntu — 서버 시간대는 UTC, 여러 번 돌려도 한 줄):
