@@ -128,3 +128,6 @@
 - 지키는 시험: `collector/tests/test_ci_config.py`(Dependabot 네 생태계·한도 0·보안 묶음·docker 없음, 주간 점검의 일정·권한·job 셋·`continue-on-error` 없음),
   `collector/tests/test_dep_advisories_script.py`(끝 코드 0·1·2, 보류 목록, 목록 파일 모양).
 - 확인하지 못한 것: pip 보안 PR이 `requirements.txt`만 고칠 때 `constraints.txt`와 어긋나는지(D에서 맞춤), pip-audit의 `--ignore-vuln`이 별칭(같은 공시의 다른 번호)까지 맞추는지(지금 pip 보류 줄은 없음).
+- 반영 `main@63b6bf2b`(CI 6/6). 같은 날 주간 의존성 점검을 손으로 한 번(실행 46152957680): 세 job 모두 초록 — npm 0건, pip 0건, Maven 런타임 85개 가운데 공시 0 · 확인하고 보류 1(QA-264) · 조회 실패 0.
+- 남는 위험(같은 날 확인): Dependabot이 고친 판으로 가는 갱신 경로를 찾지 못하면 PR 없이 실패로 끝나고 알림만 남는다 — 2026-11-01~06의 `minimatch`(eslint 경유 개발 의존성) 보안 업데이트
+  여섯 번이 모두 `security_update_not_possible`이었다(그 알림은 뒤에 손으로 고쳐 닫힘). 주간 점검의 npm audit은 운영 의존성만 보므로(`--omit=dev`) 개발 의존성의 공시는 Dependabot 알림 쪽에서 본다.
