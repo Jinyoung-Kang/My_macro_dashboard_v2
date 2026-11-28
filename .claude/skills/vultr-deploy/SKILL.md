@@ -12,7 +12,7 @@ description: 운영 서버(Vultr)에 배포하거나 배포 뒤 확인할 때의
 - 서버에서 `make up`을 쓰지 않는다 — `bash scripts/vultr/deploy.sh`.
 - 실제 매매는 끄기(`POST /api/realtrade/disable`) 말고 켜기류 API(enable·update·resume)를 부르지 않는다.
 - 운영 DB로 테스트하지 않는다. 실제 계좌 자료를 로그·커밋·QA 기록·텔레그램에 넣지 않는다.
-- Vultr ID·IP·tailnet 이름·버킷 이름은 `.env`·메모리에만 둔다 — 보고·문서·커밋에 적지 않는다.
+- Vultr ID·IP·tailnet 이름·버킷 이름은 `.env`·메모리에만 둔다.
 - AWS 계정의 포트폴리오 데모(portfolio-*)를 건드리지 않는다.
 
 ## 1. 배포 창
@@ -30,10 +30,8 @@ description: 운영 서버(Vultr)에 배포하거나 배포 뒤 확인할 때의
 ## 3. 실행
 
 - 접속은 §7 '접속'(tailnet 주소는 `.env`·메모리).
-- `deploy.sh`는 수 분 걸린다. 짧은 시간 제한의 ssh 안에서 돌리지 말고 넉넉한 제한으로 뒤에서 돌려 로그를 읽는다 —
-  `timeout 2400 ssh -o BatchMode=yes -o ServerAliveInterval=30 ubuntu@<tailnet 주소> 'bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh'`.
-  중간에 끊기면 서버 폴더는 새 main인데 컨테이너는 옛 이미지다(§7 '배포').
-- 거래 창 가드로 멈추면 창이 지난 뒤 다시 돌린다.
+- PC에서 돌리는 법은 §7 '배포'의 'PC에서 돌릴 때' — 빌드가 수 분 걸려 넉넉한 시간 제한으로 뒤에서 돌리고 로그를 읽는다.
+- 거래 창 가드로 멈추면 창이 지난 뒤 다시 돌린다(§7 '배포').
 
 ## 4. 배포 뒤 확인 (읽기만)
 

@@ -243,6 +243,7 @@ make down            # 정지
 
 ```
 .
+├── .claude/skills/     Claude Code 프로젝트 스킬 — 배포·QA 측정·main 반영 점검표(원본은 docs/DEVELOPMENT.md를 가리킴)
 ├── collector/          Python · FastAPI — 외부 데이터 수집
 │   ├── app/
 │   │   ├── tasks/           수집 태스크(주제별 모듈)·목록(registry)·실행기(runner: 합치기·시간 상한)

@@ -189,3 +189,10 @@
 - 시험: `noEmoji.test.ts`에 '스킬 셋의 SKILL.md가 검사 목록에 들어 있다'(폴더를 못 찾아 조용히 통과하지 않게). 음성 대조 — `qa-measure` 제목에 그림 문자를 넣으면
   `.claude/skills/qa-measure/SKILL.md:6: U+1F9EA`로 실패, 되돌리면 통과.
 - 공개 저장소: 스킬에는 서버 주소·tailnet 이름·식별자 대신 `<tailnet 주소>`·"`.env`·메모리"라고만 적었다. 스킬은 경로를 적어 `git add`.
+- 검토 뒤 고침(같은 단계): `vultr-deploy`의 '짧은 시간 제한의 ssh 안에서 돌리지 말 것'은 출처가 없어 §7 '배포'에 'PC에서 돌릴 때' 줄(넉넉한 시간 제한·뒤에서·로그, 끊기면 폴더만 새 main)을
+  두고 스킬은 가리키기만 한다. `qa-measure`의 '하지 않는 것'은 CLAUDE.md 문구 그대로로 줄였고(덧붙인 '운영 서버'·'그쪽 QA 스택' 뺌), 화면만 다시 빌드하는 줄에 '같은 모드 접두어'를
+  적었다(접두어가 다르면 `qa-stack.sh`가 다른 compose 파일 묶음을 씀). `page-apis.js`·`ui-audit.js`가 로그인 없는 모드 전용인 것은 두 스크립트 머리에서 확인했다.
+  설정 키 `briefing.afterCloseMinutes`(한국 `kr.`)는 `PaperSettingKeys`에서 확인했다.
+- 시험 더함: `collector/tests/test_project_skills.py` — 스킬 셋이 셋, 머리 칸을 YAML로 읽어 키가 `name`·`description`뿐이고 `name` = 폴더 이름, SKILL.md 60줄 안.
+- README 폴더 구조에 `.claude/skills/` 한 줄(폴더 구조가 바뀌면 README — 전역 규칙. 단계 4는 CLAUDE.md만 고치므로 지금).
+- 시험: `make test` 전체를 `7f81de06`에서 돌렸고(아래), 그 뒤 문서·스킬만 고친 커밋은 그 문서를 읽는 시험(수집기 아홉 파일 379 통과·25 건너뜀, `noEmoji.test.ts`)만 다시 돌렸다.

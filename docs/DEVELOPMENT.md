@@ -568,6 +568,9 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
 ```
 
 - 순서: main fast-forward → 버전 → backend → frontend → collector → browser 하나씩 빌드(4 GB) → 배포 전 DB 덤프 → 기동 → 스키마 → caddy 다시 만들기 → 정리.
+- PC에서 돌릴 때: 빌드가 수 분 걸리므로 넉넉한 시간 제한으로 뒤에서 돌리고 로그를 읽습니다 —
+  `timeout 2400 ssh -o BatchMode=yes -o ServerAliveInterval=30 ubuntu@<tailnet 주소> 'bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh' > <로그> 2>&1`.
+  ssh가 도중에 끊기면 배포도 멈춰, 아래 가드로 멈춘 때처럼 서버 폴더는 새 `main`인데 컨테이너는 옛 이미지입니다 — 다시 배포하면 됩니다.
   `bash scripts/vultr/deploy.sh --no-fetch`는 코드를 받지 않고 서버 폴더의 판 그대로 다시 빌드·기동합니다(서버에서 고친 파일이 없고 `main`일 때만 — 주간 유지보수가 이 길만 씀, ADR 0053).
   겹쳐 돌지 않게 `backups/.deploy.lock`을 쥐고(다른 배포나 주간 유지보수가 돌면 멈춤), 성공한 끝에 그 커밋을 `backups/.last-deploy-ok`에 남깁니다.
   이미지 안 OS 패키지 층(backend·frontend `apk upgrade`, collector·browser `apt-get upgrade`)은 `--build-arg OS_PKG_REFRESH`(기본 ISO 주 — 환경변수로 바꿈)가 바뀐 뒤 첫 빌드에서 새로 만들어집니다
