@@ -24,7 +24,7 @@ description: QA 스택으로 성능·화면을 재거나 브라우저로 시험�
   작업 폴더의 코드로 빌드한다. 화면만 다시 빌드할 때는 띄울 때와 **같은 모드 접두어**로 `[QA_NO_LOGIN=1] bash scripts/qa/qa-stack.sh compose build frontend` →
   `[QA_NO_LOGIN=1] bash scripts/qa/qa-stack.sh compose up -d frontend`(접두어가 다르면 다른 compose 파일 묶음으로 다시 만들어짐).
 - 자료: 로컬 `make backup`으로 뜬 덤프를 `bash scripts/qa/qa-stack.sh restore F=<파일>`(실제 매매·ISA 표는 비움).
-- 씨앗: `scripts/qa/smoke-seed.sql`(`make smoke`가 넣음), `scripts/qa/security-seed.sql`(보안 공지 상세 `/security/900001`), `scripts/qa/perf-seed.py`(운영 규모 합성).
+- 씨앗: `scripts/qa/smoke-seed.sql`·`scripts/qa/security-seed.sql`(13F 즐겨찾기·보안 공지 상세 `/security/900001` — 둘 다 `make smoke`가 넣음), `scripts/qa/perf-seed.py`(운영 규모 합성).
 
 ## 2. 도구 고르기
 

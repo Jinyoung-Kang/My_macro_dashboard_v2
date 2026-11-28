@@ -211,8 +211,10 @@ test-frontend: ## 화면 자가검증 + 훅 테스트 + 린트 + 빌드(타입 �
 # 브라우저 연기 시험(품질 개선 계획 2026-11-27 P1) — 떠 있는 QA 스택(.env.qa의 화면 포트, 기본 13002)의 화면을 실제 크롬으로 열어 단언합니다.
 # make test에 넣지 않습니다(스택과 크롬이 필요, CI job도 아직 없음). 로컬 스택(3002)·운영 서버는 대상이 아닙니다 — 스크립트가 포트로 거절합니다.
 # 먼저 씨앗(가짜 CIK 즐겨찾기로 상한을 채움)을 QA DB에 넣습니다. 인자는 ARGS로: make smoke ARGS="--only /paper --no-flows"
-smoke: ## 브라우저 연기 시험 — QA 스택의 화면 58개를 열어 단언 + 흐름 다섯(QA 스택이 떠 있어야 함)
+smoke: ## 브라우저 연기 시험 — 씨앗 둘(13F 즐겨찾기·보안 공지)을 넣고 QA 스택의 화면 58개를 열어 단언 + 흐름 다섯(QA 스택이 떠 있어야 함)
 	bash scripts/qa/qa-stack.sh exec postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' < scripts/qa/smoke-seed.sql
+	@# 보안 공지 상세(/security/900001)의 가짜 공지 — 자기 가짜 행만 지우고 다시 넣어 매번 넣어도 됨(QA-1044)
+	bash scripts/qa/qa-stack.sh exec postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"' < scripts/qa/security-seed.sql
 	node scripts/qa/ui-smoke.js --strict-flows $(ARGS)
 
 # 시험 없는 자리 목록(품질 개선 계획 P6-다). 문턱값으로 막지 않고 목록만 냅니다 — `make test`·CI는 이 목표를 부르지 않습니다.

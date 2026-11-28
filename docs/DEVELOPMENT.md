@@ -96,7 +96,7 @@ cd collector && TEST_DATABASE_URL=postgresql://macro:macro@localhost:5434/macrod
 
 ```bash
 bash scripts/qa/qa-stack.sh up        # 로그인 모드(기본) — 흐름 다섯 모두. QA_NO_LOGIN=1이면 로그아웃 흐름만 '해당 없음'
-make smoke                            # 씨앗(scripts/qa/smoke-seed.sql)을 넣고 화면 58개 + 흐름, 어긋나면 끝 코드 1
+make smoke                            # 씨앗 둘(scripts/qa/smoke-seed.sql·security-seed.sql)을 넣고 화면 58개 + 흐름, 어긋나면 끝 코드 1
 make smoke ARGS="--only /paper --no-flows"          # 일부 화면만, 쓰기 없이
 make smoke ARGS="--no-flows --only /liquidity --block '*/api/liquidity*'"   # 음성 대조 — 실패로 끝나야 함
 ```
@@ -112,7 +112,8 @@ make smoke ARGS="--no-flows --only /liquidity --block '*/api/liquidity*'"   # �
 - 로그인 모드의 흐름(QA-1028 로그아웃)은 계정 표에 `.env.qa`의 계정이 있는 DB에서만 됩니다. 운영 백업을 복원한 QA DB는 계정이 운영 것이라 `.env.qa`로 로그인하지 못하고
   (운영자 계정은 계정이 하나도 없을 때만 만들어짐) 연기 시험이 '로그인하지 못했습니다'로 끝납니다. 그럴 때는 본 스택을 지우지 말고 잠시 멈춘 뒤 새 DB의 임시 스택에서 흐름만 봅니다 —
   `bash scripts/qa/qa-stack.sh compose stop` → `QA_PROJECT=my_macrodash_v2_qa_login bash scripts/qa/qa-stack.sh up` → `QA_PROJECT=my_macrodash_v2_qa_login make smoke ARGS="--flows-only"` →
-  `QA_PROJECT=my_macrodash_v2_qa_login bash scripts/qa/qa-stack.sh down`(그 프로젝트의 볼륨만 지움) → 본 스택 `compose start`. 새 DB에는 보안 공지 씨앗이 없어 화면 전체(58개)는 본 스택에서 봅니다.
+  `QA_PROJECT=my_macrodash_v2_qa_login bash scripts/qa/qa-stack.sh down`(그 프로젝트의 볼륨만 지움) → 본 스택 `compose start`. 화면 전체(58개)는 본 스택에서 봅니다 — 새 DB(빈 저장본)의 임시 스택에서 화면 전체를 돌려 본 적은 없습니다.
+- 보안 공지 상세(`/security/900001`)는 씨앗의 가짜 공지라 `make smoke`가 `security-seed.sql`도 넣습니다(QA-1044 — 전에는 새로 복원한 QA DB에서 이 화면이 404로 늘 실패). 씨앗은 자기 가짜 행만 지우고 다시 넣습니다.
 - 순수 함수(인자·판정·가드) 시험은 `node --test scripts/qa/ui-smoke.test.js`이고 `make test-frontend`와 CI가 돌립니다.
 
 ### 성능·화면 측정 도구 (QA 스택)
