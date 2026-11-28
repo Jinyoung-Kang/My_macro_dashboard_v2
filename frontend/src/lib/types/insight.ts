@@ -183,3 +183,58 @@ export interface TrackRecordResponse {
   baseline?: TrackRecordCell[];
   rule?: string;
 }
+
+/** 사건 뒤 반응(ADR 0054)에서 고를 수 있는 사건 계열 — 임계값은 움직임 기간("1"·"5")마다 정해 둔 목록(% 또는 bp). */
+export interface EventSeriesOption {
+  id: string;
+  label: string;
+  group: string;
+  unit: "%" | "bp";
+  /** return = 수익률, change = 수준의 차이. */
+  moveKind: "return" | "change";
+  thresholds: Record<string, number[]>;
+  from: string | null;
+  to: string | null;
+}
+
+export interface EventReactionOptions {
+  events: EventSeriesOption[];
+  responses: { id: string; label: string; from: string | null; to: string | null }[];
+  horizonsWeeks: number[];
+  minSamples: number;
+  minIndependent: number;
+}
+
+/** 최근 사건 한 건 — 수익률은 기간("1"·"4"·"13")마다, 아직 끝나지 않았으면 null. */
+export interface EventOccurrence {
+  date: string;
+  knownOn: string;
+  move: number;
+  returns: Record<string, number | null>;
+}
+
+export interface EventReactionResponse {
+  available: boolean;
+  message?: string;
+  /** 계열의 끝 날이 10일 넘게 묵어 계산하지 않음. */
+  stale?: boolean;
+  x: { id: string; label: string; unit: "%" | "bp" };
+  y: { id: string; label: string };
+  move: number;
+  direction: "up" | "down" | "abs";
+  threshold: number;
+  horizonsWeeks: number[];
+  minSamples: number;
+  minIndependent: number;
+  limits: string[];
+  evaluatedFrom?: string;
+  evaluatedTo?: string;
+  eventCount?: number;
+  pendingCount?: number;
+  /** 국면 성과와 같은 모양의 칸(최고·최저 포함). */
+  cells?: TrackRecordCell[];
+  baseline?: TrackRecordCell[];
+  recent?: EventOccurrence[];
+  rule?: string;
+}
+

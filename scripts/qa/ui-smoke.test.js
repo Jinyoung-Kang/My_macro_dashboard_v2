@@ -95,6 +95,14 @@ test('판정 — 경로별 예외(허용 응답·허용 콘솔 글·가도 되�
   assert.deepEqual(checks('/macro', clean({ httpErrors: [{ status: 500, path: '/api/x' }, { status: 404, path: '/api/y' }] }), rule), ['예상 밖 HTTP 400 이상 0']);
 });
 
+test('경로별 구역 — 이름 있는 구역이 빠지면 어긋남(사건 뒤 반응, ADR 0054)', () => {
+  const rule = smoke.ROUTE_RULES['/correlation'];
+  assert.deepEqual(rule.regions, ['크게 움직인 뒤']);
+  assert.deepEqual(checks('/correlation', clean({ path: '/correlation', regions: ['상관 요약', '크게 움직인 뒤'] }), rule), []);
+  assert.deepEqual(checks('/correlation', clean({ path: '/correlation', regions: ['상관 요약'] }), rule), ['구역 있음']);
+  assert.deepEqual(checks('/correlation', clean({ path: '/correlation' }), rule), ['구역 있음']);
+});
+
 test('경로별 예외 표의 열쇠는 모두 경로 목록에 있다(지운 경로의 예외가 남지 않게)', () => {
   const routes = fs.readFileSync(path.join(__dirname, 'ui-audit-routes.txt'), 'utf8').split('\n').map((line) => line.replace(/#.*$/, '').trim()).filter(Boolean);
   for (const key of Object.keys(smoke.ROUTE_RULES)) assert.ok(routes.includes(key), `ROUTE_RULES의 ${key}가 경로 목록에 없음`);

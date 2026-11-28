@@ -102,7 +102,8 @@ describe("상관 화면의 칸 틀", () => {
     await screen.findByRole("region", { name: "상관 요약" });
 
     const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
-    expect(headings).toEqual(["비교할 지표", "롤링 상관계수 (60 관측)", "산점도", "고른 쌍"]);
+    // 맨 끝은 칸 틀 밖(화면 폭 전체)의 사건 뒤 반응 구역(ADR 0054).
+    expect(headings).toEqual(["비교할 지표", "롤링 상관계수 (60 관측)", "산점도", "고른 쌍", "크게 움직인 뒤"]);
     // 고르기 다섯은 왼쪽 패널 안.
     const left = screen.getByRole("heading", { name: "비교할 지표" }).closest("section") as HTMLElement;
     for (const name of ["지표 X", "지표 Y", "비교 방식", "롤링 창", "조회 기간"]) {
@@ -156,7 +157,7 @@ describe("상관 화면의 칸 틀", () => {
     const rolling = screen.getByRole("status", { name: "상관을 계산하는 중" });
     expect((rolling.querySelector("[style]") as HTMLElement).style.height).toBe("260px");
     expect((screen.getByRole("status", { name: "산점도를 그리는 중" }).querySelector("[style]") as HTMLElement).style.height).toBe("360px");
-    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["비교할 지표", "롤링 상관계수 (60 관측)", "산점도", "고른 쌍"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["비교할 지표", "롤링 상관계수 (60 관측)", "산점도", "고른 쌍", "크게 움직인 뒤"]);
   });
 
   it("상관계수를 계산하지 못했으면 0이 아니라 —와 '계산할 수 없습니다.'", async () => {

@@ -52,10 +52,14 @@ const UNUSED_CIK = '9919999'; // 씨앗에도 SEC에도 없는 가짜 CIK — �
 const DEFAULT_CIK = '0001067983'; // 13F 화면이 처음 고르는 기관(institutions/page.tsx DEFAULT_CIK)
 
 /**
- * 경로별 예외 — 열쇠는 경로 목록의 글자 그대로. 넣을 때는 이유를 적습니다.
+ * 경로별 예외와 더 볼 것 — 열쇠는 경로 목록의 글자 그대로. 넣을 때는 이유를 적습니다.
  *   allowHttp: [{ status, path(정규식) }] 그 응답은 예상한 것 · allowConsole: [정규식] 그 콘솔 글은 예상한 것 · redirect: 가도 되는 주소(경로)
+ *   regions: [이름] 보여야 할 이름 있는 구역(section aria-labelledby → 제목 글) — 화면 아래쪽에 붙인 구역이 빠지지 않았는지
  */
-const ROUTE_RULES = {};
+const ROUTE_RULES = {
+  // 사건 뒤 반응(ADR 0054) — 상관 구역 아래의 따로 읽는 구역. 기본 조합의 요청이 400이면 'HTTP 400 이상 0'이 잡습니다.
+  '/correlation': { regions: ['크게 움직인 뒤'] },
+};
 
 const USAGE = `사용: node scripts/qa/ui-smoke.js [--base <QA 화면 주소>] [--routes <파일>] [--only <경로 일부>] [--out <폴더>] [--width 1440]
        [--no-flows | --flows-only] [--strict-flows] [--block '<주소 무늬>,…'] [--settle-max <ms>] [--env-file <.env.qa>] [--chrome <실행 파일>]
@@ -166,7 +170,7 @@ const routePath = (route) => route.replace(/[?#].*$/, '') || '/';
  * 한 화면의 판정 — 어긋난 확인마다 { check, detail } 한 개(빈 배열이면 통과).
  * @param route 경로 목록의 한 줄
  * @param obs   { error?, docStatus, path, settle('idle'|'timeout'), consoleErrors[], httpErrors[{status, path}], netFailures[{type, error}],
- *               h1[], mainH1, mainText, errorScreen, notFoundScreen }
+ *               h1[], mainH1, mainText, errorScreen, notFoundScreen, regions[] }
  * @param rule  ROUTE_RULES의 값 또는 undefined
  */
 function judgeRoute(route, obs, rule = {}) {
@@ -189,6 +193,8 @@ function judgeRoute(route, obs, rule = {}) {
   if (obs.notFoundScreen) add("'찾을 수 없는 화면' 문구 없음", `'${NOT_FOUND_TITLE}'이 보임`);
   if (!obs.mainH1) add('main h1 있음', '<main> 안에 h1이 없음');
   if ((obs.mainText || 0) < MIN_MAIN_TEXT) add('본문이 비지 않음', `본문 글자 ${obs.mainText || 0}자`);
+  const missingRegions = (rule.regions || []).filter((name) => !(obs.regions || []).includes(name));
+  if (missingRegions.length) add('구역 있음', `${missingRegions.map((name) => `'${name}'`).join(', ')} 구역이 없음`);
   return out;
 }
 
@@ -255,6 +261,8 @@ const OBSERVE = inPage(`(() => {
     mainH1: !!(main && [...main.querySelectorAll('h1')].some(vis)), mainText: main ? txt(main).length : 0,
     errorScreen: h1.includes(${JSON.stringify(ERROR_SCREEN_TITLE)}), notFoundScreen: h1.includes(${JSON.stringify(NOT_FOUND_TITLE)}),
     loginForm: location.pathname === '/login' && !!document.querySelector('input[type="password"]'),
+    regions: [...document.querySelectorAll('section[aria-labelledby]')].filter(vis)
+      .map((section) => { const h = document.getElementById(section.getAttribute('aria-labelledby')); return h ? txt(h) : ''; }).filter(Boolean),
   };
 })()`);
 

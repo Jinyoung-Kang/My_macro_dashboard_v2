@@ -220,6 +220,11 @@ export const endpoints = {
     regime: (years: string | number) => withQuery("/api/analytics/regime", { years }),
     regimeLog: (limit: string | number) => withQuery("/api/analytics/regime/log", { limit }),
     regimeTrackRecord: (asset: string) => withQuery("/api/analytics/regime/track-record", { asset }),
+    eventReactionOptions: "/api/analytics/event-reaction/options",
+    eventReaction: (p: { x: string; y: string; move: string; direction: string; threshold: string }) =>
+      withQuery("/api/analytics/event-reaction", {
+        x: p.x, y: p.y, move: p.move, direction: p.direction, threshold: p.threshold,
+      }),
   },
 
   // COT · 파생 · 레이더 · 투자자별 매매
