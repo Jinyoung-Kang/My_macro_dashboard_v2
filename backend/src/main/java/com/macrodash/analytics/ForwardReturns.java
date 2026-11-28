@@ -66,6 +66,29 @@ public final class ForwardReturns {
     }
 
     /**
+     * 수익률 기간이 서로 겹치지 않게 앞에서부터 골라 센 표본 수 — 국면 성과(같은 국면이 이어지는 주)와 사건 뒤 반응(이어진 사건)이 함께 씁니다.
+     *
+     * @param dates   표본마다 기간이 시작하는 날(오름차순)
+     * @param returns 같은 길이의 수익률. null인 표본(아직 기간이 끝나지 않음 등)은 세지 않습니다
+     * @param weeks   수익률 기간(주) — 앞에서 고른 표본의 날짜 + 이 기간 전에 시작하는 표본은 겹친다고 봅니다
+     */
+    public static int independent(List<LocalDate> dates, List<Double> returns, int weeks) {
+        int count = 0;
+        LocalDate nextFree = null;
+        for (int i = 0; i < dates.size(); i++) {
+            if (returns.get(i) == null) {
+                continue;
+            }
+            LocalDate date = dates.get(i);
+            if (nextFree == null || !date.isBefore(nextFree)) {
+                count++;
+                nextFree = date.plusWeeks(weeks);
+            }
+        }
+        return count;
+    }
+
+    /**
      * 수익률 묶음 요약.
      *
      * @param returns 수익률 목록 (null·무한대는 걸러집니다)

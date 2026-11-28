@@ -139,21 +139,9 @@ public final class RegimeBacktest {
         return returns;
     }
 
-    /** 수익률 기간이 서로 겹치지 않게 앞에서부터 골라 센 표본 수. 같은 국면이 이어지면 기간이 겹칩니다. */
+    /** 수익률 기간이 서로 겹치지 않게 앞에서부터 골라 센 표본 수({@link ForwardReturns#independent}). 같은 국면이 이어지면 기간이 겹칩니다. */
     static int independent(List<Point> points, List<Double> returns, int weeks) {
-        int count = 0;
-        LocalDate nextFree = null;
-        for (int i = 0; i < points.size(); i++) {
-            if (returns.get(i) == null) {
-                continue;
-            }
-            LocalDate date = points.get(i).date();
-            if (nextFree == null || !date.isBefore(nextFree)) {
-                count++;
-                nextFree = date.plusWeeks(weeks);
-            }
-        }
-        return count;
+        return ForwardReturns.independent(points.stream().map(Point::date).toList(), returns, weeks);
     }
 
     /** 국면이 시작된 주 — 직전 주가 유효한 판정이고 그와 다를 때. 직전이 판정 불가면 시작 여부를 모릅니다. */
