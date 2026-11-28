@@ -102,3 +102,29 @@
 - 22:14 KST(사용자 승인) 서버 ubuntu crontab에 두 줄 등록 — `30 8 * * 6 …/maintenance.sh`·`@reboot …/maintenance.sh --after-reboot`(기존 다섯 줄 그대로, 등록 전 사본
   `backups/crontab-before-maintenance-20261128.bak`). cron과 같은 최소 환경(`PATH=/usr/bin:/bin`)에서 `--dry-run`과 표시 파일 없는 `--after-reboot`(아무것도 하지 않고 0)를 확인.
   첫 자동 실행은 2026-12-05 17:30 KST — 18:30까지 보고가 없으면 비상용 22로.
+
+## 덧붙임 — 2026-11-28 단계 2: 앱 의존성(결정 6 — 사용자 승인 "승인, 진행")
+
+구현 전에 저장소 설정과 GitHub 공식 문서(github/docs — Dependabot 옵션·의존성 그래프 지원 생태계·일정 워크플로 알림)를 대조해 계획과 두 곳을 다르게 정했다.
+
+- **확인한 사실**: Dependabot 알림과 보안 업데이트는 이미 켜져 있었다(공개 저장소 기본값 — 열린 알림 0, 지난 알림 2건은 npm·고침, Dependabot PR은 없었음).
+  의존성 그래프가 읽는 파일은 `frontend/package-lock.json`·`backend/pom.xml`(Maven은 정적 간접 의존성까지)·`collector/requirements.txt`(pip은 직접만)·`ci.yml`이고,
+  `collector/constraints.txt`·`collector/sidecar/pinned.txt`·Dockerfile은 읽지 않는다. `ci.yml`의 pip-audit·npm audit은 `continue-on-error`라 공시가 있어도 초록이었고,
+  Maven 점검 `scripts/qa/dep-advisories.sh`는 늘 0으로 끝났다(QA-1043 — 아래).
+- **A. `.github/dependabot.yml` — 보안 PR만**: npm(`/frontend`)·maven(`/backend`)·pip(`/collector`)·github-actions(`/`), 모두 `open-pull-requests-limit: 0`(문서: 버전 업데이트만 막고
+  보안 PR은 따로 정해진 한도 10), 보안 PR은 생태계마다 하나로 묶음(`groups` — `applies-to: security-updates`), 커밋 접두어 `fix(deps)`. 보안 PR은 공시가 계기이고 기본 가지(main)로만 온다.
+  docker는 넣지 않았다 — 의존성 그래프·보안 업데이트 대상이 아니라 태그 올림 PR만 생기고, 베이스 이미지는 이 문서의 주간 유지보수가 맡는다.
+- **B. 주간 점검은 새 워크플로 `.github/workflows/deps-audit.yml`**(계획의 'ci.yml에 일정'과 다름): 일정(일 23:00 UTC = 월 08:00 KST)과 손으로만 돌고, push에는 돌지 않아
+  'CI 6개 job'은 그대로다. `ci.yml`의 점검은 일정으로 돌려도 초록이라 알림이 가지 않고 6개 job 전체를 매주 돌리게 된다. 새 워크플로는 job 셋(pip-audit — `constraints.txt`·`sidecar/pinned.txt`,
+  npm audit — 운영 의존성 high 이상, Maven — `dep-advisories.sh`)이 확인하지 않은 공시가 있거나 점검이 오류로 끝나면 빨강이고, GitHub이 cron 줄을 마지막으로 고친 사용자에게 알린다
+  (공개 저장소는 60일 동안 활동이 없으면 일정이 꺼짐).
+- **확인하고 보류한 공시 목록 `scripts/qa/dep-audit-ack.txt`**(구현 중 더함): 고친 Maven 점검을 실제로 돌리니 QA-264(`opentelemetry-api` 1.62.0, medium — 2026-11-05 사용자 보류)가
+  나와, 그대로면 매주 빨강이 되어 알림이 뜻을 잃는다. 목록의 공시는 빨강으로 만들지 않고 실행 요약에 매주 남긴다(Maven은 '~' 줄, pip은 `--ignore-vuln`). 줄을 더하는 것은 사용자가 보류를
+  정한 뒤에만, 판을 올리면 지운다. npm audit에는 거르는 길이 없어 넣지 않는다.
+- **C. QA-1043**: `dep-advisories.sh`가 판정 변수를 파이프 안의 while(하위 셸)에서 바꿔 공시가 있어도 0으로 끝났고, Advisory API 실패를 '✓'로 찍었다. 고침: 공시 1 · 조회 실패 2 · 깨끗함 0
+  (재현 `24b8e689` → 수정 `3486e9f3`).
+- **D. Dependabot PR 처리**: 사용자가 "의존성 PR 처리해 줘"라고 하면 세션이 그 가지를 받아 시험하고(pip이면 `make constraints`로 고정 파일도 맞춤), 한국어 커밋 메시지로 다시 커밋해
+  main에 fast-forward로 반영한 뒤 PR은 닫는다(Dependabot의 커밋을 그대로 올리지 않음 — 커밋 메시지 규칙). CLAUDE.md '전달 방식'.
+- 지키는 시험: `collector/tests/test_ci_config.py`(Dependabot 네 생태계·한도 0·보안 묶음·docker 없음, 주간 점검의 일정·권한·job 셋·`continue-on-error` 없음),
+  `collector/tests/test_dep_advisories_script.py`(끝 코드 0·1·2, 보류 목록, 목록 파일 모양).
+- 확인하지 못한 것: pip 보안 PR이 `requirements.txt`만 고칠 때 `constraints.txt`와 어긋나는지(D에서 맞춤), pip-audit의 `--ignore-vuln`이 별칭(같은 공시의 다른 번호)까지 맞추는지(지금 pip 보류 줄은 없음).

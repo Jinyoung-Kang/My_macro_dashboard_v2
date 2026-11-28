@@ -97,6 +97,8 @@ PostgreSQL ← 수집기(FastAPI, `collector/`). Docker Compose 네 컨테이너
   `Local_macro_dashboard_v3`·`My_macro_dashboard_v1` 저장소에는 이 세션에서 아무것도 올리지 않는다(v3는 모의 매매를 넣지 않기로 한 별도 공개 저장소 — ADR 0018, v1은 교체 전 운영본 — 로컬 3001 스택).
 - 커밋 메시지는 `type(scope): 요약`, **요약은 한국어**(예: `fix(backend): …`, `docs: …`), 끝에 `Co-Authored-By` 줄.
   CI 가 GitHub 쪽 사정으로 취소되면("job was not acquired by Runner") 취소된 job 만 다시 돌린다 — 코드 실패와 구분해 보고한다.
+- Dependabot은 보안 PR만 연다(ADR 0053 단계 2). 사용자가 "의존성 PR 처리해 줘"라고 하면 그 가지를 받아 시험하고(pip이면 `make constraints`) 한국어 커밋으로 다시 커밋해 main에 반영한 뒤 PR을 닫는다
+  — Dependabot 커밋을 그대로 올리지 않는다. 주간 의존성 점검(`deps-audit.yml`, 월 08:00 KST)이 빨강이면 공시를 보고 고치거나, 사용자가 보류를 정하면 `scripts/qa/dep-audit-ack.txt`에 한 줄.
 - 돌고 있는 코드를 바꾸는 변경이면 보고에 "`make up` 하세요"를 넣는다(이미 `make up`까지
   했으면 그 사실을 적는다).
 - GitHub 인증은 HTTPS + gh CLI 토큰(`gh auth setup-git` — git 자격 증명 도우미가 `gh auth git-credential`). 403이면 docs/DEVELOPMENT.md §5의 해결 순서.
