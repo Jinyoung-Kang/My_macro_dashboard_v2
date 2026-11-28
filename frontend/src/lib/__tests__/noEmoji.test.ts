@@ -126,6 +126,7 @@ describe("화면 소스에 이모지가 없다", () => {
 
 /** 문서 본문에서 글자 기호로 쓰는 ®·™까지 허용합니다(상표 표기). */
 const ALLOWED_TEXT = new Set([...ALLOWED, ..."®™"]);
+const SKILLS = join(REPO, ".claude", "skills");
 const REPO_FILES = ["Makefile", "README.md", "CLAUDE.md", "docker-compose.yml", "compose.vultr.yml", ".env.example",
   ".env.vultr.example", "deploy/vultr/Caddyfile"];
 
@@ -155,6 +156,8 @@ describe("저장소 스크립트·문서에 이모지가 없다", () => {
       ...REPO_FILES.map((name) => join(REPO, name)),
       ...repoFiles(join(REPO, "scripts"), /\.(sh|ya?ml)$/, new Set()),
       ...repoFiles(join(REPO, "docs"), /\.md$/, new Set(["qa", "reviews", "improve"])),
+      // 프로젝트 스킬(docs/specs/2026-11-29-project-skills.md) — 폴더가 생기면 본문·하위 문서를 봅니다. 스킬이 있는데 목록에 없는지는 아래 시험이 따로 봅니다.
+      ...(existsSync(SKILLS) ? repoFiles(SKILLS, /\.md$/, new Set()) : []),
     ];
     expect(files.filter((path) => !existsSync(path))).toEqual([]);
     expect(files.length).toBeGreaterThan(60);

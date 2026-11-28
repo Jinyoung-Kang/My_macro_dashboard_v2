@@ -137,3 +137,11 @@
 | 4 | '이 환경의 함정' JDK(129~133줄) | "CI와 같은 판으로 재려면 …" … "`… verify`." | 362 | `docs/DEVELOPMENT.md` §2 새 절 'CI와 같은 판(JDK 21)으로 재기' — 스킬 `deliver-main` | "이 PC의 JDK는 25 … CI는 Temurin 21 … 코드는 두 판 모두에서 컴파일되게 쓴다." |
 
 옮길 글 합 2,880자(계획 추정 약 2,900). 가리키는 줄과 스킬 설명 목록을 빼면 세션마다 실리는 글이 얼마나 줄었는지는 단계 4에서 잰다.
+
+### 단계 1 — 위생 (2026-11-29, 끝)
+
+- `.gitignore`에 `.claude/worktrees/`·`.claude/settings.local.json`. 그 전에는 이 PC의 `.git/info/exclude`(작업 폴더)와 전역 `~/.config/git/ignore`(개인 설정)로만 빠져 있었다.
+  `.claude/`를 통째로 막지 않는다(스킬은 추적).
+- 시험 먼저: `collector/tests/test_secret_files_ignored.py`에 둘 — 저장소 `.gitignore` 자체에 두 줄이 있음(PC 설정과 상관없이 — 수정 전 실패 확인), `.claude/skills/…/SKILL.md`는 무시되지 않음.
+  `frontend/src/lib/__tests__/noEmoji.test.ts`의 문서 검사가 `.claude/skills/**/*.md`를 본다(폴더가 있을 때 — 스킬 셋이 검사 목록에 들어 있는지는 단계 2에서 단언).
+- 끝나는 기준: `make test-frontend` 523파일 5,175 통과.
