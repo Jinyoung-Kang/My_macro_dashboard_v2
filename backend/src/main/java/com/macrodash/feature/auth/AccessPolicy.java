@@ -65,9 +65,10 @@ public final class AccessPolicy {
                 "GET /api/radar/history",
                 "GET /api/kr/investor-flows", "GET /api/calendar/kr-holidays",
                 "GET /api/kr/fundamentals", "GET /api/kr/market-totals");
-        // 상관 · 국면 · 원본 텍스트
+        // 상관 · 국면 · 사건 뒤 반응(ADR 0054) · 원본 텍스트
         member("GET /api/analytics/series", "GET /api/analytics/correlation", "GET /api/analytics/regime",
-                "GET /api/analytics/regime/log", "GET /api/analytics/regime/track-record", "GET /api/snapshot/text");
+                "GET /api/analytics/regime/log", "GET /api/analytics/regime/track-record",
+                "GET /api/analytics/event-reaction/options", "GET /api/analytics/event-reaction", "GET /api/snapshot/text");
         // AI (조회) · 토스 공개 시세
         member("GET /api/ai/engines", "GET /api/ai/report-types",
                 "GET /api/ai/toss/exchange-rate", "GET /api/ai/toss/indices");
