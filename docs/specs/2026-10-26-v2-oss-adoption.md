@@ -47,6 +47,36 @@
 - AGPL-3.0인 FinceptTerminal의 코드는 옮기지 않습니다(다른 언어로 줄 단위 번역 포함 — 저장소 전체가 AGPL-3.0이 됨). MIT인 akshare·akquant 코드를 옮길 일이
   생기면 저작권 고지와 라이선스 전문을 두고 옮긴 파일 머리에 출처를 적습니다(이번에는 옮긴 코드 없음).
 
+### 1-2. gs-quant 검토(2026-11-29 — `0e3cc8e` = 2.3.4, Apache-2.0, 읽기만·실행 없음)
+
+코드의 대부분은 골드만삭스 Marquee 계정(기관 고객용 API)에 묶여 있어 쓸 수 없고, 계정 없이 도는 계산(pandas 함수 약 8,000줄)은 우리 `analytics`에
+대부분 이미 있다. 가져오는 것은 둘이고, 둘 다 **승인 전 계획**이다.
+
+| 무엇 | 어디서 배운 것 | 우리 자리 |
+|---|---|---|
+| 사건 판정(상승·하락·양쪽, 임계값 이상 — 원본 시험 `gs_quant/test/timeseries/test_event_study.py:1605`의 기대값을 옮겨 고정)과, 맞춘 날짜가 같으면 한 번만 세는 규칙 | `gs_quant/timeseries/_event_study/event_study_impact.py:213, 231` | [사건 뒤 반응 계획](2026-11-29-event-reaction.md) — `analytics.EventReaction`, `/correlation`의 새 구역. 진입일·겹치지 않는 표본·비교 기준은 우리 규칙(`ForwardReturns`·`RegimeBacktest`·`CotExtremes`) |
+| 스킬 구성 방식(`SKILL.md` + 작업별 하위 문서, 필요할 때만 읽힘) | `gs_quant/skills/gs-quant-overview/` | [프로젝트 스킬 계획](2026-11-29-project-skills.md) — `.claude/skills/` 셋. 내용(SDK 사용법)은 가져오지 않음 |
+
+- 정의만 참고(지금은 쓸 자리 없음): 주기 추정 연율화(`timeseries/econometrics.py:536` — 우리 연율 변동성 호출처가 모두 일별), 바스켓 재조정 백테스트
+  (`timeseries/backtesting.py:56` — 쓸 화면 없음), RSI·MACD·볼린저(`timeseries/technicals.py`), 미래 자료를 읽으면 멈추는 시계(`backtests/data_handler.py:23` —
+  우리 `PointInTime`), 거래 비용 모델 합성·TWAP·종가 주문(`backtests/` — 모의 매매의 비용·체결 규칙에 닿아 실험 조건 결정, 주문·체결 엔진 본문은 읽지 않음).
+- 가져오지 않는 것:
+
+| 항목 | 이유 |
+|---|---|
+| `timeseries/measures*.py`·`markets/`·`risk/`·`models/`·`api/`·`target/`·`backtests`의 범용 엔진 | Marquee 세션·서버 가격 계산(`PricingContext`)이 필요 |
+| `smooth_spikes`·`smooth_outliers`(`timeseries/analysis.py:43, 102`) | 값을 이웃 평균·보간으로 바꾸고 뒤 값을 씀 — '없는 숫자를 만들지 않는다'와 시점 규칙에 어긋남 |
+| `winsorize`(`timeseries/statistics.py`) | 전체 구간의 평균·표준편차로 자름 |
+| `volatility`·`beta`·`max_drawdown`(`timeseries/econometrics.py:610, 1012, 1105`) | 우리에게 이미 있음. 원본은 창의 최소 표본이 0이라 앞부분 값이 표본 한두 개로 나옴 |
+| `exponential_volatility`(기본 감쇠 0.75) | 기본값의 근거가 없음 |
+| `seasonally_adjusted`·`trend`·`zscores` | 새 의존성(statsmodels·scipy) |
+| 사건 연구의 사건일 값·달력 맞춤·겹치는 창 처리 | 기본값이 사건일**까지**의 수익률이고(원본 시험 `:1605`), '다음' 맞춤이 반응 계열이 거래하는 날이면 같은 날로 맞추며(`:1515`), 이어진 사건을 매일 따로 세고 겹치는 창을 그대로 둠(`:1439`) — 우리 규칙(안 날 다음 거래일 진입·겹치지 않는 표본)으로 대신 |
+| MCP 서버(`gs_quant/mcp`) | 새 의존성·새 서비스, 실제 계좌 자료가 드러날 수 있음 |
+| `gs_quant` 꾸러미 설치 | 대부분 쓸 수 없는 코드 |
+
+- Apache-2.0: 정의만 읽고 우리 층에 새로 쓰면(이 문서의 원칙) 따로 둘 것이 없다. 코드를 옮기거나 줄 단위로 번역하게 되면 라이선스 사본, NOTICE 고지
+  (Goldman Sachs·Scott Weinstein 줄), 옮긴 파일 머리의 출처와 바꾼 사실을 둔다 — §1-1의 MIT 규칙과 같은 방식이다. 이번에는 옮긴 코드가 없다.
+
 ## 2. 가져오지 않는 것과 이유
 
 | 항목 | 이유 |
