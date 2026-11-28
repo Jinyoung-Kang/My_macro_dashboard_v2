@@ -80,3 +80,17 @@ def test_QA340_추적_파일의_CGNAT_주소는_문서용_예시뿐이다():
                     found.append(f"{raw.decode()}:{number}")     # 값은 찍지 않습니다 — 위치만
 
     assert found == [], "CGNAT(100.64.0.0/10) 주소는 문서용 예시(100.64.0.1)만 씁니다 — 위치: " + ", ".join(found)
+
+
+def test_작업_폴더와_개인_설정은_저장소_무시_규칙이_막는다():
+    """PC의 전역 무시 파일·.git/info/exclude가 아니라 저장소 .gitignore 자체에 있어야 다른 PC·작업 폴더에서도 `git add .`에 걸리지 않는다
+    (프로젝트 스킬 계획 docs/specs/2026-11-29-project-skills.md 단계 1 — 그 전에는 이 PC의 설정으로만 빠져 있었음)."""
+    lines = {line.strip() for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()}
+    assert ".claude/worktrees/" in lines
+    assert ".claude/settings.local.json" in lines
+
+
+def test_프로젝트_스킬은_추적한다():
+    # .claude 아래를 통째로 막지 않는다 — 스킬(.claude/skills)은 작업 폴더에도 들어오도록 git에 둔다.
+    assert not _ignored(".claude/skills/vultr-deploy/SKILL.md")
+

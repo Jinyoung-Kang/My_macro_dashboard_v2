@@ -43,3 +43,8 @@ graphify-out/
 
 # 브라우저 자동화 도구가 남기는 화면 캡처·기록 — 운영 화면이 담길 수 있어 올리지 않습니다(QA-1006)
 .playwright-mcp/
+
+# Claude Code — 작업 폴더와 개인 설정은 막고, 프로젝트 스킬(.claude/skills)은 추적합니다(docs/specs/2026-11-29-project-skills.md).
+# .claude/를 통째로 막지 않습니다 — 스킬은 경로를 적어 git add 합니다.
+.claude/worktrees/
+.claude/settings.local.json
