@@ -145,3 +145,47 @@
 - 시험 먼저: `collector/tests/test_secret_files_ignored.py`에 둘 — 저장소 `.gitignore` 자체에 두 줄이 있음(PC 설정과 상관없이 — 수정 전 실패 확인), `.claude/skills/…/SKILL.md`는 무시되지 않음.
   `frontend/src/lib/__tests__/noEmoji.test.ts`의 문서 검사가 `.claude/skills/**/*.md`를 본다(폴더가 있을 때 — 스킬 셋이 검사 목록에 들어 있는지는 단계 2에서 단언).
 - 끝나는 기준: `make test-frontend` 523파일 5,175 통과.
+
+### 단계 2 — DEVELOPMENT 절과 스킬 셋 (2026-11-29, 끝 — CLAUDE.md는 그대로)
+
+**`docs/DEVELOPMENT.md`에 옮겨 쓴 것**(단계 4에서 CLAUDE.md를 줄여도 사실이 빠지지 않게 — 네 문장의 명령·경로·사실을 문장마다 대조함)
+
+- §2 새 절 '성능·화면 측정 도구'(표 — 알고 싶은 것 → 도구 → 쓰는 법, 연기 시험은 위 절을 가리킴, 결과·캡처를 커밋하지 않음) · 새 절 'CI와 같은 판(JDK 21)으로 재기'(명령 그대로 +
+  같은 테스트 DB라 `make test-backend`와 겹쳐 돌리지 않음).
+- §4-2 한 줄: 주간 점검이 빨강이면 고치거나 보류 목록에 한 줄, Dependabot 커밋을 그대로 올리지 않음(CLAUDE.md 가리킴).
+- §7 '배포' 머리에 배포 창 표 — 한국 거래 창·미국 정규장과 조기 폐장일(`UsMarketCalendar`)·정기 결정과 브리핑(설정 — ADR 0039, 숫자를 외우지 않고 지금 설정을 봄)·주간 복기(`PaperReviewJob`)·
+  서버 cron(각 절). 재부팅 점검 문단에 권장 재부팅 창 16:00~22:00 KST([ADR 0023](../adr/0023-vultr-deployment.md) — 그 전에는 CLAUDE.md와 ADR에만 있었음).
+- cron 일정 문장의 나머지 사실(08:00·일 23:00, `0 23 * * *`·옛 06:45, 16:10의 디스크·inode 점검 80%·90%·하루 한 번·지우지 않음, `BUILD_CACHE_MAX` 15GB, 복원 확인 토 09:30·망 없는
+  일회용 postgres·실패만 알림, 주간 유지보수 토 17:30·`@reboot`·`--no-fetch`·Tailscale 복구 한 번·필요할 때만 재부팅·`--dry-run`)은 이미 §7에 있었다.
+
+**스킬 셋** — `.claude/skills/{vultr-deploy,qa-measure,deliver-main}/SKILL.md`(47·36·45줄, 머리 칸은 `name`·`description`만, 하위 문서 없음 — 60줄 안).
+'하지 않는 것'은 아래 출처가 있는 금지만 다시 적었다(줄은 main `79285cd0`의 CLAUDE.md, 전역은 `~/.claude/CLAUDE.md`).
+
+| 스킬 | 하지 않는 것 | 출처 |
+|---|---|---|
+| vultr-deploy | 서버에서 `make up` 금지 → `deploy.sh` | CLAUDE.md:35 |
+| | 켜기류 API(enable·update·resume) 금지 | CLAUDE.md:76 |
+| | 운영 DB로 테스트 금지 · 실제 계좌 자료를 로그·커밋·QA 기록·텔레그램에 넣지 않음 | CLAUDE.md:42 · 73 |
+| | Vultr ID·IP·tailnet 이름·버킷 이름은 `.env`·메모리에만 | CLAUDE.md:36 |
+| | AWS 포트폴리오 데모를 건드리지 않음 | CLAUDE.md:37 |
+| qa-measure | 운영 DB로 테스트 금지 | CLAUDE.md:42 |
+| | 부하·장애·브라우저 시험은 QA 스택에서 | CLAUDE.md:44 |
+| | 화면 감사 캡처를 커밋하지 않음 | CLAUDE.md:39(옮길 문장 1 안 — 단계 4에서 남기는 줄에 둔다) |
+| | 실제 계좌 자료를 QA 기록·시험 자료에 넣지 않음 | CLAUDE.md:73 |
+| | v1·v3 폴더·볼륨·스택을 건드리지 않음 | CLAUDE.md:109 |
+| deliver-main | `git pull` 금지 → `make update` | CLAUDE.md:31 |
+| | force push·히스토리 변경은 확인 뒤 | 전역 CLAUDE.md:19 |
+| | v3·v1 저장소에 올리지 않음 | CLAUDE.md:97 |
+| | Dependabot 커밋을 그대로 올리지 않음 | CLAUDE.md:101 |
+| | 비밀값·`.env`를 커밋하지 않음 | CLAUDE.md:45 |
+
+출처가 없어 스킬에 넣지 않은 것(사용자가 정함 — 넣는다면 단계 4에서 CLAUDE.md '명령'에 한 줄, 절대 규칙 밖):
+
+| 금지 | 지금 있는 곳 | 제안 한 줄 |
+|---|---|---|
+| 서버 접속이 Tailscale 추가 확인(재인증)에서 멈추면 우회하지 않고 사용자에게 재인증을 부탁 | 사용자 지시·메모리만 | Vultr 문단 끝: "ssh가 Tailscale 추가 확인에서 멈추면 비상 키 등으로 우회하지 않고 사용자에게 재인증을 부탁한다." |
+| 다른 세션의 작업 폴더에서 뜬 QA 스택을 묻지 않고 다시 빌드하거나 내리지 않음 | 사용자 지시만 | QA 문단 끝: "다른 작업 폴더에서 띄운 QA 스택은 묻고 나서 다시 빌드하거나 내린다." |
+
+- 시험: `noEmoji.test.ts`에 '스킬 셋의 SKILL.md가 검사 목록에 들어 있다'(폴더를 못 찾아 조용히 통과하지 않게). 음성 대조 — `qa-measure` 제목에 그림 문자를 넣으면
+  `.claude/skills/qa-measure/SKILL.md:6: U+1F9EA`로 실패, 되돌리면 통과.
+- 공개 저장소: 스킬에는 서버 주소·tailnet 이름·식별자 대신 `<tailnet 주소>`·"`.env`·메모리"라고만 적었다. 스킬은 경로를 적어 `git add`.
