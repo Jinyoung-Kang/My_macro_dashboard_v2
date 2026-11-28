@@ -190,6 +190,8 @@ GET·OPTIONS 밖(쓰기·HEAD)은 경로와 상관없이 403 `{"error":"demo_rea
 | `GET /api/analytics/regime?years=5` | 4국면 판정 + 근거 신호 + 주간 이력·구간 |
 | `GET /api/analytics/regime/log?limit=90` | 국면 판정 라이브 기록(하루 한 건, 최근 순) — 판정·입력값·입력별 기준일·판정 불가 사유. 추가만 하는 기록(`regime_log`) |
 | `GET /api/analytics/regime/track-record?asset=SPY` | 국면 판정 성과 — 매주 목요일 시점 기준 재현 판정 → 다음 거래일부터 4·13·26주 수익률. 국면 시작 시점(`start`)·머문 모든 주(`all`)·비교 기준(`baseline`), 표본 부족이면 수익률 대신 표본 수만. 자산: SPY·QQQ·069500.KS·IEF·GLD |
+| `GET /api/analytics/event-reaction/options` | 사건 뒤 반응(ADR 0054)에서 고를 수 있는 것 — 사건 계열 14(ETF 종가 6·FRED 일별 7·VIX)와 계열마다 임계값 목록(`thresholds`: 움직임 기간 1·5 → % 또는 bp), 반응 계열 18(미국 ETF 종가), 계열마다 쓸 수 있는 기간(`from`·`to`), 기간 1·4·13주, 표본 기준 |
+| `GET /api/analytics/event-reaction?x=&y=&move=1\|5&direction=up\|down\|abs&threshold=` | X가 하루·한 주에 임계값 이상 움직인 날 뒤 Y의 1·4·13주 수익률(사건을 안 날 다음 거래일 종가에서 출발, 진입일이 같은 사건은 한 번) — 표본 수·겹치지 않는 표본 수·평균·중앙값·상승 비율·최고·최저·초과(`cells`), 같은 기간 모든 날의 비교 기준(`baseline`), 최근 사건 20건(`recent`), 끝나지 않은 사건 수(`pendingCount`). 표본 20건 또는 독립 3건 미만이면 수익률 대신 표본 수만. 목록 밖 값은 400, 계열의 끝 날이 10일 넘게 묵었으면 `available: false`·`stale: true`. 수집을 깨우지 않음 |
 
 ### 투자자별 매매 (토스증권 공식)
 

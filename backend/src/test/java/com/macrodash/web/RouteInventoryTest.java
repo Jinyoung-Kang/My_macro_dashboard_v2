@@ -90,6 +90,7 @@ class RouteInventoryTest {
             // 상관 · 국면
             "GET /api/analytics/series", "GET /api/analytics/correlation", "GET /api/analytics/regime",
             "GET /api/analytics/regime/log", "GET /api/analytics/regime/track-record",
+            "GET /api/analytics/event-reaction/options", "GET /api/analytics/event-reaction",
             // AI · 토스
             "GET /api/ai/engines", "GET /api/ai/report-types",
             "POST /api/ai/report", "POST /api/ai/test",

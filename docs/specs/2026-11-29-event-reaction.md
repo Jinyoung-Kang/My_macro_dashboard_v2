@@ -278,3 +278,20 @@ feature.insight.AnalyticsController (경로 둘) — 응답 캐시 read.Computed
   1단계에서 `EventReaction`으로 같은 칸을 다시 세어 한 건이라도 어긋나면 차이를 고치거나 그 값을 뺀다.
 - **반응 계열이 XLC면** 이력이 2018-06부터라 경계 칸이 '표본 부족'으로 나올 수 있다(화면이 그대로 보여 줌).
 - 신용 스프레드는 이력이 3년이라 겹치지 않는 표본이 13주에서 4~10건이다. 표본 기준은 채우지만 기간이 짧다는 한계 문구를 붙인다.
+
+### 단계 1 — 옮기는 커밋과 계산 (2026-11-29, 끝)
+
+- `83bb56e1` 옮기는 커밋: `RegimeBacktest.independent` → `ForwardReturns.independent(날짜 목록, 수익률, 주)`(동작 같음 — `RegimeBacktestTest` 그대로 통과).
+- `aea19133` `analytics.EventReaction` + `EventReactionTest` 11개. 퍼센트 경계는 소수 아홉째 자리 아래 차이를 같은 값으로 본다(100 → 90이 −9.999…%로 계산됨).
+- 단계 0과 대조: 남긴 값 61칸(계열 × 기간 × 임계값)을 같은 QA 자료로 `EventReaction`에서 다시 셌다(임시 시험, 커밋하지 않음). 경계 칸 다섯은 모두 같고, 다른 칸은 둘 —
+  DGS10·T10Y3M 하루 5bp 상승이 418 → 417, 415 → 414. 반응 계열이 시작하기 직전 날짜의 사건을 코드는 재현 기간 밖으로 보기 때문이다(단계 0의 셈은 진입일만 맞으면 넣었음). 목록은 그대로.
+- 끝나는 기준: 백엔드 전체 시험 — CI와 같은 판(Temurin 21 컨테이너, `aea19133`의 `git archive`)에서 4,177개 통과.
+
+### 단계 2 — 서비스·경로·등급·문서 (2026-11-29, 끝)
+
+- `EventReactionService`(계열 목록·읽기·응답) · 경로 둘 · `AccessPolicy` 회원 · `docs/API.md`·`scripts/qa/routes.json`·`RouteInventoryTest` · `docs/DATA_SOURCES.md` 읽는 쪽 표 ·
+  [ADR 0054](../adr/0054-event-reaction.md) · README 기능 표.
+- **계획과 다른 점**: 경로를 `AnalyticsController`가 아니라 같은 폴더의 `EventReactionController`에 뒀다 — 서비스를 하나 더 받으면 '컨트롤러 생성자 인자 5개 이하'(`RouteInventoryTest`)를 넘는다.
+- 응답에 계획 §5-1 밖으로 더한 것: `horizonsWeeks`·`minSamples`·`minIndependent`(화면이 목록 응답 없이도 표를 그림), '이력이 멈춤'일 때 `stale: true`.
+- 가격 한계 문구는 국면 성과와 같은 상수(`TrackRecordService.ADJUSTED_PRICE_LIMIT`)를 쓴다.
+- 응답 캐시: 목록 밖 값은 `parse`가 캐시 전에 400. 캐시는 예전 규칙(저장본 전체 최신 수집 시각 + 60초) — `equity_close`가 다시 쓰여도 60초 안에 새로 계산된다.

@@ -472,6 +472,21 @@
     },
     {
       "m": "GET",
+      "p": "/api/analytics/event-reaction/options"
+    },
+    {
+      "m": "GET",
+      "p": "/api/analytics/event-reaction",
+      "q": {
+        "x": "enum",
+        "y": "enum",
+        "move": "enum",
+        "direction": "enum",
+        "threshold": "enum"
+      }
+    },
+    {
+      "m": "GET",
       "p": "/api/snapshot/text"
     },
     {

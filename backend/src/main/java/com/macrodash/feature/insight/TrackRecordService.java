@@ -46,11 +46,14 @@ public class TrackRecordService {
             new Asset("IEF", "미국채 7-10년 (IEF)", Datasets.SNAP_SECTOR_HISTORY, "sector_history"),
             new Asset("GLD", "금 (GLD)", Datasets.SNAP_SECTOR_HISTORY, "sector_history"));
 
+    /** 가격 한계 문구 — 사건 뒤 반응({@link EventReactionService})도 같은 글을 씁니다. */
+    static final String ADJUSTED_PRICE_LIMIT = "가격은 ETF 종가(배당 반영 수정주가)입니다. 지수 자체의 수익률이 아닙니다.";
+
     /** 고정 한계. 재현 기간 줄은 입력·가격의 실제 시작일에서 만들어 맨 앞에 붙입니다({@link #periodLimit}, QA-063). */
     static final List<String> LIMITS = List.of(
             "NFCI는 매주 과거 값이 개정됩니다. 재현에 쓴 값은 당시 발표값이 아니라, 오래된 구간은 처음 수집한 날의 개정본, "
                     + "최근 구간은 관측 1~2주 뒤의 값입니다. 라이브 판정 기록에는 이 문제가 없습니다.",
-            "가격은 ETF 종가(배당 반영 수정주가)입니다. 지수 자체의 수익률이 아닙니다.",
+            ADJUSTED_PRICE_LIMIT,
             "과거 성과는 미래 수익을 보장하지 않습니다. 이 표는 판정의 설명력을 보여 줄 뿐 매매 권유가 아닙니다.",
             "같은 국면이 몇 주 이어지면 수익률 기간이 겹칩니다. 그래서 표본 수와 겹치지 않는 표본 수를 따로 적습니다.");
 
