@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -31,7 +30,6 @@ def test_QA1044_연기_시험_경로에_보안_공지_상세가_있다():
     assert any(line.split("#")[0].strip() == "/security/900001" for line in routes.splitlines())
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1044 — make smoke가 보안 공지 씨앗을 넣지 않음")
 def test_QA1044_make_smoke는_두_씨앗을_넣은_뒤_연기_시험을_돌린다():
     recipe = _recipe("smoke")
     assert "scripts/qa/smoke-seed.sql" in recipe
