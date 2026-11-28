@@ -120,6 +120,8 @@ make smoke ARGS="--no-flows --only /liquidity --block '*/api/liquidity*'"   # �
 
 모두 QA 스택(`bash scripts/qa/qa-stack.sh up` — 로그인 없는 모드 `QA_NO_LOGIN=1`도 됨)을 대상으로 합니다. 부하·장애·브라우저 시험은 로컬 스택(3002/8082/8002/5434)이나 운영 서버에 하지 않습니다(CLAUDE.md 절대 규칙).
 결과 파일·캡처에는 화면 글이 들어 있어 커밋하지 않습니다(작업 폴더·임시 폴더에만).
+한 서비스만 다시 빌드할 때는 띄울 때와 같은 모드 접두어로 `[QA_NO_LOGIN=1] bash scripts/qa/qa-stack.sh up frontend`(서비스 이름을 받음)를 씁니다 —
+`qa-stack.sh compose build`로 따로 빌드하면 `up`이 넣는 빌드 정보(`qa@커밋`)가 빠져 연기 시험의 흐름이 쓰기 가드로 건너뛰고, 접두어가 다르면 다른 compose 파일 묶음으로 다시 만들어집니다.
 
 | 알고 싶은 것 | 도구 | 쓰는 법 |
 |---|---|---|

@@ -21,8 +21,8 @@ description: QA 스택으로 성능·화면을 재거나 브라우저로 시험�
 - 이름·포트: compose 프로젝트 `my_macrodash_v2_qa`, 13002/18082/18002/15434·프록시 18890, 비밀값 `.env.qa`, 외부는 차단 프록시(CLAUDE.md '명령').
 - 띄우기 전에 `docker ps --format '{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}'`로 떠 있는 QA 스택과 그 작업 폴더를 본다.
 - 띄우기: `bash scripts/qa/qa-stack.sh up`(로그인 모드), `QA_NO_LOGIN=1 bash scripts/qa/qa-stack.sh up`(로그인 없는 모드 — 화면 감사·`page-apis.js`는 이쪽).
-  작업 폴더의 코드로 빌드한다. 화면만 다시 빌드할 때는 띄울 때와 **같은 모드 접두어**로 `[QA_NO_LOGIN=1] bash scripts/qa/qa-stack.sh compose build frontend` →
-  `[QA_NO_LOGIN=1] bash scripts/qa/qa-stack.sh compose up -d frontend`(접두어가 다르면 다른 compose 파일 묶음으로 다시 만들어짐).
+  작업 폴더의 코드로 빌드한다. 화면만 다시 빌드할 때는 띄울 때와 **같은 모드 접두어**로 `[QA_NO_LOGIN=1] bash scripts/qa/qa-stack.sh up frontend`
+  — §2 '성능·화면 측정 도구' 머리(`compose build`로 따로 빌드하면 빌드 정보가 빠짐).
 - 자료: 로컬 `make backup`으로 뜬 덤프를 `bash scripts/qa/qa-stack.sh restore F=<파일>`(실제 매매·ISA 표는 비움).
 - 씨앗: `scripts/qa/smoke-seed.sql`·`scripts/qa/security-seed.sql`(13F 즐겨찾기·보안 공지 상세 `/security/900001` — 둘 다 `make smoke`가 넣음), `scripts/qa/perf-seed.py`(운영 규모 합성).
 
