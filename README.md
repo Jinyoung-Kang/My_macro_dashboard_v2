@@ -293,6 +293,9 @@ make test-frontend     # 자가검증 + 훅 테스트(vitest) + 린트 + 빌드(
 make smoke             # 브라우저 연기 시험 — QA 스택이 떠 있을 때만(make test에는 없음, docs/DEVELOPMENT.md §2)
 ```
 
+의존성 보안: Dependabot은 보안 PR만 열고(`.github/dependabot.yml`), 매주 월 08:00 KST에 주간 의존성 점검(`.github/workflows/deps-audit.yml` — pip-audit·npm audit·Maven 공시 조회
+`scripts/qa/dep-advisories.sh`)이 돌아 확인하지 않은 공시가 있으면 빨강으로 알립니다. 확인하고 보류한 공시는 `scripts/qa/dep-audit-ack.txt`([ADR 0053](docs/adr/0053-weekly-server-maintenance.md) 단계 2, docs/DEVELOPMENT.md §4-2).
+
 > 주의: **테스트는 전용 DB(`macrodash_test`)에서 돕니다.** 백엔드 통합 테스트는
 > 시작할 때마다 `snapshots`를 비우기 때문에, 평소 쓰는 `macrodash`를 가리키면
 > 수집해 둔 데이터가 사라집니다. `make test-*`가 알아서 전용 DB를 쓰지만,

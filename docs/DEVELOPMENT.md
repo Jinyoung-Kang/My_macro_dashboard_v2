@@ -343,6 +343,16 @@ frontend/src/
 다시 만들면 다른 간접 의존성도 그날 판으로 움직입니다. 이미 `constraints.txt`에 고정된 패키지를 같은 판으로 직접 의존성에 올리기만 할 때는 다시 만들지 않고,
 `constraints.txt` 머리말에 그 사실을 한 줄 적습니다(2026-11-05 `curl_cffi` 선례).
 
+## 4-2. 의존성 보안 (Dependabot · 주간 의존성 점검 — [ADR 0053](adr/0053-weekly-server-maintenance.md) 단계 2)
+
+- **Dependabot은 보안 PR만 엽니다**(`.github/dependabot.yml` — npm·maven·pip·github-actions, `open-pull-requests-limit: 0`, 생태계마다 한 PR로 묶음). 공시가 나오면 main을 향한 PR이 옵니다.
+  사용자가 "의존성 PR 처리해 줘"라고 하면 세션이 그 가지를 받아 `make test`로 시험하고(pip이면 위 §4-1대로 `make constraints`), 한국어 커밋 메시지로 다시 커밋해 main에 반영한 뒤 PR을 닫습니다.
+- **주간 의존성 점검**(`.github/workflows/deps-audit.yml`, 월 08:00 KST — Actions 화면에서 'Run workflow'로 손으로도): pip-audit(`constraints.txt`·`sidecar/pinned.txt` — Dependabot이 읽지 않는
+  고정판), npm audit(운영 의존성 high 이상), Maven(`bash scripts/qa/dep-advisories.sh` — 끝 코드 0 공시 없음 · 1 공시 · 2 조회 실패). 확인하지 않은 공시가 있거나 점검이 오류로 끝나면 빨강이고
+  GitHub이 메일로 알립니다(cron 줄을 마지막으로 고친 사람에게). push 때 도는 CI의 점검은 그대로 경고만 합니다.
+- **확인하고 보류한 공시**는 `scripts/qa/dep-audit-ack.txt`에 한 줄씩(생태계 · 공시 번호 · 결함 번호 · 결정 날짜 · 까닭) — 빨강으로 만들지 않고 실행 요약에 매주 남깁니다.
+  줄은 사용자가 보류를 정한 뒤에만 더하고, 판을 올리면 지웁니다(npm audit은 거르는 길이 없어 해당 없음).
+
 ## 5. Git
 
 ### 최신 코드 받기
