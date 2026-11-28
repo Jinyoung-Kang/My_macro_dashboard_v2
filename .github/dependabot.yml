@@ -1,0 +1,55 @@
+# Dependabot — 보안 업데이트만(ADR 0053 단계 2). 버전 업데이트 PR은 열지 않습니다(open-pull-requests-limit: 0 — 보안 PR은 이 값과 따로 정해진
+# 한도 10). 보안 PR은 공시가 계기이고(아래 schedule과 무관 — 필수 키라 둠) main으로만 옵니다. 생태계마다 한 PR로 묶습니다.
+# 처리는 사용자가 "의존성 PR 처리해 줘"라고 할 때 세션이 가지로 받아 시험하고 한국어 커밋으로 main에 반영합니다(CLAUDE.md '전달 방식').
+# docker는 넣지 않습니다 — 의존성 그래프·보안 업데이트 대상이 아니라 넣으면 태그 올림 PR만 생기고, 베이스 이미지는 주간 유지보수
+# (scripts/vultr/maintenance.sh)의 --pull과 OS 패키지 층이 맡습니다. 수집기 간접 의존성 고정판(collector/constraints.txt)·브라우저 컨테이너
+# (collector/sidecar/pinned.txt)는 의존성 그래프가 읽지 않아 주간 의존성 점검(.github/workflows/deps-audit.yml의 pip-audit)이 봅니다.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "fix(deps)"
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: maven
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "fix(deps)"
+    groups:
+      maven-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /collector
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "fix(deps)"
+    groups:
+      pip-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "fix(deps)"
+    groups:
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]

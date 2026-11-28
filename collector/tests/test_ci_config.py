@@ -58,3 +58,37 @@ def test_QA414_이미지_잡은_브라우저_이미지를_빌드한_바로_뒤�
                       '--security-opt "seccomp=$PWD/collector/sidecar/seccomp.json"'):
         assert hardening in run, f"서버의 browser 서비스와 같은 굳히기로 돌려야 합니다: {hardening}"
     assert not any(loose in run for loose in (" -p ", "--publish", "--privileged", "--cap-add", "BROWSER_SANDBOX", "seccomp=unconfined"))
+
+
+# ADR 0053 단계 2 — 앱 의존성: Dependabot은 보안 PR만, 주간 의존성 점검은 일정과 손으로만 돌고 공시가 있으면 빨강.
+def test_ADR0053_Dependabot은_네_생태계의_보안_PR만_열고_docker는_없다():
+    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    assert config["version"] == 2
+    updates = {(u["package-ecosystem"], u["directory"]): u for u in config["updates"]}
+    assert set(updates) == {("npm", "/frontend"), ("maven", "/backend"), ("pip", "/collector"), ("github-actions", "/")}
+    for key, update in updates.items():
+        assert update["open-pull-requests-limit"] == 0, f"{key}: 버전 업데이트 PR을 열지 않음"
+        groups = update.get("groups") or {}
+        assert groups and all(g.get("applies-to") == "security-updates" and g.get("patterns") == ["*"] for g in groups.values()), \
+            f"{key}: 보안 PR은 생태계마다 하나로 묶음"
+        assert update["schedule"]["interval"] in {"daily", "weekly", "monthly"}
+
+
+def test_ADR0053_주간_의존성_점검은_일정과_손으로만_돌고_실패를_숨기지_않는다():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/deps-audit.yml").read_text(encoding="utf-8"))
+    on = workflow.get(True) or workflow.get("on")          # yaml 1.1에서 'on'은 참으로 읽힘
+    assert set(on) == {"schedule", "workflow_dispatch"}, "push·PR에는 돌지 않음(CI 6개 job은 ci.yml 그대로)"
+    assert on["schedule"] == [{"cron": "0 23 * * 0"}], "일 23:00 UTC = 월 08:00 KST"
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    assert set(jobs) == {"pip", "npm", "maven"}
+    runs = {}
+    for name, job in jobs.items():
+        for step in job["steps"]:
+            assert step.get("continue-on-error") is not True, f"{name}: 공시가 있으면 빨강이어야 알림이 감"
+            runs[name] = runs.get(name, "") + (step.get("run") or "")
+    assert "-r constraints.txt -r sidecar/pinned.txt" in runs["pip"] and "dep-audit-ack.txt" in runs["pip"]
+    assert "npm audit --omit=dev --audit-level=high" in runs["npm"]
+    assert "bash scripts/qa/dep-advisories.sh" in runs["maven"]
+    for name in jobs:
+        assert "exit $rc" in runs[name], f"{name}: 점검의 끝 코드를 그대로 돌려줌"

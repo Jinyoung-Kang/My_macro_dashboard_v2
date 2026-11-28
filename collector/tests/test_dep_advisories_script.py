@@ -87,3 +87,37 @@ def test_QA1043_Advisory_API를_부르지_못하면_통과로_찍지_않고_2로
 def test_QA1043_의존성_목록을_만들지_못하면_2로_끝난다(repo):
     result = _run(repo, FAKE_MVN_FAIL="1")
     assert result.returncode == 2
+
+
+# ADR 0053 단계 2: 확인하고 보류한 공시(scripts/qa/dep-audit-ack.txt)는 '~'로 찍고 끝 코드에 넣지 않습니다 — 매주 빨강이면 알림을 보지 않게 됨.
+def _ack(repo: Path, text: str) -> str:
+    path = repo / "ack.txt"
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+def test_ADR0053_보류한_공시만_있으면_물결로_찍고_0으로_끝난다(repo):
+    ack = _ack(repo, "# 주석\n\nmaven GHSA-xxxx-yyyy-zzzz QA-9999 2026-11-28 시험\n")
+    result = _run(repo, FAKE_VULN="org.example:beta@2.1.0", DEP_AUDIT_ACK=ack)
+    assert result.returncode == 0, result.stdout
+    assert "~ org.example:beta:2.1.0" in result.stdout and "(확인하고 보류: QA-9999)" in result.stdout
+    assert "공시 0개 · 확인하고 보류 1개 · 조회 실패 0개" in result.stdout
+
+
+def test_ADR0053_보류_목록의_pip_줄과_다른_공시는_Maven을_통과시키지_않는다(repo):
+    ack = _ack(repo, "pip GHSA-xxxx-yyyy-zzzz QA-9999 2026-11-28 다른 생태계\nmaven GHSA-other-0000-0000 QA-9998 2026-11-28 다른 공시\n")
+    result = _run(repo, FAKE_VULN="org.example:beta@2.1.0", DEP_AUDIT_ACK=ack)
+    assert result.returncode == 1
+    assert "✗ org.example:beta:2.1.0" in result.stdout
+
+
+def test_ADR0053_저장소의_보류_목록은_결함_번호와_결정_날짜가_있는_maven_pip_줄뿐이다():
+    import re
+
+    lines = [line for line in (ROOT / "scripts/qa/dep-audit-ack.txt").read_text(encoding="utf-8").splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    for line in lines:
+        eco, ident, qa, date, *reason = line.split()
+        assert eco in {"maven", "pip"}, line
+        assert re.fullmatch(r"(GHSA(-[0-9a-z]{4}){3}|PYSEC-\d{4}-\d+|CVE-\d{4}-\d+)", ident), line
+        assert re.fullmatch(r"QA-\d+", qa) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date) and reason, line

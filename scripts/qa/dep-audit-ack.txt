@@ -1,0 +1,4 @@
+# 확인하고 보류한 의존성 공시 — 주간 의존성 점검(.github/workflows/deps-audit.yml, ADR 0053 단계 2)이 빨강으로 만들지 않고, 실행 요약에는 매주 남깁니다.
+# 줄마다: <생태계 maven|pip> <공시 번호(GHSA-…·PYSEC-…)> <결함 번호> <보류 결정 날짜> <까닭>
+# 판을 올려 고치면 그 줄을 지웁니다. 줄을 더하는 것은 사용자가 보류를 정한 뒤에만(새 공시를 조용히 묻지 않게). npm audit에는 거르는 길이 없어 넣지 않습니다.
+maven GHSA-ccrj-gw8r-854m QA-264 2026-11-05 opentelemetry-api 1.62.0(anthropic-java 경로 — 판은 Spring Boot BOM이 정함, 고친 판 1.67.0) 사용자 보류
