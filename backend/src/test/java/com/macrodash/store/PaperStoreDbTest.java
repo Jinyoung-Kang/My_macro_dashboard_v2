@@ -1069,6 +1069,30 @@ class PaperStoreDbTest {
         assertThat(store.fillsWithOrders("t_none")).isEmpty();
     }
 
+    @Test
+    @DisplayName("건너뛴 장중 판단 세기(ADR 0056 결정 B): 그 책·그 결정들의 SKIPPED 행 가운데 사유가 머리 글자로 시작하는 것만 결정마다, 결정이 없으면 묻지 않음")
+    void skippedIntradayPlansCountsByDecision() throws Exception {
+        store.insertBookIfAbsent(book(BOOK, "시험"));
+        weightDecision(LocalDate.of(2026, 11, 2), "SCHEDULED", null, "{}");
+        weightDecision(LocalDate.of(2026, 11, 3), "SCHEDULED", null, "{}");
+        List<PaperStore.DecisionFacts> decided = store.decisionFacts(BOOK);
+        long first = decided.get(0).id();
+        long second = decided.get(1).id();
+        LocalDate session = LocalDate.of(2026, 11, 3);
+        for (int slot = 1; slot <= 3; slot++) {
+            store.upsertPlannedIntradayPlan(PaperStore.IntradayPlan.planned(BOOK, session, slot, java.time.LocalTime.of(10 + slot, 0),
+                    "HOURLY", List.of(), "q", "ft-3", false, first, null, PaperStore.IntradayPlan.ORIGIN_GUARANTEE, null));
+        }
+        store.markIntradayPlan(BOOK, session, 1, "PLANNED", "SKIPPED", "NO_CHANGE — 조건 0개", null, null, null);
+        store.markIntradayPlan(BOOK, session, 2, "PLANNED", "SKIPPED", "NO_CHANGE — 조건 1개", null, null, null);
+        store.markIntradayPlan(BOOK, session, 3, "PLANNED", "SKIPPED", "OUT_OF_RANGE", null, null, null);
+
+        assertThat(store.skippedIntradayPlans(BOOK, List.of(first, second), "NO_CHANGE")).containsExactly(Map.entry(first, 2));
+        assertThat(store.skippedIntradayPlans(BOOK, List.of(second), "NO_CHANGE")).isEmpty();
+        assertThat(store.skippedIntradayPlans(OTHER_BOOK, List.of(first), "NO_CHANGE")).isEmpty();
+        assertThat(store.skippedIntradayPlans(BOOK, List.of(), "NO_CHANGE")).isEmpty();
+    }
+
     private void weightDecision(LocalDate day, String kind, Instant decidedAt, String response) throws Exception {
         store.insertDecisionIfAbsent(new PaperStore.Decision(0, BOOK, day, kind, decidedAt, "OK", null, null, 1, null, null,
                 null, null, null, MAPPER.readTree(response), null, null, null, false, 1L, 0)).orElseThrow();

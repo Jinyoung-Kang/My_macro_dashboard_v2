@@ -514,6 +514,41 @@ class CheckpointPacketTest {
     }
 
     @Test
+    @DisplayName("건너뛰기 판정(ADR 0056 결정 B) — 미국 빌더 출력 그대로: 조건이 조용해도 기준 시각 전 지정 시각 대기 주문이 있으면 PENDING_AHEAD, 지난 대기만 "
+            + "남고 사건 뉴스가 있으면 EVENTS, 둘 다 없으면 건너뜀")
+    void skipVerdictOnTheRealPacket() {
+        CheckpointPacket.Inputs base = freeInputs(1, 3, false);
+        String packet = "{\"1_basis\":{\"book\":\"claude\"},\"2_macroCards\":{\"cards\":{\"items\":[{\"key\":\"vix\",\"price\":17.5}]}},"
+                + "\"4_regime\":{\"inputs\":{\"hyOas\":{\"value\":3.35}}},\"8_prices\":{\"columns\":[\"ticker\",\"role\",\"date\",\"close\"],"
+                + "\"rows\":[[\"AAPL\",\"HOLDING\",\"2026-10-30\",240.0]]},\"12_hardRules\":{\"lines\":[\"…\"]}}";
+        Decision morning = new Decision(41, PaperBooks.CLAUDE, D, RuleBookService.SCHEDULED, MORNING_CREATED, "OK", "claude-sonnet-5-5", 5,
+                12, LocalDate.of(2026, 10, 23), 40.0, null, null, null, MAPPER.readTree("""
+                        {"summary":"아침","conditions":[{"metric":"vix","op":"ABOVE","level":17.0,"then":"매수 보류"},
+                                                       {"metric":"hyOas","op":"ABOVE","level":3.0,"then":"노출 축소"}]}"""),
+                null, null, List.of(), true, 900L, 0, packet);
+        JsonNode decisionPacket = PacketBuilder.readSent(packet, MAPPER);
+        java.util.function.BiFunction<List<Order>, List<Object>, JsonNode> build = (pending, items) -> {
+            CheckpointPacket.Inputs in = new CheckpointPacket.Inputs(base.checkpoint(), base.asOf(), morning, base.state(),
+                    base.positions(), pending, base.todayFills(), base.watch(), base.quotes(), base.macroCards(), base.frameworkVersion(),
+                    base.settingsVersion(), base.recentLags(), base.calendar(), base.assembledAt(), base.bars(), base.free());
+            Map<String, Object> events = new java.util.LinkedHashMap<>();
+            events.put("source", "news_headline");
+            events.put("items", items);
+            return CheckpointPacket.build(in, MAPPER, new Continuity.Intraday(Map.of(), events, Map.of())
+                    .withValues(IntradayValues.KrCards.NONE)).body();
+        };
+        List<Order> dueOnly = base.pending().stream().filter(o -> o.id() == 201).toList();   // 다음 시가 매도 — 이미 기준 시각이 지남
+        assertThat(IntradaySkip.judge(build.apply(base.pending(), List.of()), decisionPacket, false).blocker())
+                .isEqualTo(IntradaySkip.PENDING_AHEAD);
+        assertThat(IntradaySkip.judge(build.apply(dueOnly, List.of(Map.of("title", "AAPL 가이던스 하향"))), decisionPacket, false).blocker())
+                .isEqualTo(IntradaySkip.EVENTS);
+        IntradaySkip.Verdict verdict = IntradaySkip.judge(build.apply(dueOnly, List.of()), decisionPacket, false);
+        assertThat(verdict.skip()).as(verdict.note()).isTrue();
+        assertThat(verdict.conditions()).isEqualTo(2);
+        assertThat(verdict.fromDecision()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("고정본(자유 시점 판 장중 판단 — MINUTE): 계좌·순번·종류 INTRADAY_n·판 ft-3, 남은 시점은 장중 시장가·남은 지정 시각(10:35~15:54)(그날 종가 없음 — ADR 0050), "
             + "대기 주문의 지정 시각은 그 분으로 지남/대기를 가르고, MINUTE 피드는 이 계획의 종목만(다른 계좌 계획의 AMD는 빠짐), 순번을 다 쓴 판단은 다음 "
             + "예약을 받지 않음. 끈 판 장중 확인 고정본은 그대로")

@@ -297,7 +297,61 @@ class PaperIntradayJobTest {
         assertThat(on.get(Continuity.INTRADAY_CARRIED).get("values").get("decision").get("names").get(0).asString()).isEqualTo("hyOas");
     }
 
-    // ------------------------------------------------------------------ 창·한 번·판
+    /** 이어받기·값 채우기를 켜고(건너뛰기는 {@code skip}) 계좌1의 행을 고정·보장 행 하나로 — 결정 뒤 사건 뉴스는 {@code events}. */
+    private void skipScene(boolean skip, List<Map<String, Object>> events, JsonNode trigger) {
+        ((ObjectNode) store.settings.body()).put(Continuity.US_KEY, true).put(IntradayValues.US_KEY, true).put(IntradaySkip.US_KEY, skip);
+        Map<String, Object> section = new java.util.LinkedHashMap<>();
+        section.put("source", "news_headline");
+        section.put("items", events);
+        when(packets.intradayEvents(any(), any(), any(), any())).thenReturn(section);
+        store.intradayPlans.clear();
+        store.upsertPlannedIntradayPlan(IntradayPlan.planned(PaperBooks.CLAUDE, E, 1, TEN, "HOURLY", List.of(), "고정 판단", "ft-1", false,
+                morning1, null, IntradayPlan.ORIGIN_GUARANTEE, trigger));
+    }
+
+    @Test
+    @DisplayName("달라진 것이 없으면 부르지 않기(ADR 0056 결정 B) — 켠 판에서 조용한 고정·보장 행은 SKIPPED·사유 NO_CHANGE(호출·결정 행 없음), 그 세션 보장 "
+            + "규칙은 이 행을 부른 판단으로 셈")
+    void skipsAQuietGuaranteeRow() {
+        skipScene(true, List.of(), null);
+        PaperIntradayJob.Outcome outcome = runAt(job(true), T.plus(Duration.ofMinutes(2)));
+        assertThat(sent).isEmpty();
+        IntradayPlan p = row(PaperBooks.CLAUDE, 1);
+        assertThat(p.status()).isEqualTo(PaperBooks.CHECKPOINT_SKIPPED);
+        assertThat(p.reason()).startsWith(IntradaySkip.REASON + " — 조건 0개");
+        assertThat(IntradaySkip.skipped(p)).isTrue();
+        assertThat(store.decisionFor(PaperBooks.CLAUDE, D, RuleBookService.INTRADAY_1)).isEmpty();
+        assertThat(outcome.changes().values()).anyMatch(v -> v.contains(IntradaySkip.REASON));
+        assertThat(IntradayScheduler.guaranteeTime(store.intradayPlans(PaperBooks.CLAUDE, E), E,
+                com.macrodash.analytics.UsMarketCalendar.CALENDAR, false, T.plus(Duration.ofHours(3)), 1, 3))
+                .as("최소 1회를 채운 것으로 셈 — 보장 행을 다시 넣지 않음").isNull();
+    }
+
+    @Test
+    @DisplayName("건너뛰기 스위치를 끈 판(값 채우기만 켬) — 부르고, 작업 기록에 판정만 남김(켜기 전 기록)")
+    void recordsTheVerdictWhenTheSwitchIsOff() {
+        skipScene(false, List.of(), null);
+        PaperIntradayJob.Outcome outcome = runAt(job(true), T.plus(Duration.ofMinutes(2)));
+        assertThat(sent).hasSize(1);
+        assertThat(row(PaperBooks.CLAUDE, 1).status()).isEqualTo(PaperBooks.CHECKPOINT_DONE);
+        assertThat(outcome.changes().values()).anyMatch(v -> v.contains("건너뛰기 판정 건너뛸 수 있음(0개 그대로)"));
+    }
+
+    @Test
+    @DisplayName("켠 판이어도 결정 뒤 사건 뉴스가 있으면 부르고(판정 EVENTS), 사건이 붙은 보장 행은 판정하지 않고 부름")
+    void callsWhenSomethingHappened() {
+        skipScene(true, List.of(Map.of("title", "AAA 가이던스 하향")), null);
+        PaperIntradayJob.Outcome outcome = runAt(job(true), T.plus(Duration.ofMinutes(2)));
+        assertThat(sent).hasSize(1);
+        assertThat(outcome.changes().values()).anyMatch(v -> v.contains("건너뛰기 판정 부름(" + IntradaySkip.EVENTS + ")"));
+
+        store.decisions.values().removeIf(d -> d.kind().startsWith("INTRADAY_"));
+        skipScene(true, List.of(), MAPPER.readTree("{\"events\":[{\"type\":\"INDEX_MOVE\",\"ticker\":\"SPY\"}]}"));
+        PaperIntradayJob.Outcome evented = runAt(job(true), T.plus(Duration.ofMinutes(3)));
+        assertThat(sent).hasSize(2);
+        assertThat(evented.changes().values()).noneMatch(v -> v.contains("건너뛰기 판정"));
+    }
+
     // ------------------------------------------------------------------ 창·한 번·판
     @Test
     @DisplayName("계좌1의 첫 판단: +2분 전에는 안 부르고 창 안에서 한 번 — 자유 시점 판 시스템 프롬프트(장중 판단 절, 투자 성향 절 없음)·장중 판단 스키마"

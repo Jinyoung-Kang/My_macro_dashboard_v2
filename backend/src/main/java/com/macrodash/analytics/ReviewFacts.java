@@ -298,12 +298,23 @@ public final class ReviewFacts {
     public record Decision(long id, String kind, LocalDate asOf, String status, String stance, Double targetExposurePct,
                            String summary, String exposureRationale, String noTradeReason, Integer frameworkVersion,
                            List<Order> orders, String book, Double desiredExposurePct, List<Watch> watchlist,
-                           List<Judgment> intraday) {
+                           List<Judgment> intraday, int intradaySkipped) {
         public Decision {
             Objects.requireNonNull(asOf, "asOf");
             orders = orders == null ? List.of() : List.copyOf(orders);
             watchlist = watchlist == null ? List.of() : List.copyOf(watchlist);
             intraday = intraday == null ? List.of() : List.copyOf(intraday);
+        }
+
+        /**
+         * 건너뛴 장중 판단 수 없이 — {@code intradaySkipped}는 그 결정의 세션에서 달라진 것이 없어 부르지 않은 고정·보장 판단 수(ADR 0056 결정 B — 스위치를
+         * 켠 판에서만 생김, 0이면 입력에 칸이 없음).
+         */
+        public Decision(long id, String kind, LocalDate asOf, String status, String stance, Double targetExposurePct,
+                        String summary, String exposureRationale, String noTradeReason, Integer frameworkVersion,
+                        List<Order> orders, String book, Double desiredExposurePct, List<Watch> watchlist, List<Judgment> intraday) {
+            this(id, kind, asOf, status, stance, targetExposurePct, summary, exposureRationale, noTradeReason, frameworkVersion,
+                    orders, book, desiredExposurePct, watchlist, intraday, 0);
         }
 
         /** 입력 판 1의 모양(계좌·바라는 노출·관심 목록·장중 판단 없음). */
@@ -553,11 +564,20 @@ public final class ReviewFacts {
                                 Double targetExposurePct, String summary, String exposureRationale,
                                 String noTradeReason, Integer frameworkVersion, List<OrderFacts> orders, String book,
                                 Double desiredExposurePct, After after, List<WatchFacts> watchlist,
-                                List<Judgment> intraday) {
+                                List<Judgment> intraday, int intradaySkipped) {
         public DecisionFacts {
             orders = List.copyOf(orders);
             watchlist = watchlist == null ? List.of() : List.copyOf(watchlist);
             intraday = intraday == null ? List.of() : List.copyOf(intraday);
+        }
+
+        /** 건너뛴 장중 판단 수 없이(0). */
+        public DecisionFacts(long id, String kind, LocalDate asOf, String status, String stance, Double targetExposurePct,
+                             String summary, String exposureRationale, String noTradeReason, Integer frameworkVersion,
+                             List<OrderFacts> orders, String book, Double desiredExposurePct, After after, List<WatchFacts> watchlist,
+                             List<Judgment> intraday) {
+            this(id, kind, asOf, status, stance, targetExposurePct, summary, exposureRationale, noTradeReason, frameworkVersion,
+                    orders, book, desiredExposurePct, after, watchlist, intraday, 0);
         }
     }
 
@@ -950,7 +970,7 @@ public final class ReviewFacts {
             // 판정합니다. 입력 판 1은 노출과 관망 사유만 실어 관망이 맞았는지 가릴 재료가 없었습니다(ADR 0038).
             return new DecisionFacts(d.id(), d.kind(), d.asOf(), d.status(), d.stance(), d.targetExposurePct(),
                     clip(d.summary(), SUMMARY_CHARS), null, clip(d.noTradeReason(), NO_TRADE_CHARS),
-                    d.frameworkVersion(), List.of(), d.book(), d.desiredExposurePct(), after, watch, d.intraday());
+                    d.frameworkVersion(), List.of(), d.book(), d.desiredExposurePct(), after, watch, d.intraday(), d.intradaySkipped());
         }
         // NO_TRADE인데 주문이 있으면 낸 주문이 모두 거절된 결정입니다(통과 0건 → NO_TRADE) — 짧은 줄로 접으면 거절 주문의 가정
         // 수익률(명세 D2)이 사라지므로 주문까지 싣습니다(관망 사유가 있으면 함께).
@@ -969,7 +989,7 @@ public final class ReviewFacts {
         return new DecisionFacts(d.id(), d.kind(), d.asOf(), d.status(), d.stance(), d.targetExposurePct(),
                 clip(d.summary(), SUMMARY_CHARS), clip(d.exposureRationale(), RATIONALE_CHARS),
                 clip(d.noTradeReason(), NO_TRADE_CHARS), d.frameworkVersion(), facts, d.book(),
-                d.desiredExposurePct(), after, watch, d.intraday());
+                d.desiredExposurePct(), after, watch, d.intraday(), d.intradaySkipped());
     }
 
     /**
@@ -1720,6 +1740,10 @@ public final class ReviewFacts {
                 rows.add(row);
             }
             m.put("intraday", rows);
+        }
+        // 달라진 것이 없어 부르지 않은 고정·보장 장중 판단 수(ADR 0056 결정 B) — 있을 때만(입력 판은 그대로, 스위치를 끈 판은 바이트까지 같음).
+        if (d.intradaySkipped() > 0) {
+            m.put("intradaySkipped", d.intradaySkipped());
         }
     }
 

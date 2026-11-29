@@ -425,11 +425,27 @@ public class PaperIntradayJob {
         // 장중 값 채우기(ADR 0056) — 켠 설정 행이면 그 세션 결정의 하루 한 번 값(hyOas)을 결정 때 값으로(미국 장중 값은 지금 그대로). 끄면 예전 패킷 그대로.
         Continuity.Intraday extra = carried != null && IntradayValues.on(row.body(), false)
                 ? carried.withValues(IntradayValues.KrCards.NONE) : carried;
-        Attempt attempt = pipeline.attemptCheckpoint(version -> CheckpointPacket.build(new CheckpointPacket.Inputs(c, asOf,
-                source, store.state(code).orElse(null), store.positions(code), pendingOrders(code), todayFills(code, session),
+        java.util.function.IntFunction<PacketBuilder.Packet> packetFor = version -> CheckpointPacket.build(new CheckpointPacket.Inputs(c,
+                asOf, source, store.state(code).orElse(null), store.positions(code), pendingOrders(code), todayFills(code, session),
                 watch, quotes, macro, version, row.version(), store.recentIntradayLags(code, ExecutionSection.FEED_MINUTE,
-                        ExecutionSection.RECENT_LAG_SESSIONS), calendar, clock.instant(), bars, free), mapper, extra),
-                row, claudeSettings, today, scheduled);
+                        ExecutionSection.RECENT_LAG_SESSIONS), calendar, clock.instant(), bars, free), mapper, extra);
+        // 달라진 것이 없으면 부르지 않기(ADR 0056 결정 B) — 값 채우기를 켠 판의 고정·보장 행만, 보낼 패킷 그것으로 판정. 스위치가 꺼져 있으면 판정만 작업
+        // 기록에 남기고 부름(켜기 전 기록 — 계획 단계 5). 건너뛰면 호출 번호를 쓰지 않음.
+        String skipNote = null;
+        if (extra != null && extra.values() && IntradaySkip.applies(p)) {
+            IntradaySkip.Verdict verdict;
+            try {
+                verdict = IntradaySkip.judge(packetFor.apply(0).body(), sentPacket(source), false);
+            } catch (RuntimeException e) {
+                log.warn("장중 판단 {}: 건너뛰기 판정 실패 — 부릅니다: {}", key(p), e.toString());
+                verdict = IntradaySkip.Verdict.failed();
+            }
+            if (verdict.skip() && IntradaySkip.on(row.body(), false)) {
+                return mark(p, PaperBooks.CHECKPOINT_SKIPPED, verdict.reason());
+            }
+            skipNote = verdict.note();
+        }
+        Attempt attempt = pipeline.attemptCheckpoint(packetFor, row, claudeSettings, today, scheduled);
         if (attempt == null) {
             return mark(p, PaperBooks.CHECKPOINT_EXPIRED, PaperCheckpointJob.CALL_CAP);
         }
@@ -457,7 +473,12 @@ public class PaperIntradayJob {
         }
         log.info("Claude {} 장중 판단 {} #{} {} {}: {} — 결정 {}", code, session, p.slot(), CheckpointPacket.clock(p.atLocal()), p.feed(),
                 attempt.succeeded() ? Json.asText(attempt.parsed(), "action") : attempt.status(), id);
-        return PaperBooks.CHECKPOINT_DONE + " 결정 #" + id;
+        return PaperBooks.CHECKPOINT_DONE + " 결정 #" + id + (skipNote == null ? "" : " · 건너뛰기 판정 " + skipNote);
+    }
+
+    /** 그 세션 결정이 보낸 패킷(JSONB가 없으면 보낸 글자에서). */
+    private JsonNode sentPacket(Decision source) {
+        return source.packet() != null ? source.packet() : PacketBuilder.readSent(source.packetText(), mapper);
     }
 
     private List<PaperStore.Order> pendingOrders(String code) {

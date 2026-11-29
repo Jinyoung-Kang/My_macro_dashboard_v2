@@ -444,6 +444,9 @@ public class ReviewService {
                     hosts.merge(s.asOfTradingDate(), s.id(), Math::max);
                 }
             }
+            // 달라진 것이 없어 부르지 않은 장중 판단(ADR 0056 결정 B) — 그 세션 결정마다 셈(스위치를 끈 판은 행이 없어 0 — 입력에 칸이 없음).
+            Map<Long, Integer> skips = store.skippedIntradayPlans(book, summaries.stream().map(DecisionSummary::id).toList(),
+                    IntradaySkip.REASON);
             for (DecisionSummary s : summaries) {
                 if (judgment(book, s.kind())) {
                     continue;
@@ -498,7 +501,7 @@ public class ReviewService {
                         Json.asText(response, "stance"), d.targetExposurePct(), Json.asText(response, "summary"),
                         Json.asText(response, "exposureRationale"), Json.asText(response, "noTradeReason"),
                         d.frameworkVersion(), orders, book, Json.asDouble(response, "desiredEquityExposurePct"),
-                        watchlist, judgments));
+                        watchlist, judgments, skips.getOrDefault(d.id(), 0)));
                 Map<String, Object> seen = ReviewMarket.values(market, d.packet());
                 if (!seen.isEmpty() && d.id() >= marketSource.getOrDefault(d.asOfTradingDate(), Long.MIN_VALUE)) {
                     marketSource.put(d.asOfTradingDate(), d.id());

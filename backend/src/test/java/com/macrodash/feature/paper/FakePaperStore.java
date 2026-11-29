@@ -1097,6 +1097,15 @@ class FakePaperStore extends PaperStore {
     }
 
     @Override
+    public Map<Long, Integer> skippedIntradayPlans(String code, java.util.Collection<Long> sourceDecisionIds, String reasonPrefix) {
+        Map<Long, Integer> out = new HashMap<>();
+        intradayPlans.values().stream().filter(p -> p.bookCode().equals(code) && "SKIPPED".equals(p.status()) && p.reason() != null
+                        && p.reason().startsWith(reasonPrefix) && sourceDecisionIds.contains(p.sourceDecisionId()))
+                .forEach(p -> out.merge(p.sourceDecisionId(), 1, Integer::sum));
+        return out;
+    }
+
+    @Override
     public List<DecisionSummary> decisions(String code, int limit) {
         return decisions.values().stream().filter(d -> d.bookCode().equals(code))
                 .sorted(Comparator.comparing(Decision::asOfTradingDate).thenComparing(Decision::decidedAt)

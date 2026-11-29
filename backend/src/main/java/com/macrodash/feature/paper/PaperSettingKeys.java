@@ -304,6 +304,10 @@ final class PaperSettingKeys {
                     "미국 Claude 계좌 장중 판단 패킷의 값 채우기(ADR 0056, 기본 꺼짐 — 판단 이어받기(continuity)를 켠 계좌만) — 켜면 다음 미국 장중 판단부터 "
                             + "그 세션 결정이 남긴 조건을 매길 때 장중에 바뀌지 않는 하루 한 번 값(hyOas)을 그 결정 패킷의 값으로 채우고, 조건 줄마다 값의 출처"
                             + "(valueFrom — INTRADAY·DECISION)를 붙임. 새로 수집하지 않고 응답 스키마는 그대로. 끄면 다음 판단부터 지금 판(패킷이 바이트까지 같음)"),
+            of(IntradaySkip.US_KEY, Type.BOOLEAN, false,
+                    "미국 장중 판단 — 달라진 것이 없으면 고정 시각·보장 호출을 부르지 않음(ADR 0056 결정 B, 기본 꺼짐 — 장중 값 채우기를 켠 계좌만). '세션당 최소 "
+                            + "1회'·'고정 두 시각' 결정을 고침: 조건 상태가 결정 때와 같고 평가 불가·기준 시각 전 대기 주문·결정 뒤 사건 뉴스가 없으면 그 행을 건너뜀"
+                            + "(하루 전부 건너뛸 수 있음, 사건·운영자 당김은 늘 부름). 끄면 다음 세션부터 지금 그대로"),
             of("info.packet", Type.BOOLEAN, false,
                     "Claude 계좌 패킷에 수집 글 섹션 11c_reading을 넣음(ADR 0036 — 기본 켬, 해외 블로그·waedge 시황·거장 글의 제목과 앞부분, "
                             + "결정 창의 것만 최대 " + ReadingSection.MAX_ITEMS + "편) — 꺼도 수집은 계속, 패킷에서만 뺌"),
@@ -464,6 +468,9 @@ final class PaperSettingKeys {
                     "한국 Claude 계좌 장중 판단 패킷의 값 채우기(ADR 0056, 기본 꺼짐 — 판단 이어받기를 켠 계좌만) — 켜면 다음 한국 장중 판단부터 밤 결정이 "
                             + "남긴 조건을 매길 때 매크로 카드 저장본의 원/달러(장중 값)와 밤 결정 패킷의 시장별 외국인 순매수(결정 때 값)를 채우고, 조건 줄마다 "
                             + "값의 출처(valueFrom)를 붙임. 새로 수집하지 않고 응답 스키마는 그대로. 끄면 다음 판단부터 지금 판"),
+            of(IntradaySkip.KR_KEY, Type.BOOLEAN, false,
+                    "한국 장중 판단 — 달라진 것이 없으면 고정 시각·보장 호출을 부르지 않음(ADR 0056 결정 B, 기본 꺼짐 — 장중 값 채우기를 켠 계좌만). 미국과 같은 "
+                            + "규칙. 끄면 다음 세션부터 지금 그대로"),
             of("kr.info.packet", Type.BOOLEAN, false,
                     "한국 Claude 패킷에 수집 글 섹션 11c_reading을 넣음(ADR 0036 — 기본 켬, waedge 국내 시장 글의 제목과 앞부분) — 꺼도 수집은 계속"),
             integer("kr.news.maxPerDay", 0, NewsEvents.MAX_PER_DAY_LIMIT, false, "한국 패킷에 싣는 사건 헤드라인 상한"),
