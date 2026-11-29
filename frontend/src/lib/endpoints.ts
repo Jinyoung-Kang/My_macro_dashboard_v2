@@ -340,6 +340,8 @@ export const endpoints = {
     decisions: (book: string, limit: number) => withQuery("/api/paper/decisions", { book, limit }),
     /** 결정 한 건의 전체 기록(선정·신호·주문·게이트 참고). */
     decision: (id: number) => `/api/paper/decisions/${segment(String(id))}`,
+    /** 한국 규칙 계좌 되돌아보기(ADR 0055) — 재선정 주기마다 남는 사실. 한국만이라 시장 값이 고정입니다. */
+    rulesLookbackKr: "/api/paper/rules-lookback?market=KR",
     /** 수동 결정 — 본문 `{book}`. 시각 조건 없이 그 책만 종류 MANUAL로 한 번. */
     runDecision: "/api/paper/run/decision",
     /**

@@ -60,6 +60,8 @@ const DEFAULT_CIK = '0001067983'; // 13F 화면이 처음 고르는 기관(insti
 const ROUTE_RULES = {
   // 사건 뒤 반응(ADR 0054) — 상관 구역 아래의 따로 읽는 구역. 기본 조합의 요청이 400이면 'HTTP 400 이상 0'이 잡습니다.
   '/correlation': { regions: ['크게 움직인 뒤'] },
+  // 한국 규칙 계좌 되돌아보기(ADR 0055) — 종목 선정 구역 아래의 따로 읽는 구역. 빈 DB에서도 제목은 그대로입니다.
+  '/paper/kr/selection': { regions: ['재선정 되돌아보기'] },
 };
 
 const USAGE = `사용: node scripts/qa/ui-smoke.js [--base <QA 화면 주소>] [--routes <파일>] [--only <경로 일부>] [--out <폴더>] [--width 1440]

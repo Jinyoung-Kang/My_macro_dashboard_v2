@@ -2283,3 +2283,85 @@ export interface PaperRunIntradayResult {
   } | null;
   note?: string | null;
 }
+
+/** 한국 규칙 계좌 되돌아보기의 값 묶음 요약 — n = 값이 있는 수, of = 대상 수(값이 없는 것 포함). %는 소수 둘째 자리. */
+export interface PaperLookbackStat {
+  n: number;
+  of: number;
+  meanPct: number | null;
+  medianPct: number | null;
+}
+
+/** 청산 사유 — 스탑 · 재선정 후보 밖 · 수급 반전(20일 외국인·기관 둘 다 순매도) · 그 밖. */
+export type PaperLookbackExit = "STOP" | "OUT_OF_CANDIDATES" | "FLOWS_REVERSAL" | "OTHER";
+
+/** 재선정 주기 하나(ADR 0055 결정 3·4). 청산·수급 반전은 S < e ≤ 다음 S로 센 것(재선정일의 매도·그날 스탑은 끝나는 주기). */
+export interface PaperLookbackCycle {
+  start: string;
+  /** INITIAL(출발) · REBALANCE(재선정). */
+  kind: string;
+  /** 다음 선정의 전 거래일 — 진행 중이면 null. */
+  end: string | null;
+  ongoing: boolean;
+  selection: {
+    maxNames: number | null;
+    candidates: number | null;
+    /** 목표 종목 수 — 이미 보유한 종목 포함. */
+    targets: number | null;
+    stockWeightPct: number | null;
+    exclusionCounts: Record<string, number> | null;
+  };
+  lockout: {
+    locked: number | null;
+    /** 빠진 사유가 '재진입 금지' 하나뿐인 종목 수. */
+    lockOnly: number | null;
+    firstRelease: string | null;
+    lastRelease: string | null;
+    /** 한도 − 목표 종목. */
+    openSlots: number | null;
+  };
+  exits: {
+    total: number;
+    stop: number;
+    outOfCandidates: number;
+    flowsReversal: number;
+    other: number;
+    stopDays: { date: string; count: number }[];
+  };
+  /** 청산 사유별 진입가 대비 손익(체결가끼리·비용 제외) — 그 사유가 있었던 것만. */
+  realized: ({ exit: PaperLookbackExit } & PaperLookbackStat)[];
+  reversal: { days: number; sold: number };
+  after: {
+    /** 스탑 날 종가 → 5거래일 뒤 종가(수정 종가끼리). */
+    stoppedShort: PaperLookbackStat;
+    /** 스탑 날 종가 → 10거래일 뒤 종가. */
+    stoppedLong: PaperLookbackStat;
+    /** 목표·금지뿐·지수 가격 변화 구간 — 선정 다음 거래일 → 주기 끝(진행 중이면 to null). */
+    from: string | null;
+    to: string | null;
+    targets: PaperLookbackStat | null;
+    lockOnly: PaperLookbackStat | null;
+    indexPct: number | null;
+  };
+  stoppedRows: {
+    code: string;
+    name: string | null;
+    stopDay: string;
+    realizedPct: number | null;
+    afterShortPct: number | null;
+    afterLongPct: number | null;
+  }[];
+  lockOnlyRows: { code: string; name: string | null; until: string | null; changePct: number | null }[];
+}
+
+/** GET /api/paper/rules-lookback?market=KR — 최근 주기부터 12주기. 모의 매매의 입력이 아닙니다. */
+export interface PaperRulesLookbackResponse {
+  available: boolean;
+  message?: string;
+  market?: string;
+  book?: string;
+  indexCode?: string;
+  afterDays?: number[];
+  maxCycles?: number;
+  cycles?: PaperLookbackCycle[];
+}
