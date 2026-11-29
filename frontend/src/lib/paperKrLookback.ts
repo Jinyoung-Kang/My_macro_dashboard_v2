@@ -19,6 +19,9 @@ export const LOOKBACK_NOTE =
   + "실현 손익은 체결가끼리(비용 제외)입니다. '그 뒤' 칸은 수정 종가끼리 견준 종목의 가격 변화라 스탑·비중·비용을 넣지 않았고, 계좌가 벌었을 금액이 아닙니다. "
   + "이 요약은 모의 매매의 입력이 아닙니다 — 결정·규칙 계산이 읽지 않습니다.";
 
+/** 하루뿐인 주기(출발 주기처럼 선정 다음 거래일이 주기 끝 뒤)의 그 뒤 사실 칸. */
+const NO_SPAN = "구간 없음 — 주기가 하루뿐";
+
 export interface LookbackCell {
   key: string;
   label: string;
@@ -82,8 +85,10 @@ export function lookbackCycleView(cycle: PaperLookbackCycle): LookbackCycleView 
   const exitParts = [`스탑 ${e.stop}`, `후보 밖 ${e.outOfCandidates}`, `수급 반전 ${e.flowsReversal}`];
   if (e.other > 0) exitParts.push(`그 밖 ${e.other}`);
   const realized = cycle.realized.map((row) => `${LOOKBACK_EXIT_LABEL[row.exit] ?? row.exit} ${stat(row, false, "건")}`);
-  const span = a.from ? `${a.from} → ${a.to ?? "진행 중"}` : EMPTY;
-  const windowValue = (value: PaperLookbackStat | null) => (cycle.ongoing ? "주기가 끝나면 셉니다" : stat(value, true, "종목"));
+  // 끝난 주기인데 선정 다음 거래일이 주기 끝보다 늦거나 같으면(출발 주기처럼 하루뿐) 셀 구간이 없습니다 — 서버도 값을 내지 않음(null).
+  const noSpan = !cycle.ongoing && a.from !== null && a.to !== null && a.to <= a.from;
+  const span = noSpan ? NO_SPAN : a.from ? `${a.from} → ${a.to ?? "진행 중"}` : EMPTY;
+  const windowValue = (value: PaperLookbackStat | null) => (cycle.ongoing ? "주기가 끝나면 셉니다" : noSpan ? NO_SPAN : stat(value, true, "종목"));
 
   const cells: LookbackCell[] = [
     { key: "selection", label: "선정", value: `한도 ${count(s.maxNames)} · 후보 ${count(s.candidates)} · 목표 종목 ${count(s.targets)}` },
@@ -114,7 +119,7 @@ export function lookbackCycleView(cycle: PaperLookbackCycle): LookbackCycleView 
     { key: "window", label: "가격 변화 구간", value: span },
     { key: "targets", label: "목표 종목 가격 변화", value: windowValue(a.targets) },
     { key: "lockOnlyAfter", label: "금지뿐 종목 가격 변화", value: l.lockOnly === 0 ? "금지뿐 종목 없음" : windowValue(a.lockOnly) },
-    { key: "index", label: "지수(069500)", value: cycle.ongoing ? "주기가 끝나면 셉니다" : lookbackPct(a.indexPct) },
+    { key: "index", label: "지수(069500)", value: cycle.ongoing ? "주기가 끝나면 셉니다" : noSpan ? NO_SPAN : lookbackPct(a.indexPct) },
   ];
 
   const stopped = cycle.stoppedRows.map((row, index) => ({
