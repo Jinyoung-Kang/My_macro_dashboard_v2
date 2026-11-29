@@ -9,6 +9,7 @@ SEC 13F · 국내 수급을 **한 화면에서** 보는 개인용 대시보드�
 판단 이어받기([ADR 0038](docs/adr/0038-decision-continuity.md), 스위치 `continuity`·`kr.continuity` — 기본 꺼짐)를 켜면 Claude 결정이 스스로 적은 진입 논거·무효화 조건·조건을
 다음 결정과 장중 판단이 코드가 매긴 충족 여부와 함께 돌려받고, 주간 복기는 두 Claude 계좌의 결정을 그 뒤 사실(지수·계좌 수익률·관심 종목 가격)로 판정합니다.
 복기 입력에는 계좌마다 수익 귀속(위험 노출의 몫과 나머지 — [ADR 0051](docs/adr/0051-review-attribution-and-errors.md))이 실리고, 스위치 `reviewErrors`·`kr.reviewErrors`(기본 꺼짐)를 켜면 지난 복기의 반복 오류가 결정 패킷에 실립니다.
+장중 판단 고리([ADR 0056](docs/adr/0056-intraday-link-values-and-skip.md) — 스위치 모두 기본 꺼짐)를 켜면 장중 판단이 남긴 조건을 장중 값과 결정 때의 하루 한 번 값으로 매기고(값의 출처를 함께), 달라진 것이 없으면 고정·보장 장중 판단을 건너뜁니다.
 [ADR 0039](docs/adr/0039-fixed-intraday-preopen-briefing.md)의 세 스위치(모두 기본 꺼짐)로 장중 판단을 고정 두 시각(개장 1시간 뒤·마감 40분 전 — `intradayFixed`)에 부르고, 정기 결정을 다음 개장 N분 전(`decisionBeforeOpenMinutes`)에 내고,
 정규장 마감 뒤 그날의 사실과 Claude의 의견을 텔레그램 브리핑(`briefing.enabled` — 모의 매매의 입력으로 쓰지 않음)으로 받을 수 있습니다.
 [ADR 0031](docs/adr/0031-open-offset-window-intraday-budget.md)부터 장중 체결 창은 모든 계좌가 정규장 개장 10분 뒤 ~ 마감 전(미국 09:40~15:54 ET, 한국 09:10~15:19)이고, 켠 판 메뉴에는 시가가 없으며,
