@@ -144,6 +144,8 @@ public final class AccessPolicy {
                 "POST /api/paper/run/rerank", "GET /api/paper/decisions", "GET /api/paper/decisions/{id}",
                 "POST /api/paper/run/decision", "POST /api/paper/run/initial-decision", "POST /api/paper/run/intraday",
                 "GET /api/paper/settings", "POST /api/paper/settings", "GET /api/paper/settings/history");
+        //    한국 규칙 계좌 되돌아보기(ADR 0055) — 모의 장부의 재선정 주기 요약(읽기만, 실제 계좌가 따르는 계좌의 종목)
+        owner("GET /api/paper/rules-lookback");
         //    투자 OS 프레임·메모(단계 3b) — 프레임 판·제안 승인이 Claude 책의 시스템 프롬프트를 바꾸고, 제안은 Claude를 부름(비용)
         owner("GET /api/paper/framework", "GET /api/paper/framework/versions/{version}", "POST /api/paper/framework",
                 "GET /api/paper/framework/proposals", "POST /api/paper/framework/proposals",

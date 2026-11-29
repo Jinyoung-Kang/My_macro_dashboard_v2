@@ -256,6 +256,31 @@ class ArchitectureRulesTest {
         assertThat(SEARCH_DATA.matcher("researchNotes searchable").find()).as("다른 낱말은 잡지 않음").isFalse();
     }
 
+    /** 한국 규칙 계좌 되돌아보기(ADR 0055)를 참조할 수 있는 파일 — 순수 계산·서비스·컨트롤러뿐. */
+    private static final Set<String> LOOKBACK_ALLOWED = Set.of("RulesLookback", "RulesLookbackService", "PaperLookbackController");
+    private static final Pattern LOOKBACK = Pattern.compile("\\bRulesLookback\\w*");
+
+    @Test
+    @DisplayName("한국 규칙 계좌 되돌아보기는 모의 매매의 입력이 아니다 — 계산·서비스·컨트롤러 밖(결정·장중 패킷·복기 입력·규칙 계산·장부·실제 매매 포함)에서 "
+            + "RulesLookback*을 참조하지 않음(ADR 0055 결정 2)")
+    void rulesLookbackIsNotAnInput() {
+        assertThat(SOURCES.values()).extracting(Source::simpleName).as("허용 목록이 실제 파일").containsAll(LOOKBACK_ALLOWED);
+        List<String> found = new ArrayList<>();
+        SOURCES.forEach((file, source) -> {
+            if (LOOKBACK_ALLOWED.contains(source.simpleName())) {
+                return;
+            }
+            Matcher matcher = LOOKBACK.matcher(CODE.get(file));
+            while (matcher.find()) {
+                found.add(source.simpleName() + ": " + matcher.group());
+            }
+        });
+        assertThat(found).isEmpty();
+        assertThat(LOOKBACK.matcher("var view = lookback.lookback(\"KR\"); new RulesLookbackService(store, data, markets)").find())
+                .as("규칙이 실제로 잡는지").isTrue();
+        assertThat(LOOKBACK.matcher("KrRuleBookService rulesLookup").find()).as("다른 낱말은 잡지 않음").isFalse();
+    }
+
     /** 13F 즐겨찾기 자료(ADR 0048) — 표·저장소·카탈로그·서비스. */
     private static final Pattern FAVORITE_DATA = Pattern.compile(
             "\\bsec13f_favorites\\b|Sec13FFavoriteStore|Sec13FFavoriteService|InstitutionCatalog");

@@ -133,6 +133,7 @@ class RouteInventoryTest {
             "POST /api/paper/run/kr-claude2-start",
             "POST /api/paper/run/risk", "POST /api/paper/admin/cost-backfill", "GET /api/paper/track-record",
             "POST /api/paper/run/rerank", "GET /api/paper/decisions", "GET /api/paper/decisions/{id}",
+            "GET /api/paper/rules-lookback",
             "POST /api/paper/run/decision", "POST /api/paper/run/initial-decision", "POST /api/paper/run/intraday",
             "GET /api/paper/settings",
             "POST /api/paper/settings", "GET /api/paper/settings/history",

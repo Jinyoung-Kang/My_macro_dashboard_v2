@@ -63,4 +63,8 @@
 
 ## 결과
 
-- 지키는 시험은 구현 단계에서 이 절에 적는다.
+- 지키는 시험: `RulesLookbackTest`(주기 나누기·귀속 경계, 청산 사유와 두 사유를 함께 가진 매도, 실현 손익 손계산·다시 산 뒤의 진입가·진입 없음, 달력으로 정한 N거래일 뒤 —
+  행 수로 세면 틀리는 휴장일, 진행 중·하루뿐인 주기의 null, 재진입 금지 칸, 수급 반전 날, 12주기 상한·모르는 해) ·
+  `RulesLookbackServiceTest`(합성 결정 응답으로 조립 — 기한 지남·일시정지·미국 계좌 행은 빠짐, 시장 값 400, 테이블 없음, 응답에 수량·금액 없음, 수집을 깨우지 않음) ·
+  `PaperStoreDbTest`(결정 칸 뽑기·체결과 주문) · `ArchitectureRulesTest.rulesLookbackIsNotAnInput` · `RouteInventoryTest`·`AccessPolicyTest`(경로·등급·`docs/API.md`·`scripts/qa/routes.json`).
+- 바꾸지 않은 것: 스키마·수집기·설정 키·정기 작업·텔레그램, `KrRules`·`KrReselection`·`KrRuleBookService`·장부·실제 매매 코드.
