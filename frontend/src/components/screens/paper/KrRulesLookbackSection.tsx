@@ -62,7 +62,7 @@ function CycleItem({ view }: { view: LookbackCycleView }) {
         ))}
       </dl>
       {view.foldSummary && (
-        <DetailFold summary={view.foldSummary}>
+        <DetailFold summary={view.foldSummary} desktopTarget>
           <div className="mt-2 flex flex-col gap-3">
             {view.stopped.length > 0 && (
               <StockTable caption="스탑된 종목" dateHeader="스탑 날" valueHeaders={["실현 손익", "5거래일 뒤", "10거래일 뒤"]} rows={view.stopped} />

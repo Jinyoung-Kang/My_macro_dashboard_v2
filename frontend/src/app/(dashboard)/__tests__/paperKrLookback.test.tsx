@@ -159,13 +159,14 @@ describe("재선정 되돌아보기", () => {
 
     const first = items[1];
     expect(within(first).getByRole("heading", { name: "출발 2026-10-30 ~ 2026-10-30" })).toBeTruthy();
-    expect(within(first).getByText("— (0/15종목)")).toBeTruthy();
+    // 하루뿐인 출발 주기 — 구간·목표·지수 칸은 '구간 없음'(금지뿐은 종목이 없어 그 글)
+    expect(within(first).getAllByText("구간 없음 — 주기가 하루뿐")).toHaveLength(3);
     expect(within(first).getByText("재선정 후보 밖 중앙값 +3.10% (1/1건)")).toBeTruthy();
     expect(within(first).getByText("스탑 없음")).toBeTruthy();
     expect(within(first).getByText("금지뿐 종목 없음")).toBeTruthy();
     expect(within(first).queryByText(/종목 목록 —/)).toBeNull();
     // 빠진 사유 칸이 없던 결정은 '—'
-    expect(within(first).getAllByText("—").length).toBeGreaterThan(0);
+    expect(within(first).getByText("—")).toBeTruthy();
   });
 
   it("종목 선정 탭을 열 때만 한 번 읽음", async () => {
