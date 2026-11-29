@@ -140,6 +140,8 @@ export const PAPER_SOURCES = {
     + "재정경제부·국가데이터처·연합뉴스) · 상수(금통위·주요 발표 일정) — 수집기 저장본 읽기만(수집 요청 없음)",
   krSelection: "대시보드 결정 기록(한국 규칙 계좌, PostgreSQL paper_decisions — 결정 때 읽은 입력 그대로) — 유니버스·상장주식수 "
     + "금융위원회(공공데이터포털) · 수급 토스증권 · 재무 금융감독원 Open DART",
+  krLookback: "대시보드 결정 기록·주문·체결(한국 규칙 계좌, PostgreSQL paper_decisions·paper_orders·paper_fills — 요청 때 계산) · "
+    + "수정 종가 토스증권(kr_close_adj)",
 } as const;
 
 /**

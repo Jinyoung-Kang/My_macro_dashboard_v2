@@ -688,7 +688,7 @@ describe("모의매매(한국) — 탭마다 열 때 읽는 경로·횟수·간�
     });
   });
 
-  it("종목 선정: 한국 규칙 계좌 결정 50건 300초마다 + 선정한 결정·가장 최근 결정의 상세를 한 번씩", async () => {
+  it("종목 선정: 한국 규칙 계좌 결정 50건·재선정 되돌아보기 300초마다 + 선정한 결정·가장 최근 결정의 상세를 한 번씩", async () => {
     reads[endpoints.paper.decisions("kr_rules", 50)] = {
       available: true,
       decisions: [
@@ -706,11 +706,13 @@ describe("모의매매(한국) — 탭마다 열 때 읽는 경로·횟수·간�
       [endpoints.paper.decisions("kr_rules", 50)]: 1,
       [endpoints.paper.decision(40)]: 1,
       [endpoints.paper.decision(41)]: 1,
+      // 선정 구역 아래의 재선정 되돌아보기(ADR 0055) — 이 탭일 때만.
+      [endpoints.paper.rulesLookbackKr]: 1,
     });
     expectNoWrites();
     expect(await refreshTimers()).toEqual({
       60_000: [OVERVIEW],
-      300_000: [endpoints.paper.decisions("kr_rules", 50)],
+      300_000: [endpoints.paper.decisions("kr_rules", 50), endpoints.paper.rulesLookbackKr].sort(),
       600_000: [NAMES],
     });
   });

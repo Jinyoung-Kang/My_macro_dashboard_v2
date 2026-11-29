@@ -145,7 +145,11 @@ const LATEST_DETAIL = {
 let reads: Record<string, () => Promise<unknown>> = {};
 
 beforeEach(() => {
-  reads = { "/api/paper/overview?market=KR": () => Promise.resolve(OVERVIEW) };
+  reads = {
+    "/api/paper/overview?market=KR": () => Promise.resolve(OVERVIEW),
+    // 선정 구역 아래의 재선정 되돌아보기(ADR 0055) — 이 파일은 선정 구역만 보므로 빈 기록.
+    "/api/paper/rules-lookback?market=KR": () => Promise.resolve({ available: true, cycles: [] }),
+  };
   api.apiPost.mockReset();
   api.apiGetShared.mockReset();
   api.apiGetShared.mockImplementation((path: string) => {

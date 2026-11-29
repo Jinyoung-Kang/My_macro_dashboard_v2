@@ -20,6 +20,7 @@ import type { PaperNamesResponse, PaperOverviewResponse } from "@/lib/types";
 import { DecisionsSection } from "./DecisionsSection";
 import { FrameworkSection } from "./FrameworkSection";
 import { HoldingsSection } from "./HoldingsSection";
+import { KrRulesLookbackSection } from "./KrRulesLookbackSection";
 import { KrSelectionSection } from "./KrSelectionSection";
 import { NotesSection } from "./NotesSection";
 import { OverviewSection } from "./OverviewSection";
@@ -257,7 +258,13 @@ function PaperScreenBody({ initialTab, market }: { initialTab: PaperTabKey; mark
               {data?.available && current.key === "overview" && (
                 <OverviewSection overview={data} onChanged={reload} onOpenTab={openTab} market={market} />
               )}
-              {current.opensIn === null && current.key === "selection" && (korea ? <KrSelectionSection /> : <SelectionSection />)}
+              {/* 한국은 선정 구역 아래에 재선정 되돌아보기(ADR 0055 — 이 탭일 때만 읽음). */}
+              {current.opensIn === null && current.key === "selection" && (korea ? (
+                <>
+                  <KrSelectionSection />
+                  <KrRulesLookbackSection />
+                </>
+              ) : <SelectionSection />)}
               {data?.available && current.opensIn === null && current.key === "holdings" && (
                 <HoldingsSection books={data.books ?? []} onChanged={reload} initialBook={preselect} market={market} onOpenTab={openTab} />
               )}
