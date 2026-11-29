@@ -1042,6 +1042,61 @@ class FakePaperStore extends PaperStore {
     }
 
     @Override
+    public List<DecisionFacts> decisionFacts(String code) {
+        return decisions.values().stream().filter(d -> d.bookCode().equals(code))
+                .sorted(Comparator.comparing(Decision::asOfTradingDate).thenComparing(Decision::id))
+                .map(d -> new DecisionFacts(d.id(), d.asOfTradingDate(), d.kind(), d.status(), facts(d)))
+                .toList();
+    }
+
+    /** {@link PaperStore#decisionFacts}의 SQL 뽑기와 같은 모양(응답에 없는 칸은 JSON null). */
+    private static JsonNode facts(Decision d) {
+        tools.jackson.databind.node.JsonNodeFactory nodes = tools.jackson.databind.node.JsonNodeFactory.instance;
+        JsonNode response = d.response();
+        boolean selecting = "INITIAL".equals(d.kind()) || "REBALANCE".equals(d.kind());
+        JsonNode input = response == null ? null : response.get("input");
+        JsonNode settings = response == null ? null : response.get("settings");
+        tools.jackson.databind.node.ObjectNode out = nodes.objectNode();
+        out.set("holdings", orNull(response == null ? null : response.get("holdings")));
+        out.set("cashLikeTickers", orNull(settings == null ? null : settings.get("cashLikeTickers")));
+        out.set("selection", orNull(selecting && response != null ? response.get("selection") : null));
+        out.set("lockedOut", orNull(selecting && input != null ? input.get("lockedOut") : null));
+        JsonNode raw = selecting && input != null ? input.get("members") : null;
+        if (raw != null && raw.isArray()) {
+            tools.jackson.databind.node.ArrayNode members = nodes.arrayNode();
+            for (JsonNode member : raw) {
+                tools.jackson.databind.node.ObjectNode row = nodes.objectNode();
+                row.set("code", orNull(member.get("code")));
+                row.set("name", orNull(member.get("name")));
+                JsonNode reasons = member.get("reasons");
+                if (reasons != null && reasons.isArray()) {
+                    tools.jackson.databind.node.ArrayNode labels = nodes.arrayNode();
+                    reasons.forEach(reason -> labels.add(orNull(reason.get("reason"))));
+                    row.set("reasons", labels);
+                } else {
+                    row.set("reasons", nodes.nullNode());
+                }
+                members.add(row);
+            }
+            out.set("members", members);
+        } else {
+            out.set("members", nodes.nullNode());
+        }
+        return out;
+    }
+
+    private static JsonNode orNull(JsonNode node) {
+        return node == null ? tools.jackson.databind.node.JsonNodeFactory.instance.nullNode() : node;
+    }
+
+    @Override
+    public List<OrderFill> fillsWithOrders(String code) {
+        return fills.values().stream().filter(f -> f.bookCode().equals(code))
+                .sorted(Comparator.comparing(Fill::observationDate).thenComparing(Fill::id))
+                .map(f -> new OrderFill(orders.get(f.orderId()), f)).filter(of -> of.order() != null).toList();
+    }
+
+    @Override
     public List<DecisionSummary> decisions(String code, int limit) {
         return decisions.values().stream().filter(d -> d.bookCode().equals(code))
                 .sorted(Comparator.comparing(Decision::asOfTradingDate).thenComparing(Decision::decidedAt)

@@ -1011,6 +1011,64 @@ class PaperStoreDbTest {
         assertThat(store.decisionConditions(OTHER_BOOK, 10)).isEmpty();
     }
 
+    @Test
+    @DisplayName("되돌아보기 칸(ADR 0055): 선정한 결정만 selection·lockedOut·구성원(code·name·사유 이름)을, 모든 결정은 holdings·cashLikeTickers만 — "
+            + "구성원의 수급·재무는 읽지 않고, 칸이 없으면 null, 거래일·번호 순, 다른 계좌는 빠짐")
+    void decisionFactsProjectsOnlyLookbackFields() throws Exception {
+        store.insertBookIfAbsent(book(BOOK, "한국 규칙 시험"));
+        store.insertBookIfAbsent(book(OTHER_BOOK, "다른 계좌"));
+        LocalDate d1 = LocalDate.of(2026, 11, 2);
+        LocalDate d2 = LocalDate.of(2026, 11, 3);
+        weightDecision(d2, "SCHEDULED", null, "{\"holdings\":[{\"code\":\"T00001\",\"qty\":5,\"reasons\":[\"사유 가\"]}],"
+                + "\"selection\":{\"maxNames\":3},\"input\":{\"members\":[{\"code\":\"T00009\"}]},"
+                + "\"settings\":{\"cashLikeTickers\":[\"T00153\"]}}");
+        weightDecision(d1, "REBALANCE", null, "{\"selection\":{\"maxNames\":25,\"targets\":[{\"code\":\"T00001\"}]},"
+                + "\"input\":{\"lockedOut\":[{\"code\":\"T00002\",\"until\":\"2026-11-20\"}],\"members\":["
+                + "{\"code\":\"T00002\",\"name\":\"가상\",\"flows\":{\"foreign20\":1},\"reasons\":[{\"reason\":\"재진입 금지\",\"detail\":\"x\"}]},"
+                + "{\"code\":\"T00003\",\"reasons\":\"글자\"}]}}");
+        store.insertDecisionIfAbsent(new PaperStore.Decision(0, OTHER_BOOK, d1, "REBALANCE", null, "OK", null, null, 1, null, null,
+                null, null, null, MAPPER.readTree("{\"selection\":{}}"), null, null, null, false, 1L, 0)).orElseThrow();
+
+        List<PaperStore.DecisionFacts> rows = store.decisionFacts(BOOK);
+
+        assertThat(rows).extracting(PaperStore.DecisionFacts::asOfTradingDate).containsExactly(d1, d2);
+        JsonNode selection = rows.get(0).facts();
+        assertThat(rows.get(0).kind()).isEqualTo("REBALANCE");
+        assertThat(rows.get(0).status()).isEqualTo("OK");
+        assertThat(selection.get("selection").get("maxNames").asInt()).isEqualTo(25);
+        assertThat(selection.get("lockedOut").get(0).get("until").asString()).isEqualTo("2026-11-20");
+        JsonNode member = selection.get("members").get(0);
+        assertThat(member.get("code").asString()).isEqualTo("T00002");
+        assertThat(member.get("name").asString()).isEqualTo("가상");
+        assertThat(member.get("reasons").get(0).asString()).isEqualTo("재진입 금지");
+        assertThat(member.has("flows")).as("수급·재무는 읽지 않음").isFalse();
+        assertThat(selection.get("members").get(1).get("reasons").isNull()).as("배열이 아닌 사유").isTrue();
+        assertThat(selection.get("holdings").isNull()).isTrue();
+        JsonNode daily = rows.get(1).facts();
+        assertThat(daily.get("selection").isNull()).as("선정하지 않은 결정은 선정 칸 없음").isTrue();
+        assertThat(daily.get("members").isNull()).isTrue();
+        assertThat(daily.get("holdings").get(0).get("reasons").get(0).asString()).isEqualTo("사유 가");
+        assertThat(daily.get("cashLikeTickers").get(0).asString()).isEqualTo("T00153");
+    }
+
+    @Test
+    @DisplayName("체결과 그 주문(ADR 0055): 그 책의 체결만 체결 봉 날짜·체결 번호 순으로, 주문의 출처·근거·기준 거래일과 함께")
+    void fillsWithOrdersReadsTheBooksFills() {
+        store.insertBookIfAbsent(book(BOOK, "한국 규칙 시험"));
+        store.insertBookIfAbsent(book(OTHER_BOOK, "다른 계좌"));
+        long late = filledStop("T00001", null, LocalDate.of(2026, 11, 9), CLOSE);
+        long early = filledStop("T00002", null, LocalDate.of(2026, 11, 4), CLOSE.plusSeconds(60));
+        long other = store.insertOrder(pendingBuy(OTHER_BOOK, "SPY", CLOSE));
+        store.insertFill(fill(other, OTHER_BOOK));
+
+        List<PaperStore.OrderFill> rows = store.fillsWithOrders(BOOK);
+
+        assertThat(rows).extracting(row -> row.order().id()).containsExactly(early, late);
+        assertThat(rows.get(0).fill().observationDate()).isEqualTo(LocalDate.of(2026, 11, 4));
+        assertThat(rows.get(0).order().source()).isEqualTo("STOP");
+        assertThat(store.fillsWithOrders("t_none")).isEmpty();
+    }
+
     private void weightDecision(LocalDate day, String kind, Instant decidedAt, String response) throws Exception {
         store.insertDecisionIfAbsent(new PaperStore.Decision(0, BOOK, day, kind, decidedAt, "OK", null, null, 1, null, null,
                 null, null, null, MAPPER.readTree(response), null, null, null, false, 1L, 0)).orElseThrow();

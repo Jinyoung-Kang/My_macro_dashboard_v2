@@ -1191,6 +1191,13 @@
       }
     },
     {
+      "m": "GET",
+      "p": "/api/paper/rules-lookback",
+      "q": {
+        "market": "enum"
+      }
+    },
+    {
       "m": "POST",
       "p": "/api/paper/run/decision",
       "body": {

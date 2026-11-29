@@ -2674,6 +2674,43 @@ public class PaperStore {
     }
 
     /**
+     * 되돌아보기(ADR 0055)가 읽는 결정 한 건 — 응답 전체(구성원 100행의 수급·재무)를 읽지 않고 필요한 칸만 SQL에서 뽑은 {@code facts}:
+     * {@code holdings}(보유 행 그대로), {@code cashLikeTickers}(그 결정의 설정), 선정한 결정(출발·재선정)만 {@code selection}·{@code lockedOut}과
+     * 구성원의 {@code {code, name, reasons:[빠진 사유 이름]}}({@code members}). 응답에 없는 칸은 JSON null입니다.
+     */
+    public record DecisionFacts(long id, LocalDate asOfTradingDate, String kind, String status, JsonNode facts) {
+    }
+
+    /** 그 계좌의 결정 전부를 거래일·번호 순으로 — {@link DecisionFacts}의 칸만. */
+    public List<DecisionFacts> decisionFacts(String code) {
+        return jdbc.query("SELECT d.id, d.as_of_trading_date, d.kind, d.status, jsonb_build_object("
+                        + "'holdings', d.response->'holdings', "
+                        + "'cashLikeTickers', d.response->'settings'->'cashLikeTickers', "
+                        + "'selection', CASE WHEN " + SELECTING_KIND + " THEN d.response->'selection' END, "
+                        + "'lockedOut', CASE WHEN " + SELECTING_KIND + " THEN d.response->'input'->'lockedOut' END, "
+                        + "'members', CASE WHEN " + SELECTING_KIND + " AND jsonb_typeof(d.response->'input'->'members') = 'array' THEN "
+                        + "(SELECT jsonb_agg(jsonb_build_object('code', m->'code', 'name', m->'name', 'reasons', "
+                        + "CASE WHEN jsonb_typeof(m->'reasons') = 'array' THEN "
+                        + "(SELECT COALESCE(jsonb_agg(r->'reason'), '[]'::jsonb) FROM jsonb_array_elements(m->'reasons') r) END)) "
+                        + "FROM jsonb_array_elements(d.response->'input'->'members') m) END) AS facts "
+                        + "FROM paper_decisions d WHERE d.book_code = ? ORDER BY d.as_of_trading_date, d.id",
+                (rs, rowNum) -> new DecisionFacts(rs.getLong("id"), date(rs, "as_of_trading_date"), rs.getString("kind"),
+                        rs.getString("status"), json(rs, "facts")),
+                code);
+    }
+
+    /** 선정한 결정의 종류(출발·재선정) — {@link #decisionFacts}. */
+    private static final String SELECTING_KIND = "d.kind IN ('INITIAL', 'REBALANCE')";
+
+    /**
+     * 그 책의 체결 전부와 그 주문, 체결 봉 날짜·체결 번호 순 — 되돌아보기(ADR 0055)의 청산·실현 손익. 체결이 있는 주문만이라 채운 주문뿐입니다.
+     */
+    public List<OrderFill> fillsWithOrders(String code) {
+        return withOrders(jdbc.query("SELECT " + FILL_COLUMNS + " FROM paper_fills WHERE book_code = ? ORDER BY observation_date, id",
+                (rs, rowNum) -> fillOf(rs), code));
+    }
+
+    /**
      * 결정의 상태·응답·오류를 바꿉니다(응답이 null이면 그대로 둠). 결정 행을 먼저 넣어 번호를 받고 그 번호로 주문·체결을 낸 뒤,
      * 체결 결과(사후 체결의 체결가·건너뛴 종목)를 같은 기록에 덧붙일 때 씁니다.
      */

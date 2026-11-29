@@ -115,3 +115,7 @@ feature.paper.RulesLookbackService (PaperStore 읽기 + StoreRepository.readTime
 - **단계 0 끝**(2026-11-30): 운영 DB 읽기 전용 질의 한 번(Tailscale 재인증 한 번 — 사용자). 결정 응답 20건의 칸이 모두 같고, 거래한 24종목의 `kr_close_adj`가 최신 거래일까지 있고,
   수급 반전 사유는 보유 행 `reasons`에서 셀 수 있음(지금까지 0일). 손으로 센 값(출발 주기 후보 밖 1 · 11-02 주기 스탑 7·후보 밖 5 · 11-18 주기 스탑 5 · 11-18 금지 7·금지뿐 4)과
   같아지는 귀속(재선정일의 매도·스탑은 끝나는 주기)을 정함. 칸과 `null`이 되는 때는 [ADR 0055](../adr/0055-kr-rules-lookback.md) 결정 3·4. 계획의 전제와 다른 것 없음.
+- **단계 1 끝**: 순수 계산 `analytics.RulesLookback` + `RulesLookbackTest` 8개(합성 자료만) — `042ada2e`.
+- **단계 2 끝**: `PaperStore`의 읽기 둘(`decisionFacts` — 결정 행에서 필요한 칸만 SQL로 뽑음, `fillsWithOrders`), `RulesLookbackService`, 경로 `GET /api/paper/rules-lookback?market=KR`
+  (새 컨트롤러 `PaperLookbackController` — 결정 컨트롤러가 서비스 다섯 개라), 등급 운영자, `docs/API.md`·`scripts/qa/routes.json`·ADR 결과. 응답 캐시는 쓰지 않음(ADR 결정 1).
+  '모의 매매의 입력이 아님'은 `ArchitectureRulesTest.rulesLookbackIsNotAnInput`이 막음. 대조 시험(`RouteInventoryTest`·`AccessPolicyTest`)·`PaperStoreDbTest` 통과.
