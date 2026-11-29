@@ -585,6 +585,8 @@ public class PaperSettingsService {
         body.put(ReviewLessons.US_KEY, ReviewLessons.DEFAULT);
         // 장중 값 채우기(ADR 0056) — 꺼짐. 이 키가 없는 지금 행도 꺼짐으로 읽힙니다(IntradayValues.on — 배포만으로 바뀌지 않음).
         body.put(IntradayValues.US_KEY, IntradayValues.DEFAULT);
+        // 달라진 것이 없으면 부르지 않기(ADR 0056 결정 B) — 꺼짐(IntradaySkip.on — 키가 없는 지금 행도 꺼짐).
+        body.put(IntradaySkip.US_KEY, IntradaySkip.DEFAULT);
         // 3단계 스위치(2단계 K22·K37, 두 책 공통) — 모두 꺼짐. 한국 책 출발일에 한 번의 저장으로 함께 켭니다.
         body.put("calendar", Map.of("consensus", false));
         Map<String, Object> claude = new LinkedHashMap<>();
@@ -676,6 +678,7 @@ public class PaperSettingsService {
         kr.put("reviewErrors", ReviewLessons.DEFAULT);
         // 장중 값 채우기(ADR 0056) — 한국도 꺼짐.
         kr.put("intradayValues", IntradayValues.DEFAULT);
+        kr.put("intradaySkipUnchanged", IntradaySkip.DEFAULT);
         // 한국 Claude 계좌2(사용자 결정 2026-11-02) — 투자 성향과 장중 확인 스위치(단계 2b).
         Map<String, Object> claude2 = new LinkedHashMap<>();
         claude2.put("riskProfile", Claude2Settings.DEFAULT_KR_RISK_PROFILE);

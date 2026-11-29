@@ -1933,6 +1933,29 @@ public class PaperStore {
                 + "ORDER BY slot", intradayPlanMapper(), code, Date.valueOf(session));
     }
 
+    /**
+     * 그 계좌의 건너뛴(SKIPPED) 장중 판단 계획 행 가운데 사유가 {@code reasonPrefix}로 시작하는 것의 수를 만든 결정마다(ADR 0056 결정 B — 주간 복기
+     * 입력). 결정이 없으면 묻지 않고 빈 결과.
+     */
+    public Map<Long, Integer> skippedIntradayPlans(String code, Collection<Long> sourceDecisionIds, String reasonPrefix) {
+        Map<Long, Integer> out = new java.util.HashMap<>();
+        if (sourceDecisionIds == null || sourceDecisionIds.isEmpty()) {
+            return out;
+        }
+        Long[] ids = sourceDecisionIds.toArray(new Long[0]);
+        jdbc.query("SELECT source_decision_id, count(*) AS n FROM paper_intraday_plans WHERE book_code = ? AND status = 'SKIPPED' "
+                        + "AND starts_with(reason, ?) AND source_decision_id = ANY(?) GROUP BY source_decision_id",
+                ps -> {
+                    ps.setString(1, code);
+                    ps.setString(2, reasonPrefix);
+                    ps.setArray(3, ps.getConnection().createArrayOf("bigint", ids));
+                },
+                rs -> {
+                    out.put(rs.getLong("source_decision_id"), rs.getInt("n"));
+                });
+        return out;
+    }
+
     /** 그 계좌들의 PLANNED 장중 판단 계획 행 — 세션·확인 시각·계좌·순번 순(이른 것부터 처리). */
     public List<IntradayPlan> plannedIntradayPlans(java.util.Collection<String> codes) {
         if (codes.isEmpty()) {

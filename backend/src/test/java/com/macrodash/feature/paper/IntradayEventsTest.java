@@ -485,4 +485,42 @@ class IntradayEventsTest {
         assertThat(IntradayScheduler.fixedTime(store.intradayPlans(PaperBooks.CLAUDE, MON), MON, US, false, et(15, 20, 10), 3))
                 .isEqualTo(new IntradayScheduler.Fixed(LocalTime.of(15, 21), 1));
     }
+
+    /** 달라진 것이 없어 건너뛴 고정·보장 행(ADR 0056 결정 B). */
+    private void skipNoChange(int slot, LocalTime at, long source) {
+        store.upsertPlannedIntradayPlan(IntradayScheduler.fixedRow(PaperBooks.CLAUDE, MON, slot, new IntradayScheduler.Fixed(at, 0), false, source));
+        store.markIntradayPlan(PaperBooks.CLAUDE, MON, slot, PaperBooks.CHECKPOINT_PLANNED, PaperBooks.CHECKPOINT_SKIPPED,
+                IntradaySkip.REASON + " — 조건 0개가 결정 때와 같음", null, null, null);
+    }
+
+    @Test
+    @DisplayName("달라진 것이 없어 건너뛴 행(ADR 0056 결정 B) 뒤에 사건이 오면 사건 행은 그대로 들어감 — 고정 판(첫 고정 시각을 건너뛴 뒤 순번 2로, 마감 전 고정 "
+            + "판단은 순번 3)·보장 판(보장 행을 건너뛴 뒤 순번 2로)")
+    void eventsStillComeAfterANoChangeSkip() {
+        long source = freeDecision(PaperBooks.CLAUDE);
+        ((ObjectNode) body().get("claude2")).put("freeTiming", false);
+        store.upsertPosition(position(PaperBooks.CLAUDE, "BBB", 200));
+        ObjectNode tickers = MAPPER.createObjectNode();
+        usEntry(tickers, "SPY", 100.0, 100.0, 100.2);
+        usEntry(tickers, "BBB", 50.0, 50.0, 47.0);           // −6%
+
+        body().put(IntradayPolicy.US_FIXED, true);
+        skipNoChange(1, LocalTime.of(10, 31), source);
+        monitor = usSnapshot(et(13, 5, 20), tickers);
+        Map<String, String> fixed = events(et(13, 5, 40));
+        assertThat(fixed).containsOnlyKeys("claude 2026-11-09 #2");
+        assertThat(fixed.get("claude 2026-11-09 #2")).startsWith("PLANNED EVENT 13:06 ET — ").contains("HELD_MOVE BBB DOWN -6.00%");
+        store.markIntradayPlan(PaperBooks.CLAUDE, MON, 2, PaperBooks.CHECKPOINT_PLANNED, PaperBooks.CHECKPOINT_DONE, null, 11L, 30, et(13, 8, 0));
+        assertThat(IntradayScheduler.fixedTime(store.intradayPlans(PaperBooks.CLAUDE, MON), MON, US, false, et(15, 20, 10), 3))
+                .isEqualTo(new IntradayScheduler.Fixed(LocalTime.of(15, 21), 1));
+
+        body().put(IntradayPolicy.US_FIXED, false);
+        store.intradayPlans.clear();
+        scheduler = new IntradayScheduler(store, new PaperLedgerService(store, mock(PaperMarketData.class), MAPPER), MAPPER);
+        skipNoChange(1, LocalTime.of(12, 30), source);
+        monitor = usSnapshot(et(13, 5, 20), tickers);
+        Map<String, String> guarantee = events(et(13, 5, 40));
+        assertThat(guarantee).containsOnlyKeys("claude 2026-11-09 #2");
+        assertThat(guarantee.get("claude 2026-11-09 #2")).startsWith("PLANNED EVENT 13:06 ET — ");
+    }
 }

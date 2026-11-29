@@ -454,7 +454,8 @@ final class IntradayScheduler {
         if (rows.stream().anyMatch(p -> PaperBooks.CHECKPOINT_PLANNED.equals(p.status()))) {
             return null;   // 남은 예약이 그 몫을 함 — 놓침·건너뜀으로 끝나면 그때 다시 봄
         }
-        long done = rows.stream().filter(p -> PaperBooks.CHECKPOINT_DONE.equals(p.status())).count();
+        // 달라진 것이 없어 건너뛴 행(ADR 0056 결정 B)도 부른 판단과 같이 셉니다 — 그 세션에 보장 행을 다시 넣지 않게(같은 판정을 되풀이하지 않음).
+        long done = rows.stream().filter(p -> PaperBooks.CHECKPOINT_DONE.equals(p.status()) || IntradaySkip.skipped(p)).count();
         if (done >= min || nextSlot(rows) > Math.min(max, RuleBookService.INTRADAY_MAX)) {
             return null;
         }

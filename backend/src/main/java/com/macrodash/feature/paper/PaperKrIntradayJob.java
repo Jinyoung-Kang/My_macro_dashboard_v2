@@ -367,12 +367,29 @@ public class PaperKrIntradayJob {
         Continuity.Intraday extra = carried != null && IntradayValues.on(row.body(), true)
                 ? carried.withValues(IntradayValues.KrCards.of(reader.quietly(() -> reader.readStored(Datasets.SNAP_MACRO_COLLECTED))
                         .orElse(null), calledAt, session)) : carried;
-        Attempt attempt = pipeline.attemptCheckpoint(version -> {
+        java.util.function.IntFunction<PacketBuilder.Packet> packetFor = version -> {
             BookState state = store.state(code).orElse(null);
             return KrCheckpointPacket.build(new KrCheckpointPacket.Inputs(c, asOf, source, state, store.positions(code), pendingOrders(code), watch,
                     quotes, version, row.version(), calendar, clock.instant(), free, KrStopFill.effective(row.body()).records(),
                     PaperKrCheckpointJob.intradayStopsRecorded(store, code, state, calendar)), mapper, extra);
-        }, row, claudeSettings, today, scheduled);
+        };
+        // 달라진 것이 없으면 부르지 않기(ADR 0056 결정 B) — 미국 작업과 같은 규칙(값 채우기를 켠 판의 고정·보장 행만, 보낼 패킷 그것으로 판정).
+        String skipNote = null;
+        if (extra != null && extra.values() && IntradaySkip.applies(p)) {
+            IntradaySkip.Verdict verdict;
+            try {
+                JsonNode nightPacket = source.packet() != null ? source.packet() : PacketBuilder.readSent(source.packetText(), mapper);
+                verdict = IntradaySkip.judge(packetFor.apply(0).body(), nightPacket, true);
+            } catch (RuntimeException e) {
+                log.warn("한국 장중 판단 {}: 건너뛰기 판정 실패 — 부릅니다: {}", PaperIntradayJob.key(p), e.toString());
+                verdict = IntradaySkip.Verdict.failed();
+            }
+            if (verdict.skip() && IntradaySkip.on(row.body(), true)) {
+                return mark(p, PaperBooks.CHECKPOINT_SKIPPED, verdict.reason());
+            }
+            skipNote = verdict.note();
+        }
+        Attempt attempt = pipeline.attemptCheckpoint(packetFor, row, claudeSettings, today, scheduled);
         if (attempt == null) {
             return mark(p, PaperBooks.CHECKPOINT_EXPIRED, PaperCheckpointJob.CALL_CAP);
         }
@@ -399,7 +416,7 @@ public class PaperKrIntradayJob {
         }
         log.info("한국 Claude {} 장중 판단 {} #{} {} KST: {} — 결정 {}", code, session, p.slot(), KrTimedLadder.label(p.atLocal()),
                 attempt.succeeded() ? Json.asText(attempt.parsed(), "action") : attempt.status(), id);
-        return PaperBooks.CHECKPOINT_DONE + " 결정 #" + id;
+        return PaperBooks.CHECKPOINT_DONE + " 결정 #" + id + (skipNote == null ? "" : " · 건너뛰기 판정 " + skipNote);
     }
 
     private List<PaperStore.Order> pendingOrders(String code) {

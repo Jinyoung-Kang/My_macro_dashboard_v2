@@ -315,6 +315,24 @@ class IntradaySchedulerTest {
     }
 
     @Test
+    @DisplayName("달라진 것이 없어 건너뛴 행(ADR 0056 결정 B — SKIPPED·NO_CHANGE) — 고정 판은 그 시각을 채운 것으로, 보장 판은 부른 판단으로 셈(같은 세션에 다시 "
+            + "넣지 않음). 다른 사유로 건너뛴 행은 보장 판에서 예전처럼 다시 넣음")
+    void noChangeSkipFillsTheSlot() {
+        IntradayPlan p = row(1, LocalTime.of(10, 31), PaperBooks.CHECKPOINT_SKIPPED, IntradayPlan.ORIGIN_GUARANTEE);
+        IntradayPlan skipped = new IntradayPlan(p.bookCode(), p.sessionDate(), p.slot(), p.atLocal(), p.feed(), p.watch(), p.question(),
+                p.variant(), p.manual(), p.sourceDecisionId(), null, null, PaperBooks.CHECKPOINT_SKIPPED, IntradaySkip.REASON + " — 조건 2개",
+                null, null, null, null, IntradayPlan.ORIGIN_GUARANTEE, null);
+        assertThat(IntradayScheduler.fixedTime(List.of(skipped), MON, US, false, et(MON, 10, 40, 0), 3)).as("고정 판 — 첫 시각 채움").isNull();
+        assertThat(IntradayScheduler.fixedTime(List.of(skipped), MON, US, false, et(MON, 15, 20, 5), 3)).as("둘째 시각은 그대로 판정")
+                .isEqualTo(new IntradayScheduler.Fixed(LocalTime.of(15, 21), 1));
+        assertThat(IntradayScheduler.guaranteeTime(List.of(skipped), MON, US, false, et(MON, 13, 0, 0), 1, 3)).as("보장 판 — 최소 1회 채움").isNull();
+        IntradayPlan other = new IntradayPlan(p.bookCode(), p.sessionDate(), p.slot(), p.atLocal(), p.feed(), p.watch(), p.question(),
+                p.variant(), p.manual(), p.sourceDecisionId(), null, null, PaperBooks.CHECKPOINT_SKIPPED, "BOOK_NOT_ACTIVE", null, null, null,
+                null, IntradayPlan.ORIGIN_GUARANTEE, null);
+        assertThat(IntradayScheduler.guaranteeTime(List.of(other), MON, US, false, et(MON, 13, 0, 0), 1, 3)).as("다른 사유는 다시 넣음").isNotNull();
+    }
+
+    @Test
     @DisplayName("사건이 쓸 수 있는 순번: 아직 남은 고정 판단 수만큼 남겨 둔다 — 개장 직후 2, 첫 고정 판단 뒤 1, 둘째 뒤 0, 놓친 고정 시각은 세지 않음")
     void fixedPendingReservesSlots() {
         assertThat(IntradayScheduler.fixedPending(List.of(), MON, US, false, et(MON, 9, 45, 0))).isEqualTo(2);

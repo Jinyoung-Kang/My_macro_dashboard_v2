@@ -1019,6 +1019,34 @@ class ReviewServiceTest {
     }
 
     @Test
+    @DisplayName("달라진 것이 없어 부르지 않은 장중 판단(ADR 0056 결정 B) — 그 세션 결정의 건너뛴(NO_CHANGE) 계획 행 수를 결정 줄 intradaySkipped로, 없으면 칸이 "
+            + "없음(다른 사유로 건너뛴 행은 세지 않음)")
+    void skippedIntradayJudgmentsAreCounted() {
+        long scheduled = decision(MON, RuleBookService.SCHEDULED, "NO_TRADE", 30.0, "관망");
+        FrameworkService.Frame frame = new FrameworkService.Frame(0, "INTERIM", "임시", MAPPER.createObjectNode(), "", 0, null, null, null);
+        JsonNode before = MAPPER.readTree(service().build(WE, frame).text());
+        assertThat(before.toString()).doesNotContain("intradaySkipped");
+
+        LocalDate session = MON.plusDays(1);
+        for (int slot = 1; slot <= 3; slot++) {
+            store.upsertPlannedIntradayPlan(com.macrodash.store.PaperStore.IntradayPlan.planned(PaperBooks.CLAUDE, session, slot,
+                    java.time.LocalTime.of(10 + slot, 0), "HOURLY", List.of(), "q", "ft-3", false, scheduled, null,
+                    com.macrodash.store.PaperStore.IntradayPlan.ORIGIN_GUARANTEE, null));
+        }
+        store.markIntradayPlan(PaperBooks.CLAUDE, session, 1, PaperBooks.CHECKPOINT_PLANNED, PaperBooks.CHECKPOINT_SKIPPED,
+                IntradaySkip.REASON + " — 조건 1개가 결정 때와 같음", null, null, null);
+        store.markIntradayPlan(PaperBooks.CLAUDE, session, 2, PaperBooks.CHECKPOINT_PLANNED, PaperBooks.CHECKPOINT_SKIPPED,
+                IntradaySkip.REASON + " — 조건 0개가 결정 때와 같음", null, null, null);
+        store.markIntradayPlan(PaperBooks.CLAUDE, session, 3, PaperBooks.CHECKPOINT_PLANNED, PaperBooks.CHECKPOINT_SKIPPED,
+                "BOOK_NOT_ACTIVE — 계좌가 운용 중이 아님", null, null, null);
+
+        com.macrodash.analytics.ReviewFacts.Inputs in = service().inputs(WE, frame);
+        assertThat(in.decisions()).singleElement().satisfies(d -> assertThat(d.intradaySkipped()).isEqualTo(2));
+        JsonNode after = MAPPER.readTree(service().build(WE, frame).text());
+        assertThat(after.findValues("intradaySkipped")).singleElement().satisfies(n -> assertThat(n.asInt()).isEqualTo(2));
+    }
+
+    @Test
     @DisplayName("입력 판 3(ADR 0051): 수익 귀속 — 순자산 줄의 노출에서 현금성 종목(설정 — SHY) 평가액을 뺀 위험 노출로 노출 효과와 나머지를 싣는다")
     void attributionFromLedger() throws Exception {
         long id = decision(MON, RuleBookService.SCHEDULED, ClaudeBookService.STATUS_NO_TRADE, 40.0, "관망");

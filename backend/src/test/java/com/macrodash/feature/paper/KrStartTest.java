@@ -1464,6 +1464,65 @@ class KrStartTest {
         org.mockito.Mockito.verify(reader, org.mockito.Mockito.times(1)).readStored(com.macrodash.store.Datasets.SNAP_MACRO_COLLECTED);
     }
 
+    /** 한국 장중 판단의 건너뛰기 장면(ADR 0056 결정 B) — 밤 결정 둘은 관망, 걸리지 않는 합성 제목 하나(사건 뉴스 = 빈 목록), 계좌1에 고정 행 하나. */
+    private long krSkipScene(boolean skip, JsonNode trigger) {
+        tools.jackson.databind.node.ObjectNode headline = PaperFixtures.MAPPER.createObjectNode();
+        Instant known = kst("2026-12-02T09:30");
+        headline.put("entity", "n-quiet").put("title", "날씨가 맑음").put("link", "https://example.test/n-quiet").put("source", "연합뉴스")
+                .put("feed", "yna_market").put("publishedAt", known.toString()).put("publishedDate", "2026-12-02")
+                .put("timePrecision", "second").put("knownAt", known.toString()).put("fetchedAt", kst("2026-12-02T09:35").toString())
+                .put("obsDate", "2026-12-02");
+        headline.putArray("feeds").add("yna_market");
+        when(repository.readObservationsBetween(eq(com.macrodash.store.Datasets.OBS_KR_NEWS_HEADLINE), any(LocalDate.class),
+                org.mockito.ArgumentMatchers.isNull())).thenAnswer(invocation -> new java.util.ArrayList<>(List.of(headline.deepCopy())));
+        tools.jackson.databind.node.ObjectNode kr = (tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr");
+        kr.put("continuity", true).put("intradayValues", true).put("intradaySkipUnchanged", skip);
+        long night = store.decisionFor(PaperBooks.KR_CLAUDE, NEXT, RuleBookService.SCHEDULED).orElseThrow().id();
+        store.intradayPlans.clear();
+        com.macrodash.store.PaperStore.IntradayPlan fixed = IntradayScheduler.fixedRow(PaperBooks.KR_CLAUDE, LocalDate.of(2026, 12, 2), 1,
+                new IntradayScheduler.Fixed(java.time.LocalTime.of(10, 0), 0), true, night);
+        store.upsertPlannedIntradayPlan(new com.macrodash.store.PaperStore.IntradayPlan(fixed.bookCode(), fixed.sessionDate(), fixed.slot(), fixed.atLocal(), fixed.feed(),
+                fixed.watch(), fixed.question(), fixed.variant(), fixed.manual(), fixed.sourceDecisionId(), null, null, fixed.status(), null,
+                null, null, null, null, fixed.origin(), trigger));
+        watchKrPlans(kst("2026-12-02T10:00:40"), PaperBooks.KR_CLAUDE + " 10:00 1");
+        clock.set(kst("2026-12-02T10:04"));
+        store.dbNow = kst("2026-12-02T10:04");
+        return night;
+    }
+
+    @Test
+    @DisplayName("달라진 것이 없으면 부르지 않기(ADR 0056 결정 B) — 한국 작업: 건너뛰기를 끈 판은 부르고 판정만 기록, 켠 판은 조용한 고정 행을 SKIPPED·NO_CHANGE"
+            + "(호출 없음), 사건이 붙은 고정 행은 판정하지 않고 부름")
+    void krSkipsAQuietFixedRow() {
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        startWithFreeTiming(fake);
+        fake.answer(KrClaudeFixtures.decision(8, "관망")).answer(KrClaudeFixtures.decision(8, "관망"));
+        sessionData(NEXT, S, everyCodeOn(NEXT));
+        assertThat(runAt("2026-12-01T22:30").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+        int calls = fake.requests.size();
+
+        krSkipScene(false, null);
+        fake.answer(intradayReply("KEEP", null));
+        PaperIntradayJob.Outcome off = intradayJob().run();
+        assertThat(fake.requests).hasSize(calls + 1);
+        assertThat(off.changes().values()).anyMatch(v -> v.contains("건너뛰기 판정 건너뛸 수 있음"));
+
+        store.decisions.values().removeIf(d -> d.kind().startsWith("INTRADAY_"));
+        krSkipScene(true, null);
+        PaperIntradayJob.Outcome on = intradayJob().run();
+        assertThat(fake.requests).as("부르지 않음").hasSize(calls + 1);
+        com.macrodash.store.PaperStore.IntradayPlan skipped = store.intradayPlans(PaperBooks.KR_CLAUDE, LocalDate.of(2026, 12, 2)).get(0);
+        assertThat(skipped.status()).isEqualTo(PaperBooks.CHECKPOINT_SKIPPED);
+        assertThat(skipped.reason()).startsWith(IntradaySkip.REASON);
+        assertThat(on.changes().values()).anyMatch(v -> v.contains(IntradaySkip.REASON));
+
+        krSkipScene(true, PaperFixtures.MAPPER.readTree("{\"events\":[{\"type\":\"INDEX_MOVE\",\"ticker\":\"069500\"}]}"));
+        fake.answer(intradayReply("KEEP", null));
+        PaperIntradayJob.Outcome evented = intradayJob().run();
+        assertThat(fake.requests).hasSize(calls + 2);
+        assertThat(evented.changes().values()).noneMatch(v -> v.contains("건너뛰기 판정"));
+    }
+
     @Test
     @DisplayName("고정본: 한국 자유 시점 판 장중 판단 패킷(감시 ON·장중 기록 kr.stopWatch.fill ON — ADR 0045) — 같은 장면에서 바뀐 것은 스탑 문장의 반영 시점 구절"
             + "(12_hardRules·1_basis.stopWatch.rule)과 4_portfolio.ledger.note뿐(되돌리면 packet-kr-ft-intraday-stopwatch.json과 바이트까지 같음)")
