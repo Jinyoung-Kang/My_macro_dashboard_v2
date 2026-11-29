@@ -119,3 +119,9 @@ feature.paper.RulesLookbackService (PaperStore 읽기 + StoreRepository.readTime
 - **단계 2 끝**: `PaperStore`의 읽기 둘(`decisionFacts` — 결정 행에서 필요한 칸만 SQL로 뽑음, `fillsWithOrders`), `RulesLookbackService`, 경로 `GET /api/paper/rules-lookback?market=KR`
   (새 컨트롤러 `PaperLookbackController` — 결정 컨트롤러가 서비스 다섯 개라), 등급 운영자, `docs/API.md`·`scripts/qa/routes.json`·ADR 결과. 응답 캐시는 쓰지 않음(ADR 결정 1).
   '모의 매매의 입력이 아님'은 `ArchitectureRulesTest.rulesLookbackIsNotAnInput`이 막음. 대조 시험(`RouteInventoryTest`·`AccessPolicyTest`)·`PaperStoreDbTest` 통과.
+- **단계 3 끝**: `/paper/kr` 종목 선정 탭의 선정 구역 아래 '재선정 되돌아보기'(이름 있는 구역 — 응답 전·빈 기록·오류도 같은 패널 안) — 주기마다 칸 열셋, 스탑된 종목·금지뿐 종목은 접힌 표.
+  그 탭을 열 때만 300초마다 읽음(`paperRequests` 시험의 탭별 요청 수에 한 줄 더함). 화면 시험 `paperKrLookback.test.tsx` 6개, 화면 전체 524파일·5,182개 통과.
+  QA 스택(로그인 없는 모드, 이 가지 코드): 경로 응답 0.005~0.07초, `market=US`·없음 400. QA DB에 한국 규칙 계좌 기록이 없어(빈 상태 — 주기 0) 합성 씨앗(코드 `Q9…`·지어낸 이름, 커밋하지 않음)을
+  잠시 넣어 세 주기를 셌고 화면 감사(390·1024·1440)를 돌린 뒤 지움 — 감사에서 접기 머리가 넓은 화면 16px(기준 24px)로 걸려 이 구역만 `lg:min-h-6`으로 고침(`157bf299` — 공용 접기의 기본 모양은 그대로),
+  하루뿐인 출발 주기의 구간이 거꾸로 보이던 것도 '구간 없음'으로. 고친 뒤 남은 작은 누름 둘(메뉴 폭 손잡이·화면 머리 '자세히')은 전부터 있던 것.
+  `make smoke` 화면 58·통과 58, 흐름 통과 4·해당 없음 1(`/paper/kr/selection`에 구역 규칙 '재선정 되돌아보기'를 더함). 백엔드 4,207개 통과, CI 판(JDK 21)으로 새 시험·의존 규칙 시험 통과.
