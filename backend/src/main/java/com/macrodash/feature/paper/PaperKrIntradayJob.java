@@ -7,6 +7,7 @@ import com.macrodash.feature.paper.ClaudeBookService.ClaudeSettings;
 import com.macrodash.feature.paper.ClaudeDecisionPipeline.Attempt;
 import com.macrodash.feature.paper.PaperMarketData.Quotes;
 import com.macrodash.read.StoreReader;
+import com.macrodash.store.Datasets;
 import com.macrodash.store.PaperStore;
 import com.macrodash.store.PaperStore.Book;
 import com.macrodash.store.PaperStore.BookState;
@@ -360,7 +361,12 @@ public class PaperKrIntradayJob {
                 StopWatchMode.of(row.body(), true).orders());
         // 판단 이어받기(ADR 0038) — 한국 스위치를 켠 설정 행이면 밤 결정의 조건, 보유 종목의 진입 논거, 밤 결정 뒤의 사건 뉴스를 싣습니다(끄면 null —
         // 예전 패킷 그대로).
-        Continuity.Intraday extra = Continuity.on(row.body(), true) ? continuity(code, c, source, row.body(), calledAt) : null;
+        Continuity.Intraday carried = Continuity.on(row.body(), true) ? continuity(code, c, source, row.body(), calledAt) : null;
+        // 장중 값 채우기(ADR 0056) — 켠 설정 행이면 매크로 카드 저장본(수집을 깨우지 않는 읽기)의 원/달러를 장중 값으로, 밤 결정 패킷의 시장 수급을 결정 때
+        // 값으로 더함. 끄면 예전 패킷 그대로.
+        Continuity.Intraday extra = carried != null && IntradayValues.on(row.body(), true)
+                ? carried.withValues(IntradayValues.KrCards.of(reader.quietly(() -> reader.readStored(Datasets.SNAP_MACRO_COLLECTED))
+                        .orElse(null), calledAt, session)) : carried;
         Attempt attempt = pipeline.attemptCheckpoint(version -> {
             BookState state = store.state(code).orElse(null);
             return KrCheckpointPacket.build(new KrCheckpointPacket.Inputs(c, asOf, source, state, store.positions(code), pendingOrders(code), watch,

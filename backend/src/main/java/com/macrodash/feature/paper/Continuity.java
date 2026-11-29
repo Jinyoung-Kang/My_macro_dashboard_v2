@@ -151,10 +151,28 @@ final class Continuity {
      * 장중 판단 패킷에 더할 것 — 보유 종목의 진입 논거({@link #entries})와 그 세션 결정 뒤의 사건 뉴스 섹션(뉴스 설정이 꺼졌거나 읽지 못했으면
      * null). 이 값이 있으면(null이 아니면) 그 장중 판단은 이어받기 판입니다.
      */
-    record Intraday(Map<String, Entry> entries, Map<String, Object> events, Map<String, HoldingChecks> checks) {
+    record Intraday(Map<String, Entry> entries, Map<String, Object> events, Map<String, HoldingChecks> checks, boolean values,
+                    IntradayValues.KrCards cards) {
+        /**
+         * @param values 장중 값 채우기(ADR 0056 — {@link IntradayValues})를 켠 판인가. 끄면 이 기능 전의 패킷 그대로
+         * @param cards  한국 매크로 카드 저장본에서 읽은 장중 값(미국·끈 판은 {@link IntradayValues.KrCards#NONE})
+         */
+        Intraday {
+            cards = cards == null ? IntradayValues.KrCards.NONE : cards;
+        }
+
+        Intraday(Map<String, Entry> entries, Map<String, Object> events, Map<String, HoldingChecks> checks) {
+            this(entries, events, checks, false, IntradayValues.KrCards.NONE);
+        }
+
         /** 보유 종목의 조건 없이(시험·조건을 남긴 결정이 없는 계좌). */
         Intraday(Map<String, Entry> entries, Map<String, Object> events) {
             this(entries, events, Map.of());
+        }
+
+        /** 장중 값 채우기를 켠 판으로(한국은 카드 값과 함께). */
+        Intraday withValues(IntradayValues.KrCards krCards) {
+            return new Intraday(entries, events, checks, true, krCards);
         }
     }
 
@@ -302,8 +320,17 @@ final class Continuity {
      * @param positions {@code ticker} 칸이 있는 보유 행 목록
      * @param metrics   이 패킷의 값 표(이름 → 값)
      */
-    @SuppressWarnings("unchecked")
     static Map<String, Object> attachChecks(Object positions, Map<String, HoldingChecks> checks, Map<String, Double> metrics) {
+        return attachChecks(positions, checks, metrics, null);
+    }
+
+    /**
+     * {@link #attachChecks(Object, Map, Map)}에 값 출처(ADR 0056 — 켠 판)를 더한 것 — {@code table}이 있으면 조건 줄과 {@code met} 줄마다
+     * {@code valueFrom}이 붙고, 값은 그 표({@link IntradayValues.Table#merged})로 매깁니다. null이면 예전 그대로.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> attachChecks(Object positions, Map<String, HoldingChecks> checks, Map<String, Double> metrics,
+                                            IntradayValues.Table table) {
         List<Map<String, Object>> met = new ArrayList<>();
         List<String> missing = new ArrayList<>();
         if (positions instanceof List<?> rows) {
@@ -320,7 +347,7 @@ final class Continuity {
                     }
                     continue;
                 }
-                List<Map<String, Object>> evaluated = evaluated(mine.conditions(), metrics);
+                List<Map<String, Object>> evaluated = evaluated(mine.conditions(), metrics, table);
                 Map<String, Object> view = new LinkedHashMap<>();
                 view.put("fromDecision", mine.decisionId());
                 view.put("asOf", mine.asOf());
@@ -334,6 +361,9 @@ final class Continuity {
                         hit.put("op", e.get("op"));
                         hit.put("level", e.get("level"));
                         hit.put("current", e.get("current"));
+                        if (table != null) {
+                            hit.put("valueFrom", e.get("valueFrom"));
+                        }
                         hit.put("then", e.get("then"));
                         hit.put("fromDecision", mine.decisionId());
                         met.add(hit);
@@ -486,13 +516,24 @@ final class Continuity {
 
     /** 장중 판단 패킷의 {@value #INTRADAY_CARRIED} — 그 세션 결정의 조건을 장중 값으로 다시 매긴 것과 관심 목록. */
     static Map<String, Object> intradayCarried(Decision source, Map<String, Double> metrics) {
+        return intradayCarried(source, metrics, null);
+    }
+
+    /**
+     * {@link #intradayCarried(Decision, Map)}에 장중 값 채우기(ADR 0056 — 켠 판)를 더한 것 — {@code table}이 있으면 설명이 {@link IntradayValues#NOTE}로
+     * 바뀌고, 조건 줄마다 {@code valueFrom}, 관심 목록 뒤에 값의 출처({@code values})가 붙습니다. null이면 예전 그대로.
+     */
+    static Map<String, Object> intradayCarried(Decision source, Map<String, Double> metrics, IntradayValues.Table table) {
         Map<String, Object> out = new LinkedHashMap<>();
         JsonNode response = source == null ? null : source.response();
-        out.put("note", INTRADAY_NOTE);
+        out.put("note", table == null ? INTRADAY_NOTE : IntradayValues.NOTE);
         out.put("desiredEquityExposurePct", Json.asDouble(response, "desiredEquityExposurePct"));
         out.put("exposurePlan", Json.asText(response, "exposurePlan"));
-        out.put("conditions", evaluated(conditions(response), metrics));
+        out.put("conditions", evaluated(conditions(response), metrics, table));
         out.put("watchlist", watchlist(response));
+        if (table != null) {
+            out.put("values", table.source());
+        }
         return out;
     }
 
@@ -523,8 +564,15 @@ final class Continuity {
     }
 
     private static List<Map<String, Object>> evaluated(List<CarriedConditions.Condition> conditions, Map<String, Double> metrics) {
+        return evaluated(conditions, metrics, null);
+    }
+
+    /** 조건 줄 — {@code table}이 있으면(장중 값 채우기 켠 판) 그 표로 매기고 {@code current} 뒤에 {@code valueFrom}을 붙입니다(평가 불가면 null). */
+    private static List<Map<String, Object>> evaluated(List<CarriedConditions.Condition> conditions, Map<String, Double> metrics,
+                                                       IntradayValues.Table table) {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (CarriedConditions.Evaluated e : CarriedConditions.evaluate(conditions, CarriedConditions.index(metrics))) {
+        Map<String, Double> values = table == null ? metrics : table.merged();
+        for (CarriedConditions.Evaluated e : CarriedConditions.evaluate(conditions, CarriedConditions.index(values))) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("metric", e.condition().metric());
             row.put("op", e.condition().op());
@@ -532,6 +580,9 @@ final class Continuity {
             row.put("then", e.condition().then());
             row.put("ticker", e.condition().ticker());
             row.put("current", e.current());
+            if (table != null) {
+                row.put("valueFrom", e.current() == null ? null : table.from(e.condition().metric()));
+            }
             row.put("status", e.status());
             if (e.reason() != null) {
                 row.put("reason", e.reason());

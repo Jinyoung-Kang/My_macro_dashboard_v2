@@ -421,7 +421,10 @@ public class PaperIntradayJob {
                 StopWatchMode.of(row.body(), false).orders());
         // 판단 이어받기(ADR 0038) — 미국 스위치를 켠 설정 행이면 그 세션 결정의 논거·조건, 보유 종목의 진입 논거, 그 결정 뒤의 사건 뉴스를 싣습니다.
         // 시스템 프롬프트의 이어받기 절과 같은 행으로 정합니다(끄면 null — 예전 패킷 그대로).
-        Continuity.Intraday extra = Continuity.on(row.body(), false) ? continuity(code, c, source, row.body(), calledAt) : null;
+        Continuity.Intraday carried = Continuity.on(row.body(), false) ? continuity(code, c, source, row.body(), calledAt) : null;
+        // 장중 값 채우기(ADR 0056) — 켠 설정 행이면 그 세션 결정의 하루 한 번 값(hyOas)을 결정 때 값으로(미국 장중 값은 지금 그대로). 끄면 예전 패킷 그대로.
+        Continuity.Intraday extra = carried != null && IntradayValues.on(row.body(), false)
+                ? carried.withValues(IntradayValues.KrCards.NONE) : carried;
         Attempt attempt = pipeline.attemptCheckpoint(version -> CheckpointPacket.build(new CheckpointPacket.Inputs(c, asOf,
                 source, store.state(code).orElse(null), store.positions(code), pendingOrders(code), todayFills(code, session),
                 watch, quotes, macro, version, row.version(), store.recentIntradayLags(code, ExecutionSection.FEED_MINUTE,

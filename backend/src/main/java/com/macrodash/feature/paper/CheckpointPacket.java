@@ -339,9 +339,17 @@ final class CheckpointPacket {
             Map<String, Double> prices = new LinkedHashMap<>(Continuity.feedLast(feedNode));
             Continuity.table(feedNode, "ticker", "close").forEach(prices::putIfAbsent);
             prices.forEach(metrics::putIfAbsent);
+            // 장중 값 채우기(ADR 0056) — 켠 판이면 그 세션 결정 패킷의 하루 한 번 값(hyOas)을 결정 때 값으로 더하고 조건 줄에 출처를 붙임.
+            IntradayValues.Table table = extra.values() ? IntradayValues.us(metrics, morningPacket,
+                    in.morning() == null ? null : in.morning().id(), in.macroCards()) : null;
+            if (table != null) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> basis = (Map<String, Object>) root.get("1_basis");
+                basis.put("intradayValues", 1);
+            }
             root.put(Continuity.INTRADAY_DECISION, Continuity.intradayDecision(in.morning()));
-            Map<String, Object> carried = Continuity.intradayCarried(in.morning(), metrics);
-            carried.put(Continuity.HOLDING_CHECKS, Continuity.attachChecks(portfolio.get("positions"), extra.checks(), metrics));
+            Map<String, Object> carried = Continuity.intradayCarried(in.morning(), metrics, table);
+            carried.put(Continuity.HOLDING_CHECKS, Continuity.attachChecks(portfolio.get("positions"), extra.checks(), metrics, table));
             Set<String> tickers = new LinkedHashSet<>(Continuity.tickers(portfolio.get("positions")));
             tickers.addAll(prices.keySet());
             carried.put("prevCloses", Continuity.prevCloses(morningPacket, "ticker", tickers));
