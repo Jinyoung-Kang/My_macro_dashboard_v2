@@ -274,6 +274,30 @@ class PaperIntradayJobTest {
         assertThat(row(PaperBooks.CLAUDE2, 1).status()).as("창 안 — 아직 그대로").isEqualTo(PaperBooks.CHECKPOINT_PLANNED);
     }
 
+    @Test
+    @DisplayName("장중 값 채우기(ADR 0056) 연결 — 이어받기와 함께 켜면 패킷에 1_basis.intradayValues·3c_carried의 값 출처가 실리고, 이어받기가 꺼져 있으면 "
+            + "값 채우기만 켜도 예전 패킷(이어받기 칸 없음)")
+    void intradayValuesFollowTheSettingsRow() {
+        ((ObjectNode) store.settings.body()).put(Continuity.US_KEY, false).put(IntradayValues.US_KEY, true);
+        runAt(job(true), T.plus(Duration.ofMinutes(2)));
+        assertThat(sent).hasSize(1);
+        JsonNode off = MAPPER.readTree(sent.get(0)[1]);
+        assertThat(off.get("1_basis").has("intradayValues")).isFalse();
+        assertThat(off.has(Continuity.INTRADAY_CARRIED)).isFalse();
+
+        store.intradayPlans.clear();
+        store.decisions.values().removeIf(d -> d.kind().startsWith("INTRADAY_"));
+        ((ObjectNode) store.settings.body()).put(Continuity.US_KEY, true);
+        plan(PaperBooks.CLAUDE, 1, TEN, "MINUTE", List.of("AAA"), morning1, false);
+        runAt(job(true), T.plus(Duration.ofMinutes(3)));
+        assertThat(sent).hasSize(2);
+        JsonNode on = MAPPER.readTree(sent.get(1)[1]);
+        assertThat(on.get("1_basis").get("intradayValues").asInt()).isEqualTo(1);
+        assertThat(on.get(Continuity.INTRADAY_CARRIED).get("note").asString()).isEqualTo(IntradayValues.NOTE);
+        assertThat(on.get(Continuity.INTRADAY_CARRIED).get("values").get("decision").get("names").get(0).asString()).isEqualTo("hyOas");
+    }
+
+    // ------------------------------------------------------------------ 창·한 번·판
     // ------------------------------------------------------------------ 창·한 번·판
     @Test
     @DisplayName("계좌1의 첫 판단: +2분 전에는 안 부르고 창 안에서 한 번 — 자유 시점 판 시스템 프롬프트(장중 판단 절, 투자 성향 절 없음)·장중 판단 스키마"

@@ -1432,6 +1432,39 @@ class KrStartTest {
     }
 
     @Test
+    @DisplayName("장중 값 채우기(ADR 0056) 연결 — 한국 이어받기와 kr.intradayValues를 켜면 장중 판단이 매크로 카드 저장본을 수집 없이 읽어(쓸 카드가 없으면 원/달러 "
+            + "미사용) 1_basis.intradayValues·3c_carried의 값 출처를 실음")
+    void krIntradayValuesFollowTheSettingsRow() {
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        startWithFreeTiming(fake);
+        fake.answer(withCheckpoints(KrClaudeFixtures.decision(15, null,
+                        KrClaudeFixtures.freeOrder("005380", "BUY", 6.0, null, PaperBooks.AT_MINUTE, "13:30")),
+                        "[{\"at\":\"09:10\",\"watch\":[\"005930\"],\"question\":\"시가 갭이 유지되나\"}]"))
+                .answer(KrClaudeFixtures.decision(8, "관망"));
+        sessionData(NEXT, S, everyCodeOn(NEXT));
+        assertThat(runAt("2026-12-01T22:30").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+        int calls = fake.requests.size();
+        tools.jackson.databind.node.ObjectNode kr = (tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr");
+        kr.put("continuity", true).put("intradayValues", true);
+        ((tools.jackson.databind.node.ObjectNode) store.settings.body()).put(IntradayValues.US_KEY, true);
+        watchKrPlans(kst("2026-12-02T09:10:40"), PaperBooks.KR_CLAUDE + " 09:10 1");
+        clock.set(kst("2026-12-02T09:14"));
+        store.dbNow = kst("2026-12-02T09:14");
+        fake.answer(intradayReply("KEEP", null));
+
+        intradayJob().run();
+
+        assertThat(fake.requests).hasSize(calls + 1);
+        JsonNode packet = PaperFixtures.MAPPER.readTree(fake.requests.get(calls).user());
+        assertThat(packet.get("1_basis").get("intradayValues").asInt()).isEqualTo(1);
+        JsonNode values = packet.get(Continuity.INTRADAY_CARRIED).get("values");
+        assertThat(values.get("intraday").get("cards").get(0).get("used").asBoolean()).as("카드 저장본 없음").isFalse();
+        assertThat(values.get("decision").get("names").get(0).asString()).isEqualTo("kospiForeignNet");
+        // 장중 판단은 카드 저장본을 수집 요청 없는 읽기(readStored)로만 — 밤 결정 조립의 읽기와 따로.
+        org.mockito.Mockito.verify(reader, org.mockito.Mockito.times(1)).readStored(com.macrodash.store.Datasets.SNAP_MACRO_COLLECTED);
+    }
+
+    @Test
     @DisplayName("고정본: 한국 자유 시점 판 장중 판단 패킷(감시 ON·장중 기록 kr.stopWatch.fill ON — ADR 0045) — 같은 장면에서 바뀐 것은 스탑 문장의 반영 시점 구절"
             + "(12_hardRules·1_basis.stopWatch.rule)과 4_portfolio.ledger.note뿐(되돌리면 packet-kr-ft-intraday-stopwatch.json과 바이트까지 같음)")
     void goldenKrFreeIntradayPacketWithStopFill() {

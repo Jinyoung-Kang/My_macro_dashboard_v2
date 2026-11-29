@@ -132,4 +132,37 @@ class KrIntradayContinuityPacketTest {
         assertThat(stripped).as("더한 칸을 빼면 끈 판과 같다").isEqualTo(off.body());
         Golden.assertMatches("packet-kr-ft-intraday-continuity.json", on.text());
     }
+
+    @Test
+    @DisplayName("장중 값 채우기(ADR 0056 — 켠 판): 카드 저장본의 원/달러는 장중 값(INTRADAY), 밤 결정 패킷의 5일 외국인 순매수는 결정 때 값(DECISION), "
+            + "감시 밖 종목 가격은 결정 때 값으로 채우지 않아 평가 불가 그대로, 보유 행 checks에도 valueFrom, 1_basis.intradayValues = 1, 카드 시각을 옮겨 적음")
+    void goldenKrIntradayValues() {
+        KrCheckpointPacket.Inputs in = inputs();
+        IntradayValues.KrCards cards = new IntradayValues.KrCards(Map.of("usdkrw", 1412.5), Instant.parse("2026-12-02T01:00:05Z"),
+                Map.of("usdkrw", "2026-12-02 09:59 KST"));
+        PacketBuilder.Packet on = KrCheckpointPacket.build(in, MAPPER, extra().withValues(cards));
+
+        JsonNode body = on.body();
+        assertThat(body.get("1_basis").get("intradayValues").asInt()).isEqualTo(1);
+        JsonNode carried = body.get(Continuity.INTRADAY_CARRIED);
+        List<String> rows = new ArrayList<>();
+        carried.get("conditions").forEach(c -> rows.add(c.get("metric").asString() + " " + c.get("status").asString() + " "
+                + c.get("valueFrom")));
+        assertThat(rows).containsExactly("usdkrw 충족 \"INTRADAY\"", "kospiForeignNet5 충족 \"DECISION\"", "005930 미충족 \"INTRADAY\"",
+                "035420 평가 불가 null");
+        JsonNode cardsSource = carried.get("values").get("intraday");
+        assertThat(cardsSource.get("cardsCollectedAtKst").asString()).isEqualTo("2026-12-02 10:00 KST");
+        assertThat(cardsSource.get("cards").get(0).get("lastTs").asString()).isEqualTo("2026-12-02 09:59 KST");
+        JsonNode checks = body.get("4_portfolio").get("ledger").get("positions").get(0).get("checks").get("conditions");
+        assertThat(checks.get(1).get("metric").asString()).isEqualTo("usdkrw");
+        assertThat(checks.get(1).get("status").asString()).isEqualTo(CarriedConditions.NOT_MET);
+        assertThat(checks.get(1).get("valueFrom").asString()).isEqualTo(IntradayValues.INTRADAY);
+
+        // 카드를 쓸 수 없으면(저장본 없음·낡음) 원/달러는 평가 불가 — 결정 때 값으로 채우지 않음.
+        PacketBuilder.Packet noCards = KrCheckpointPacket.build(in, MAPPER, extra().withValues(IntradayValues.KrCards.NONE));
+        JsonNode first = noCards.body().get(Continuity.INTRADAY_CARRIED).get("conditions").get(0);
+        assertThat(first.get("status").asString()).isEqualTo(CarriedConditions.UNEVALUABLE);
+        assertThat(first.get("valueFrom").isNull()).isTrue();
+        Golden.assertMatches("packet-kr-ft-intraday-values.json", on.text());
+    }
 }

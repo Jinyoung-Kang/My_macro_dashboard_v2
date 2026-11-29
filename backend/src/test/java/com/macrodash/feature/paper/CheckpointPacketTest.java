@@ -451,6 +451,69 @@ class CheckpointPacketTest {
     }
 
     @Test
+    @DisplayName("장중 값 채우기(ADR 0056 — 켠 판): 그 세션 결정 패킷의 hyOas를 결정 때 값(DECISION)으로 채우고 카드·시세는 장중 값(INTRADAY), 조건 줄·"
+            + "보유 행 checks·met에 valueFrom, 1_basis.intradayValues = 1, 설명 한 줄과 값의 출처 — 허용 목록 밖 이름(결정 패킷의 us10y 카드)은 채우지 않아 "
+            + "평가 불가. 더한 것을 빼면 이어받기만 켠 패킷과 같음")
+    void intradayValuesPacket() {
+        CheckpointPacket.Inputs base = freeInputs(1, 3, false);
+        Decision morning = new Decision(41, PaperBooks.CLAUDE, D, RuleBookService.SCHEDULED, MORNING_CREATED, "OK",
+                "claude-sonnet-5-5", 5, 12, LocalDate.of(2026, 10, 23), 40.0, null, null, null, MAPPER.readTree("""
+                        {"schemaVersion":2,"stance":"NEUTRAL","summary":"아침 요약","targetEquityExposurePct":40,
+                         "desiredEquityExposurePct":60,"exposurePlan":"스프레드가 좁혀지면 늘린다","noTradeReason":null,"orders":[],
+                         "conditions":[{"metric":"hyOas","op":"ABOVE","level":3.0,"then":"노출 축소"},
+                                       {"metric":"vix","op":"ABOVE","level":17.0,"then":"매수 보류"},
+                                       {"metric":"us10y","op":"ABOVE","level":5.1,"then":"노출 축소 검토"}],
+                         "watchlist":[]}"""), null, null, List.of(), true, 900L, 0,
+                "{\"1_basis\":{\"book\":\"claude\"},\"2_macroCards\":{\"cards\":{\"items\":[{\"key\":\"us10y\",\"price\":5.2}]}},"
+                        + "\"4_regime\":{\"inputs\":{\"hyOas\":{\"value\":3.35}}},\"8_prices\":{\"columns\":[\"ticker\",\"role\",\"date\",\"close\"],"
+                        + "\"rows\":[[\"AAPL\",\"HOLDING\",\"2026-10-30\",240.0]]},\"12_hardRules\":{\"lines\":[\"…\"],\"universe\":\"AAPL,MSFT,NVDA\"}}");
+        CheckpointPacket.Inputs in = new CheckpointPacket.Inputs(base.checkpoint(), base.asOf(), morning, base.state(),
+                base.positions(), base.pending(), base.todayFills(), base.watch(), base.quotes(), base.macroCards(),
+                base.frameworkVersion(), base.settingsVersion(), base.recentLags(), base.calendar(), base.assembledAt(), base.bars(),
+                base.free());
+        Continuity.Intraday carriedOnly = new Continuity.Intraday(Map.of(), null, Map.of("AAPL", new Continuity.HoldingChecks(31L,
+                "2026-10-23", List.of(new com.macrodash.analytics.CarriedConditions.Condition("hyOas", "ABOVE", 3.2, "AAPL 매도", "AAPL")))));
+
+        PacketBuilder.Packet without = CheckpointPacket.build(in, MAPPER, carriedOnly);
+        PacketBuilder.Packet with = CheckpointPacket.build(in, MAPPER, carriedOnly.withValues(IntradayValues.KrCards.NONE));
+
+        JsonNode body = with.body();
+        assertThat(body.get("1_basis").get("intradayValues").asInt()).isEqualTo(1);
+        JsonNode carried = body.get(Continuity.INTRADAY_CARRIED);
+        assertThat(carried.get("note").asString()).isEqualTo(IntradayValues.NOTE);
+        List<String> rows = new ArrayList<>();
+        carried.get("conditions").forEach(c -> rows.add(c.get("metric").asString() + " " + c.get("status").asString() + " "
+                + c.get("valueFrom")));
+        assertThat(rows).containsExactly("hyOas 충족 \"DECISION\"", "vix 충족 \"INTRADAY\"", "us10y 평가 불가 null");
+        assertThat(carried.get("values").get("decision").get("decisionId").asLong()).isEqualTo(41);
+        assertThat(carried.get("values").get("intraday").get("from").asString()).isEqualTo("2_macroCards·5_feed");
+        JsonNode check = body.get("4_portfolio").get("positions").get(0).get("checks").get("conditions").get(0);
+        assertThat(check.get("valueFrom").asString()).isEqualTo(IntradayValues.DECISION);
+        assertThat(check.get("current").asDouble()).isEqualTo(3.35);
+        assertThat(carried.get(Continuity.HOLDING_CHECKS).get("met").get(0).get("valueFrom").asString()).isEqualTo(IntradayValues.DECISION);
+        assertThat(without.body().get(Continuity.INTRADAY_CARRIED).get("conditions").get(0).get("status").asString())
+                .as("끈 판은 hyOas를 매기지 못함(지금 그대로)").isEqualTo("평가 불가");
+
+        ObjectNode stripped = (ObjectNode) body.deepCopy();
+        ((ObjectNode) stripped.get("1_basis")).remove("intradayValues");
+        ObjectNode strippedCarried = (ObjectNode) stripped.get(Continuity.INTRADAY_CARRIED);
+        strippedCarried.put("note", Continuity.INTRADAY_NOTE);
+        strippedCarried.remove("values");
+        strippedCarried.get("conditions").forEach(c -> ((ObjectNode) c).remove("valueFrom"));
+        stripped.get("4_portfolio").get("positions").get(0).get("checks").get("conditions").forEach(c -> ((ObjectNode) c).remove("valueFrom"));
+        strippedCarried.get(Continuity.HOLDING_CHECKS).get("met").forEach(c -> ((ObjectNode) c).remove("valueFrom"));
+        // 값이 달라진 줄(hyOas — 끈 판은 평가 불가)을 빼면 나머지는 이어받기만 켠 패킷과 같다.
+        ObjectNode expected = (ObjectNode) without.body().deepCopy();
+        for (ObjectNode tree : List.of(stripped, expected)) {
+            ((ArrayNode) tree.get(Continuity.INTRADAY_CARRIED).get("conditions")).remove(0);
+            tree.get("4_portfolio").get("positions").get(0).get("checks").get("conditions").forEach(c -> ((ObjectNode) c).remove(List.of("current", "status", "reason")));
+            ((ObjectNode) tree.get(Continuity.INTRADAY_CARRIED).get(Continuity.HOLDING_CHECKS)).remove("met");
+        }
+        assertThat(stripped).isEqualTo(expected);
+        Golden.assertMatches("packet-us-ft-intraday-minute-values.json", with.text());
+    }
+
+    @Test
     @DisplayName("고정본(자유 시점 판 장중 판단 — MINUTE): 계좌·순번·종류 INTRADAY_n·판 ft-3, 남은 시점은 장중 시장가·남은 지정 시각(10:35~15:54)(그날 종가 없음 — ADR 0050), "
             + "대기 주문의 지정 시각은 그 분으로 지남/대기를 가르고, MINUTE 피드는 이 계획의 종목만(다른 계좌 계획의 AMD는 빠짐), 순번을 다 쓴 판단은 다음 "
             + "예약을 받지 않음. 끈 판 장중 확인 고정본은 그대로")

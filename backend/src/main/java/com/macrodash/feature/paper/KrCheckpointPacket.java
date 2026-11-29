@@ -217,8 +217,16 @@ final class KrCheckpointPacket {
             Object positions = portfolio.get("ledger") instanceof Map<?, ?> ledger ? ledger.get("positions") : null;
             Continuity.attachEntries(positions, extra.entries());
             Map<String, Double> prices = Continuity.feedLast(PacketBuilder.toNode(feed));
-            Map<String, Object> carried = Continuity.intradayCarried(in.night(), prices);
-            carried.put(Continuity.HOLDING_CHECKS, Continuity.attachChecks(positions, extra.checks(), prices));
+            // 장중 값 채우기(ADR 0056) — 켠 판이면 카드 저장본의 원/달러(장중 값)와 밤 결정 패킷의 시장 수급(결정 때 값)을 더하고 조건 줄에 출처를 붙임.
+            IntradayValues.Table table = extra.values() ? IntradayValues.kr(prices, extra.cards(), nightPacket,
+                    in.night() == null ? null : in.night().id()) : null;
+            if (table != null) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> basis = (Map<String, Object>) root.get("1_basis");
+                basis.put("intradayValues", 1);
+            }
+            Map<String, Object> carried = Continuity.intradayCarried(in.night(), prices, table);
+            carried.put(Continuity.HOLDING_CHECKS, Continuity.attachChecks(positions, extra.checks(), prices, table));
             java.util.Set<String> tickers = new java.util.LinkedHashSet<>(Continuity.tickers(positions));
             tickers.addAll(prices.keySet());
             carried.put("prevCloses", Continuity.prevCloses(nightPacket, "code", tickers));
