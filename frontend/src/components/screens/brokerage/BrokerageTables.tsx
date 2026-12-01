@@ -4,6 +4,7 @@ import { Card } from "@/components/ui";
 import { useTickerNames } from "@/hooks/useTickerNames";
 import {
   amountDigits,
+  DAILY_PCT_GUIDE,
   formatAmount,
   formatPrice,
   formatQuantity,
@@ -105,7 +106,8 @@ function rowKeys<T>(rows: readonly T[], label: (row: T) => string): (row: T) => 
 
 /**
  * 보유 종목(실제) — 이 화면 통화의 종목만(백엔드가 나눔). 없으면 '보유 종목 없음'. 처음에는 평가금액이 큰 순서. 부제(`basis`)는 이 표의
- * 현재가·평가·손익이 언제 값인지입니다(lib/brokerage `brokerageHoldingsBasisText` — 탭 머리의 기준 시각과 같은 값).
+ * 현재가·평가·손익이 언제 값인지입니다(lib/brokerage `brokerageHoldingsBasisText` — 탭 머리의 기준 시각과 같은 값). 일간 손익 칸의 %는 토스 값이
+ * 아니라 대시보드 계산(일간 손익 ÷ 전일 평가액)이라 표 아래에 그렇게 적습니다(사용자 요청 2026-12-02).
  */
 export function BrokerageHoldings({
   rows,
@@ -127,6 +129,7 @@ export function BrokerageHoldings({
         initialSort={{ key: "marketValue", dir: "desc" }}
         scrollHint="overflow"
       />
+      {rows.length > 0 && <p className="mt-3 text-xs leading-relaxed text-text-3">{DAILY_PCT_GUIDE}</p>}
     </Card>
   );
 }

@@ -5,7 +5,7 @@ import {
   amountDigits,
   brokerageScope,
   BUYING_POWER_NOTE,
-  DAILY_PROFIT_NOTE,
+  dailyProfitNote,
   formatAmount,
   formatSignedAmount,
   marketValueNote,
@@ -17,10 +17,10 @@ import { SOURCES } from "@/lib/sources";
 import type { BrokerageAccountResponse } from "@/lib/types/brokerage";
 
 /**
- * 실제 계좌 요약 — 그 통화의 평가금액·매입금액·평가손익(대시보드 계산 손익률과 함께)·일간 손익(금액만)·매수 가능 금액.
+ * 실제 계좌 요약 — 그 통화의 평가금액·매입금액·평가손익(대시보드 계산 손익률과 함께)·일간 손익(대시보드 계산 일간 손익률과 함께)·매수 가능 금액.
  *
- * 토스 요약의 비율은 원화·달러 자산을 원화로 환산해 합친 값이라 싣지 않습니다 — 손익률은 백엔드가 같은 통화끼리 계산해 보낸 값이고
- * "대시보드 계산"이라고 적습니다. 예수금 엔드포인트가 없어 '예수금'·'총자산'이라 부르지 않습니다(현금 쪽 수치는 매수 가능 금액 하나).
+ * 토스 요약의 비율은 원화·달러 자산을 원화로 환산해 합친 값이라 싣지 않습니다 — 손익률과 일간 손익률(일간 손익 ÷ 전일 평가액)은 백엔드가 같은
+ * 통화끼리 계산해 보낸 값이고 "대시보드 계산"이라고 적습니다. 예수금 엔드포인트가 없어 '예수금'·'총자산'이라 부르지 않습니다(현금 쪽 수치는 매수 가능 금액 하나).
  * 모르는 값은 타일이 "—"로 그립니다(0으로 채우지 않음). 평가손익·일간 손익은 아래 보유 표와 같은 색(이익 빨강·손실 파랑, 보이는 값이 0이면
  * 보조색)이고, 부호(+·−)를 함께 찍어 색만으로 뜻을 전하지 않습니다.
  */
@@ -65,7 +65,7 @@ export function BrokerageSummary({
           value={summary?.dailyProfitLoss ?? null}
           format={signed}
           unit={unit}
-          note={DAILY_PROFIT_NOTE}
+          note={dailyProfitNote(summary)}
           valueClassName={tone(summary?.dailyProfitLoss)}
         />
         <StatTile

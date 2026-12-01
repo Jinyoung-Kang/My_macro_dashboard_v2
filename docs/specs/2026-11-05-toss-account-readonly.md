@@ -114,8 +114,8 @@
 | `staleReason` | string \| null | 이전 값을 보일 때 그 실패의 state(아래 대응 표) |
 | `upstreamCode` | string \| null | 수집기 `errorCode`(같은 정규식으로 다시 확인) |
 | `buyingPower` | number \| null | |
-| `summary` | object \| null | `purchaseAmount`, `marketValue`, `marketValueAfterCost`, `profitLoss`, `profitLossAfterCost`, `dailyProfitLoss`, `profitLossPct`, `profitLossPctAfterCost`. 두 Pct는 **대시보드 계산** — 같은 통화의 `profitLoss × 100 / purchaseAmount`(`MathContext.DECIMAL64`, 소수 4자리 HALF_UP), 매입금액이 null·0이면 null. 일간 수익률은 계산하지 않음 |
-| `holdings` | HoldingRow[] | §3 Holding과 같은 이름. `*Rate` 세 칸은 `*Pct`(= 비율 × 100)로. 숫자 칸 number \| null, `symbol` string, `name` string \| null |
+| `summary` | object \| null | `purchaseAmount`, `marketValue`, `marketValueAfterCost`, `profitLoss`, `profitLossAfterCost`, `dailyProfitLoss`, `profitLossPct`, `profitLossPctAfterCost`. 두 Pct는 **대시보드 계산** — 같은 통화의 `profitLoss × 100 / purchaseAmount`(`MathContext.DECIMAL64`, 소수 4자리 HALF_UP), 매입금액이 null·0이면 null. `dailyProfitLossPct`도 **대시보드 계산**(2026-12-02) — `dailyProfitLoss × 100 / (marketValue − dailyProfitLoss)`(전일 평가액 대비, 같은 자릿수), 어느 쪽이 null이거나 전일 평가액이 0 이하이면 null |
+| `holdings` | HoldingRow[] | §3 Holding과 같은 이름. `profitLossRate`·`profitLossRateAfterCost`는 `*Pct`(= 비율 × 100)로. `dailyProfitLossPct`는 토스의 `dailyProfitLossRate`를 옮기지 않고 요약과 같은 **대시보드 계산**(그 종목의 일간 손익 × 100 / 전일 평가액 — 2026-12-02, 토스 비율은 분모가 달라 종목의 전일 대비 등락률과 어긋남). 숫자 칸 number \| null, `symbol` string, `name` string \| null |
 | `openOrders` / `closedOrders` | OrderRow[] | enum 칸은 원문 string, 숫자 칸 number \| null, `orderedAtKst`·`canceledAtKst`·`filledAtKst`(`Kst.DISPLAY`, 실패 null), `settlementDate` 원문 |
 | `closedFromDate` | string \| null | |
 | `closedTruncated` | bool | |
@@ -142,7 +142,7 @@
   '다시 읽기' 단추(`reload`).
 - 맨 위 `Banner`(`LockIcon`): "실제 계좌(토스증권) — 모의 장부와 별개 · 읽기 전용 · 이 화면에서는 주문할 수 없습니다". 한국 탭은 "원화 자산만 — 달러 자산은 모의매매(미국)의 실제 계좌 탭",
   미국 탭은 그 반대와 링크(`paperTabPath("real", 다른 시장)`).
-- 요약: `StatGrid`·`StatTile` — 평가금액, 매입금액, 평가손익(대시보드 계산 손익률과 함께), 일간 손익(금액만), 매수 가능 금액("통화별 현금 기반 — 두 화면의 금액을 더하지 마세요").
+- 요약: `StatGrid`·`StatTile` — 평가금액, 매입금액, 평가손익(대시보드 계산 손익률과 함께), 일간 손익(대시보드 계산 일간 손익률과 함께 — "전일 평가액 대비"), 매수 가능 금액("통화별 현금 기반 — 두 화면의 금액을 더하지 마세요").
 - 보유·주문: `DataTable`. 미국 소수점 수량은 최대 6자리(`lib/brokerage.ts`의 수량 포맷). 주문 상태·방향·유형은 한국어 이름표, 모르는 값은 원문.
 - 상태: 꺼짐(`DISABLED`)은 안내 배너만, 그 밖의 실패는 고정 문구 + 다시 시도, `isStale`이나 화면 `refreshError`는 '이전 값'과 받은 시각, null은 '—',
   보유가 없으면 '보유 종목 없음', `closedTruncated`이면 "최근 끝난 주문은 일부만 받았습니다", `unclassifiedCount > 0`이면 "분류하지 못한 항목 N개".

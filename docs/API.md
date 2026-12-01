@@ -278,7 +278,7 @@ GET·OPTIONS 밖(쓰기·HEAD)은 경로와 상관없이 403 `{"error":"demo_rea
 
 | 경로 | 설명 |
 |---|---|
-| `GET /api/brokerage/account?market=KR` | `market=KR`(원화 — 국내 주식·원화 매수 가능 금액) 또는 `US`(달러 — 미국 주식·달러 매수 가능 금액), 없거나 틀리면 400 → `{available, state(OK·DISABLED·NOT_CONFIGURED·COLLECTOR_UNREACHABLE·IP_NOT_ALLOWED·AUTH_FAILED·RATE_LIMITED·NO_ACCOUNT·REFRESHING·UPSTREAM_ERROR), message, market, currency, accountLabel, accountCount, fetchedAtKst, staleSinceKst, ageSeconds, isStale, staleReason, upstreamCode, buyingPower, summary:{purchaseAmount, marketValue, marketValueAfterCost, profitLoss, profitLossAfterCost, dailyProfitLoss, profitLossPct, profitLossPctAfterCost(두 Pct는 같은 통화끼리 대시보드 계산)}, holdings:[…], openOrders:[…], closedOrders:[…](최근 30일, 최신순), closedFromDate, closedTruncated, unclassifiedCount}` — 계좌번호·계좌 식별 키·주문 번호는 싣지 않음, 모르는 값은 null |
+| `GET /api/brokerage/account?market=KR` | `market=KR`(원화 — 국내 주식·원화 매수 가능 금액) 또는 `US`(달러 — 미국 주식·달러 매수 가능 금액), 없거나 틀리면 400 → `{available, state(OK·DISABLED·NOT_CONFIGURED·COLLECTOR_UNREACHABLE·IP_NOT_ALLOWED·AUTH_FAILED·RATE_LIMITED·NO_ACCOUNT·REFRESHING·UPSTREAM_ERROR), message, market, currency, accountLabel, accountCount, fetchedAtKst, staleSinceKst, ageSeconds, isStale, staleReason, upstreamCode, buyingPower, summary:{purchaseAmount, marketValue, marketValueAfterCost, profitLoss, profitLossAfterCost, dailyProfitLoss, profitLossPct, profitLossPctAfterCost, dailyProfitLossPct(세 Pct는 같은 통화끼리 대시보드 계산 — 일간은 전일 평가액 대비)}, holdings:[…], openOrders:[…], closedOrders:[…](최근 30일, 최신순), closedFromDate, closedTruncated, unclassifiedCount}` — 계좌번호·계좌 식별 키·주문 번호는 싣지 않음, 모르는 값은 null |
 
 ### 실제 매매(토스증권 실제 계좌가 모의 한국 책을 따라 함, 운영자 전용 — [ADR 0028](adr/0028-real-trade-mirror.md))
 

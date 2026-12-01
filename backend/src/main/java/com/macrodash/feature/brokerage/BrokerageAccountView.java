@@ -45,8 +45,8 @@ public record BrokerageAccountView(
     }
 
     /**
-     * 그 통화의 보유 요약. 두 Pct는 대시보드 계산(같은 통화의 손익 × 100 / 매입금액) — 토스 요약의 비율(원화 환산 합산)은 옮기지 않고,
-     * 일간 수익률은 계산하지 않습니다.
+     * 그 통화의 보유 요약. 손익의 두 Pct는 대시보드 계산(같은 통화의 손익 × 100 / 매입금액) — 토스 요약의 비율(원화 환산 합산)은 옮기지 않습니다.
+     * {@code dailyProfitLossPct}도 대시보드 계산입니다(일간 손익 × 100 / 전일 평가액 — BrokerageService.dailyPct).
      */
     public record Summary(
             BigDecimal purchaseAmount,
@@ -56,10 +56,14 @@ public record BrokerageAccountView(
             BigDecimal profitLossAfterCost,
             BigDecimal dailyProfitLoss,
             BigDecimal profitLossPct,
-            BigDecimal profitLossPctAfterCost) {
+            BigDecimal profitLossPctAfterCost,
+            BigDecimal dailyProfitLossPct) {
     }
 
-    /** 보유 종목 한 줄. {@code *Pct}는 토스 비율(소수, 0.1077) × 100. */
+    /**
+     * 보유 종목 한 줄. 손익의 두 {@code *Pct}는 토스 비율(소수, 0.1077) × 100이고, {@code dailyProfitLossPct}는 대시보드 계산입니다
+     * (일간 손익 × 100 / 전일 평가액 — BrokerageService.dailyPct, 토스의 일간 비율은 옮기지 않음).
+     */
     public record HoldingRow(
             String symbol,
             String name,
