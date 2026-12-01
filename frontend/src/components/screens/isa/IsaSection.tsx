@@ -39,6 +39,7 @@ import {
   STOP_GUIDE,
   stopOnlyText,
   stopsPendingFirst,
+  stopsPendingNotice,
   stopsWaitingText,
   symbolText,
   targetClock,
@@ -67,7 +68,8 @@ const POLL_MS = 60_000;
  * 보이고, 사용자가 그 지시(화면·텔레그램)를 보고 직접 매매한 뒤 '확인'을 누릅니다. 주문 기능은 없습니다.
  *
  * <p>GET /api/manual/isa 하나를 1분마다 읽습니다(모의 개요와 따로 — 개요가 실패해도 그립니다). 시작 전이면 '시작' 창(총 잔고 + 보유), 시작 뒤면 요약(총 평가액·현금·매입 금액 합·
- * 평가손익·누적 수수료·세금·수수료율) → 다음 매매 지시(줄마다 확인·건너뜀, 전부 확인) → 장중 스탑 지시 → 잔고(첫 열 고치기·지우기, 행 추가) → 매매 내역(고치기·되돌리기, 지시 없는 매매 적기) 순입니다.
+ * 평가손익·누적 수수료·세금·수수료율) → 잔고(첫 열 고치기·지우기, 행 추가) → 다음 매매 지시(줄마다 확인·건너뜀, 전부 확인) → 매매 내역(고치기·되돌리기, 지시 없는 매매 적기) → 장중 스탑 지시 순입니다
+ * (사용자 요청 2026-12-02 — 잔고를 지시 위로, 스탑 지시를 맨 아래로. 대기 중인 스탑 지시가 있으면 요약 아래에 안내 한 줄).
  * 쓰기는 isaRequests의 apiPost(endpoints.isa.*)뿐이고, 결과가 나오면 다시 읽습니다. 서버 오류는 코드별 문구(lib/isa)로 보입니다.
  *
  * <p>평가: 탭 머리의 주기 상자로 고른 주기마다 보유 ∪ 지시 ∪ 스탑 지시 종목의 실시간 가격(hooks/useLivePrices — ADR 0024 SSE, 표시 전용)을 받아 평가액·손익·비중을 화면에서 다시 셉니다
@@ -483,6 +485,7 @@ function StartedBody({
   // 그 세션이 이미 개장했으면(응답의 서버 시각 기준) '개장 전에 고치면 만든다' 대신 '이 세션의 나머지는 만들지 않는다'로 끝납니다.
   const stopOnly = stopOnlyText(instructions, data.serverTime);
   const commission = toNumber(summary?.commissionPct);
+  const stopsNotice = stopsPendingNotice(stops);
 
   return (
     <>
@@ -530,6 +533,21 @@ function StartedBody({
         </div>
       </Card>
 
+      {/* 장중 스탑 지시 카드는 맨 아래라(사용자 요청 2026-12-02) 대기 중인 것이 있으면 위에서 알립니다 — 미확인 스탑은 다음 매매 지시를 막습니다(QA-990). */}
+      {stopsNotice && <Banner tone="warn">{stopsNotice}</Banner>}
+
+      <Card
+        title="잔고"
+        subtitle="지금 잔고가 정답입니다 — 실제와 다르면 고치세요. 평가는 실시간 가격(표시 전용 — 못 받은 종목은 서버가 준 직전 종가, 밤 관측치), 지시는 직전 종가로 계산합니다"
+        actions={
+          <Button size="sm" onClick={onAddPosition} disabled={busy}>
+            행 추가
+          </Button>
+        }
+      >
+        <IsaPositionsTable rows={valuation.positions} onEdit={onEditPosition} onDelete={onDeletePosition} disabled={busy} />
+      </Card>
+
       <Card
         title={instructionsTitle}
         subtitle={
@@ -572,6 +590,18 @@ function StartedBody({
         </div>
       </Card>
 
+      <Card
+        title="매매 내역"
+        subtitle="'확인'으로 잔고에 반영한 매매와 지시 없이 적은 매매(최근 200, 최근 순) — 체결 값(수량·금액·수수료)이 다르면 '고치기'로 고치세요. 잘못 적었으면 되돌리세요. 지시와 다른 종목을 사고팔았으면 '지시 없는 매매 적기'로 적으세요"
+        actions={
+          <Button size="sm" onClick={onOpenDirect} disabled={busy}>
+            지시 없는 매매 적기
+          </Button>
+        }
+      >
+        <IsaTradesTable rows={data.trades ?? []} onEdit={onEditTrade} onUndo={onUndo} disabled={busy} />
+      </Card>
+
       {stops.length > 0 && (
         <Card title="장중 스탑 매도 지시" subtitle="규칙 계좌가 트레일링 스탑으로 판 종목 — 감지 즉시 텔레그램으로 알립니다(종목·수량만). 매매했으면 '확인', 하지 않았으면 '건너뜀'을 누르세요 — 누를 때까지 대기 중입니다">
           <div className="flex flex-col gap-3">
@@ -587,30 +617,6 @@ function StartedBody({
           </div>
         </Card>
       )}
-
-      <Card
-        title="잔고"
-        subtitle="지금 잔고가 정답입니다 — 실제와 다르면 고치세요. 평가는 실시간 가격(표시 전용 — 못 받은 종목은 서버가 준 직전 종가, 밤 관측치), 지시는 직전 종가로 계산합니다"
-        actions={
-          <Button size="sm" onClick={onAddPosition} disabled={busy}>
-            행 추가
-          </Button>
-        }
-      >
-        <IsaPositionsTable rows={valuation.positions} onEdit={onEditPosition} onDelete={onDeletePosition} disabled={busy} />
-      </Card>
-
-      <Card
-        title="매매 내역"
-        subtitle="'확인'으로 잔고에 반영한 매매와 지시 없이 적은 매매(최근 200, 최근 순) — 체결 값(수량·금액·수수료)이 다르면 '고치기'로 고치세요. 잘못 적었으면 되돌리세요. 지시와 다른 종목을 사고팔았으면 '지시 없는 매매 적기'로 적으세요"
-        actions={
-          <Button size="sm" onClick={onOpenDirect} disabled={busy}>
-            지시 없는 매매 적기
-          </Button>
-        }
-      >
-        <IsaTradesTable rows={data.trades ?? []} onEdit={onEditTrade} onUndo={onUndo} disabled={busy} />
-      </Card>
     </>
   );
 }

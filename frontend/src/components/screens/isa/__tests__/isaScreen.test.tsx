@@ -3,7 +3,7 @@
  *
  *  - 탭은 한국만: 한국 탭 줄 '실제 계좌' 옆, 미국 탭 줄에는 없고 미국 /paper/us/isa는 개요로 엶
  *  - 칸: 배너 · 시작 전이면 시작 창(총 잔고 + 줄마다 종목·수량·매입 금액) · 요약(총 평가액·현금·매입 금액 합·평가손익·누적 수수료·세금·수수료율, 현금 음수 경고) ·
- *    다음 매매 지시(확인·건너뜀·전부 확인) · 장중 스탑 지시(확인) · 잔고(첫 열 고치기·지우기, 행 추가) · 매매 내역(되돌리기)
+ *    잔고(첫 열 고치기·지우기, 행 추가) · 다음 매매 지시(확인·건너뜀·전부 확인) · 매매 내역(되돌리기) · 장중 스탑 지시(확인 — 맨 아래, 대기 중이면 요약 아래 안내)
  *  - 확인은 체결 입력 창(수량·체결 금액·평균 단가·수수료, 실시간 가격으로 채움)을 열어 적은 값으로 POST
  *  - 쓰기는 POST /api/manual/isa/{start, balance/total, balance/commission, positions, positions/{symbol}/delete, instructions/apply, instructions/{id}/skip, trades, trades/{id}/undo}
  *  - 실시간 평가: 받은 가격으로 평가액·손익·비중 다시 계산(못 받은 종목은 '직전 종가')
@@ -425,16 +425,26 @@ describe("시작 뒤 — 요약·지시·잔고·매매 내역", () => {
     expect(rows).toEqual(["합성전자", "합성화학", "합성물산"]);
   });
 
-  it("칸 순서 — 요약 → 지시 → 스탑 지시 → 잔고 → 매매 내역", async () => {
+  // 사용자 요청 2026-12-02: 잔고를 다음 매매 지시 위로, 장중 스탑 매도 지시를 맨 아래로.
+  it("칸 순서 — 요약 → 잔고 → 지시 → 매매 내역 → 스탑 지시(맨 아래)", async () => {
     reads[ISA_PATH] = () => Promise.resolve(started({ stopInstructions: [STOP_ITEM] }));
     renderIsa();
     await inRegion().findByRole("table", { name: "장중 스탑 매도 지시" });
     const text = region().textContent ?? "";
-    const order = ["총 평가액", "다음 시가 매매 지시", "장중 스탑 매도 지시", "지금 잔고가 정답", "'확인'으로 잔고에 반영한 매매"].map((word) => text.indexOf(word));
+    // 대기 중인 스탑 지시가 있으면 요약 바로 아래(잔고 위)에 안내 한 줄 — 카드가 맨 아래라 스크롤하지 않아도 알게.
+    const order = ["총 평가액", "대기 중인 장중 스탑 매도 지시 1건 — 화면 맨 아래", "지금 잔고가 정답", "다음 시가 매매 지시", "'확인'으로 잔고에 반영한 매매", "규칙 계좌가 트레일링 스탑으로 판 종목"]
+      .map((word) => text.indexOf(word));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(inRegion().queryByText("장부")).toBeNull();
     expect(inRegion().queryByRole("button", { name: "행 추가" })).toBeTruthy();
+  });
+
+  it("대기 중인 스탑 지시가 없으면(없거나 모두 처리) 요약 아래 안내를 띄우지 않음", async () => {
+    reads[ISA_PATH] = () => Promise.resolve(started({ stopInstructions: [{ ...STOP_ITEM, status: "RECORDED" }] }));
+    renderIsa();
+    await inRegion().findByRole("table", { name: "장중 스탑 매도 지시" });
+    expect(inRegion().queryByText(/대기 중인 장중 스탑 매도 지시/)).toBeNull();
   });
 });
 

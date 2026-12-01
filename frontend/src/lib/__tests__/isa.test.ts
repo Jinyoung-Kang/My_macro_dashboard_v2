@@ -63,6 +63,7 @@ import {
   sideLabel,
   STOP_GUIDE,
   stopStatusLabel,
+  stopsPendingNotice,
   stopsWaitingText,
   stopAutoNoteLabel,
   stopNotifiedText,
@@ -285,6 +286,14 @@ describe("안내 글", () => {
     expect(stopStatusLabel("RECORDED")).toBe("확인함(잔고 반영)");
     expect(stopStatusLabel("SKIPPED")).toBe("건너뜀");
     expect(stopStatusLabel(null)).toBe("—");
+  });
+
+  it("대기 중인 스탑 지시 안내(스탑 카드가 맨 아래 — 2026-12-02) — 건수만, 대기 중이 없으면 null", () => {
+    expect(stopsPendingNotice([{ status: "PLANNED" }, { status: "PLANNED" }, { status: "RECORDED" }]))
+      .toBe("대기 중인 장중 스탑 매도 지시 2건 — 화면 맨 아래 '장중 스탑 매도 지시'에서 '확인'이나 '건너뜀'을 누르세요.");
+    expect(stopsPendingNotice([{ status: "RECORDED" }, { status: "SKIPPED" }])).toBeNull();
+    expect(stopsPendingNotice([])).toBeNull();
+    expect(stopsPendingNotice(null)).toBeNull();
   });
 
   it("QA-990 앞 세션 스탑 지시가 대기 중이라 지시를 만들지 않음 — 건수만, 화면에 대기 중 스탑이 없으면 null, 못 만듦 글", () => {
