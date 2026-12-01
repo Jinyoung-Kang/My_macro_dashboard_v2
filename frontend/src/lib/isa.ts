@@ -100,6 +100,15 @@ export function waitingText(waiting: IsaWaiting | null | undefined): string | nu
 }
 
 /**
+ * 대기 중(PLANNED)인 장중 스탑 매도 지시가 있을 때 요약 카드 아래에 띄우는 안내 — 스탑 지시 카드가 화면 맨 아래라(사용자 요청 2026-12-02) 스크롤하지 않아도
+ * 알 수 있게. 없으면 null. 건수만 적습니다(종목·금액 없음).
+ */
+export function stopsPendingNotice(stops: readonly Pick<IsaStopInstruction, "status">[] | null | undefined): string | null {
+  const pending = (stops ?? []).filter((stop) => stop.status === "PLANNED").length;
+  return pending < 1 ? null : `대기 중인 장중 스탑 매도 지시 ${pending}건 — 화면 맨 아래 '장중 스탑 매도 지시'에서 '확인'이나 '건너뜀'을 누르세요.`;
+}
+
+/**
  * 앞 세션 장중 스탑 매도 지시가 대기 중이라 다음 세션 지시를 만들지 않은 사유(응답 waiting.reason = stops-pending — QA-990)의 지시 카드 글. 정기 작업의 사유는 다음
  * 주기(최대 10분)에야 바뀌므로, 화면에 대기 중(PLANNED) 스탑 지시가 하나도 없으면(방금 모두 확인·건너뜀) 바로 null — 처리한 뒤에도 '대기 중'이 남지 않게. 건수만 적습니다.
  */
