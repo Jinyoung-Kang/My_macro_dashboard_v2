@@ -244,8 +244,17 @@ export function brokerageScope(market: PaperMarketCode): BrokerageScope {
 /** 매수 가능 금액 타일의 보조 글 — 두 통화의 금액이 통합증거금·자동 환전으로 겹치는지 스펙으로 확인되지 않아 더하지 말라고만 적습니다. */
 export const BUYING_POWER_NOTE = "통화별 현금 기반 — 두 화면의 금액을 더하지 마세요";
 
-/** 일간 손익 타일의 보조 글 — 토스의 요약 일간 비율은 원화 환산 합산이라 싣지 않습니다. */
-export const DAILY_PROFIT_NOTE = "금액만 — 일간 수익률은 싣지 않음";
+/**
+ * 일간 손익 타일의 보조 글 — 일간 손익률(대시보드 계산: 같은 통화의 일간 손익 ÷ 전일 평가액). 토스의 요약 일간 비율은 원화 환산 합산이라 싣지
+ * 않습니다. 모르면 "—"로 적습니다(0.00%로 채우지 않음).
+ */
+export function dailyProfitNote(summary: BrokerageSummary | null | undefined): string {
+  return `전일 평가액 대비 ${formatPercent(summary?.dailyProfitLossPct)}(대시보드 계산)`;
+}
+
+/** 보유 종목 표 아래의 설명 — 일간 손익 칸의 %가 무엇을 나눈 값인지(토스 값이 아니라 대시보드 계산). */
+export const DAILY_PCT_GUIDE =
+  "일간 손익의 %는 대시보드 계산입니다(일간 손익 ÷ 전일 평가액) — 그날 사고판 종목은 종목의 전일 대비 등락률과 다를 수 있습니다.";
 
 /**
  * 평가손익 타일의 보조 글 — 손익률(대시보드 계산: 같은 통화의 손익 ÷ 매입금액)과, 있으면 비용 차감 후 손익·손익률.

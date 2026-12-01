@@ -232,6 +232,8 @@ class BrokerageServiceTest {
         // 700000 × 100 / 6500000 = 10.769230… → 10.7692, 550000 × 100 / 6500000 = 8.461538… → 8.4615
         assertThat(view.summary().profitLossPct()).isEqualTo(new BigDecimal("10.7692"));
         assertThat(view.summary().profitLossPctAfterCost()).isEqualTo(new BigDecimal("8.4615"));
+        // 일간 손익률은 대시보드 계산 — 100000 × 100 / (7200000 − 100000) = 1.408450… → 1.4085(토스의 일간 비율 0.0141은 옮기지 않음)
+        assertThat(view.summary().dailyProfitLossPct()).isEqualTo(new BigDecimal("1.4085"));
 
         assertThat(view.holdings()).extracting(HoldingRow::symbol).containsExactly("005930");
         HoldingRow holding = view.holdings().get(0);
@@ -240,7 +242,7 @@ class BrokerageServiceTest {
         assertThat(holding.purchaseAmount()).isEqualByComparingTo("6500000");
         assertThat(holding.profitLossPct()).isEqualByComparingTo("10.77");
         assertThat(holding.profitLossPctAfterCost()).isEqualByComparingTo("8.46");
-        assertThat(holding.dailyProfitLossPct()).isEqualByComparingTo("1.41");
+        assertThat(holding.dailyProfitLossPct()).as("토스 비율(1.41)이 아니라 전일 평가액 대비").isEqualTo(new BigDecimal("1.4085"));
 
         assertThat(view.openOrders()).extracting(OrderRow::symbol).containsExactly("005930");
         OrderRow open = view.openOrders().get(0);
@@ -311,7 +313,8 @@ class BrokerageServiceTest {
             "upstreamCode", "buyingPower", "summary", "holdings", "openOrders", "closedOrders", "closedFromDate",
             "closedTruncated", "unclassifiedCount");
     private static final List<String> SUMMARY_FIELDS = List.of("purchaseAmount", "marketValue", "marketValueAfterCost",
-            "profitLoss", "profitLossAfterCost", "dailyProfitLoss", "profitLossPct", "profitLossPctAfterCost");
+            "profitLoss", "profitLossAfterCost", "dailyProfitLoss", "profitLossPct", "profitLossPctAfterCost",
+            "dailyProfitLossPct");
     private static final List<String> HOLDING_FIELDS = List.of("symbol", "name", "marketCountry", "currency", "quantity",
             "lastPrice", "averagePurchasePrice", "purchaseAmount", "marketValue", "marketValueAfterCost", "profitLoss",
             "profitLossAfterCost", "profitLossPct", "profitLossPctAfterCost", "dailyProfitLoss", "dailyProfitLossPct");
@@ -377,7 +380,7 @@ class BrokerageServiceTest {
         assertThat(row.profitLossPct()).isNull();
         assertThat(row.profitLossPctAfterCost()).isNull();
         assertThat(row.dailyProfitLoss()).isEqualByComparingTo("0");
-        assertThat(row.dailyProfitLossPct()).isEqualByComparingTo("-1.41");
+        assertThat(row.dailyProfitLossPct()).as("평가금액을 모르면 일간 손익률도 모름 — 토스 비율로 채우지 않음").isNull();
         assertThat(view.openOrders().get(0).orderedAtKst()).as("못 읽은 시각").isNull();
         assertThat(view.openOrders().get(0).price()).isNull();
         JsonNode out = json(view);
@@ -403,6 +406,25 @@ class BrokerageServiceTest {
         assertThat(view.summary().profitLossPct()).isNull();
         assertThat(view.summary().profitLossPctAfterCost()).isNull();
         assertThat(view.summary().profitLoss()).isEqualByComparingTo("700000");
+    }
+
+    @Test
+    @DisplayName("일간 손익률은 대시보드 계산 — 일간 손익 × 100 / (평가금액 − 일간 손익), 모르거나 전일 평가액이 0 이하이면 null")
+    void dailyPctIsOverPreviousValue() {
+        // 10주 × (110 − 100): 일간 손익 100, 평가금액 1100 → 전일 평가액 1000 → 종목 등락률 10%와 같다.
+        assertThat(BrokerageService.dailyPct(new BigDecimal("100"), new BigDecimal("1100"))).isEqualTo(new BigDecimal("10.0000"));
+        // 손실: −50 / (950 + 50) = −5%
+        assertThat(BrokerageService.dailyPct(new BigDecimal("-50"), new BigDecimal("950"))).isEqualTo(new BigDecimal("-5.0000"));
+        assertThat(BrokerageService.dailyPct(BigDecimal.ZERO, new BigDecimal("950"))).isEqualByComparingTo("0");
+        assertThat(BrokerageService.dailyPct(null, new BigDecimal("950"))).isNull();
+        assertThat(BrokerageService.dailyPct(new BigDecimal("10"), null)).isNull();
+        assertThat(BrokerageService.dailyPct(new BigDecimal("950"), new BigDecimal("950"))).as("전일 평가액 0").isNull();
+        assertThat(BrokerageService.dailyPct(new BigDecimal("1000"), new BigDecimal("950"))).as("전일 평가액 음수").isNull();
+
+        // 미국 쪽 요약·보유도 같은 계산 — 25 × 100 / (1785 − 25) = 1.420454… → 1.4205
+        BrokerageAccountView us = answer(payload(), "US");
+        assertThat(us.summary().dailyProfitLossPct()).isEqualTo(new BigDecimal("1.4205"));
+        assertThat(us.holdings().get(0).dailyProfitLossPct()).isEqualTo(new BigDecimal("1.4205"));
     }
 
     @Test

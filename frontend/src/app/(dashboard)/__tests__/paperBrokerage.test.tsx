@@ -63,12 +63,13 @@ const KR_SIDE = {
   summary: {
     purchaseAmount: 6_500_000, marketValue: 7_200_000, marketValueAfterCost: 7_185_600, profitLoss: 700_000,
     profitLossAfterCost: 685_600, dailyProfitLoss: 50_000, profitLossPct: 10.7692, profitLossPctAfterCost: 10.5477,
+    dailyProfitLossPct: 0.6993,
   },
   holdings: [{
     symbol: "005930", name: "삼성전자", marketCountry: "KR", currency: "KRW", quantity: 100, lastPrice: 72_000,
     averagePurchasePrice: 65_000, purchaseAmount: 6_500_000, marketValue: 7_200_000, marketValueAfterCost: 7_185_600,
     profitLoss: 700_000, profitLossAfterCost: 685_600, profitLossPct: 10.77, profitLossPctAfterCost: 10.55,
-    dailyProfitLoss: 50_000, dailyProfitLossPct: 0.7,
+    dailyProfitLoss: 50_000, dailyProfitLossPct: 0.6993,
   }],
 };
 
@@ -79,12 +80,13 @@ const US_SIDE = {
   summary: {
     purchaseAmount: 17.28, marketValue: 18.55, marketValueAfterCost: 18.5, profitLoss: 1.27,
     profitLossAfterCost: 1.22, dailyProfitLoss: -0.12, profitLossPct: 7.3495, profitLossPctAfterCost: 7.0602,
+    dailyProfitLossPct: -0.6427,
   },
   holdings: [{
     symbol: "AAPL", name: "애플", marketCountry: "US", currency: "USD", quantity: 0.123456, lastPrice: 150.25,
     averagePurchasePrice: 140, purchaseAmount: 17.28, marketValue: 18.55, marketValueAfterCost: 18.5,
     profitLoss: 1.27, profitLossAfterCost: 1.22, profitLossPct: 7.35, profitLossPctAfterCost: 7.06,
-    dailyProfitLoss: -0.12, dailyProfitLossPct: -0.64,
+    dailyProfitLoss: -0.12, dailyProfitLossPct: -0.6427,
   }],
 };
 
@@ -189,6 +191,8 @@ describe("시장 쪽 나누기", () => {
     expect(tile("평가손익").textContent).toContain("+700,000원");
     expect(tile("평가손익").textContent).toContain("손익률 +10.77%(대시보드 계산)");
     expect(tile("일간 손익").textContent).toContain("+50,000원");
+    // 일간 손익률은 대시보드 계산(일간 손익 ÷ 전일 평가액) — 토스의 일간 비율이 아님(사용자 요청 2026-12-02)
+    expect(tile("일간 손익").textContent).toContain("전일 평가액 대비 +0.70%(대시보드 계산)");
     // 손익 두 타일만 색 — 이익은 빨강(text-up), 평가금액 같은 금액 타일은 본문색 그대로
     expect(tileValue("평가손익").className).toContain("text-up");
     expect(tileValue("일간 손익").className).toContain("text-up");
@@ -227,6 +231,7 @@ describe("시장 쪽 나누기", () => {
 
     expect(tile("평가금액").textContent).toContain("18.55달러");
     expect(tile("일간 손익").textContent).toContain("-0.12달러");
+    expect(tile("일간 손익").textContent).toMatch(/전일 평가액 대비 [-−]0\.64%\(대시보드 계산\)/);
     expect(tileValue("일간 손익").className).toContain("text-down");   // 손실은 파랑
     expect(tileValue("평가손익").className).toContain("text-up");
     expect(tile("매수 가능 금액(달러)").textContent).toContain("2,500.50달러");
@@ -238,6 +243,7 @@ describe("시장 쪽 나누기", () => {
     expect(within(holdings).getByText("0.123456")).toBeTruthy();
     expect(within(holdings).getByText("150.25")).toBeTruthy();
     expect(within(holdings).getByRole("columnheader", { name: /평가금액\(달러\)/ })).toBeTruthy();
+    expect(within(panel()).getByText(/일간 손익의 %는 대시보드 계산입니다\(일간 손익 ÷ 전일 평가액\)/)).toBeTruthy();
     expect(brokerageCalls().every((path) => path === "/api/brokerage/account?market=US")).toBe(true);
   });
 });

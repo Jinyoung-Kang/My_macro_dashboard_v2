@@ -155,13 +155,15 @@ public class BrokerageService {
     }
 
     private static HoldingRow holding(JsonNode item) {
+        BigDecimal marketValue = decimal(item.path("marketValue"));
+        BigDecimal dailyProfitLoss = decimal(item.path("dailyProfitLoss"));
         return new HoldingRow(text(item.path("symbol")), text(item.path("name")), text(item.path("marketCountry")),
                 text(item.path("currency")), decimal(item.path("quantity")), decimal(item.path("lastPrice")),
                 decimal(item.path("averagePurchasePrice")), decimal(item.path("purchaseAmount")),
-                decimal(item.path("marketValue")), decimal(item.path("marketValueAfterCost")),
+                marketValue, decimal(item.path("marketValueAfterCost")),
                 decimal(item.path("profitLoss")), decimal(item.path("profitLossAfterCost")),
                 ratePct(decimal(item.path("profitLossRate"))), ratePct(decimal(item.path("profitLossRateAfterCost"))),
-                decimal(item.path("dailyProfitLoss")), ratePct(decimal(item.path("dailyProfitLossRate"))));
+                dailyProfitLoss, dailyPct(dailyProfitLoss, marketValue));
     }
 
     private static OrderRow order(JsonNode item) {
@@ -182,9 +184,11 @@ public class BrokerageService {
         BigDecimal purchase = decimal(node.path("purchaseAmount"));
         BigDecimal profitLoss = decimal(node.path("profitLoss"));
         BigDecimal profitLossAfterCost = decimal(node.path("profitLossAfterCost"));
-        return new Summary(purchase, decimal(node.path("marketValue")), decimal(node.path("marketValueAfterCost")),
-                profitLoss, profitLossAfterCost, decimal(node.path("dailyProfitLoss")),
-                pct(profitLoss, purchase), pct(profitLossAfterCost, purchase));
+        BigDecimal marketValue = decimal(node.path("marketValue"));
+        BigDecimal dailyProfitLoss = decimal(node.path("dailyProfitLoss"));
+        return new Summary(purchase, marketValue, decimal(node.path("marketValueAfterCost")),
+                profitLoss, profitLossAfterCost, dailyProfitLoss,
+                pct(profitLoss, purchase), pct(profitLossAfterCost, purchase), dailyPct(dailyProfitLoss, marketValue));
     }
 
     private BrokerageAccountView failure(Side side, State state, JsonNode payload) {
@@ -249,6 +253,19 @@ public class BrokerageService {
             return null;
         }
         return amount.multiply(HUNDRED).divide(base, MathContext.DECIMAL64).setScale(4, RoundingMode.HALF_UP);
+    }
+
+    /**
+     * 일간 손익률(대시보드 계산) — 일간 손익 × 100 / 전일 평가액(= 지금 평가금액 − 일간 손익, 같은 통화), 소수 4자리. 토스의 일간 비율은 분모가
+     * 전일 평가액이 아니라서(매입금액 근처로 보임 — 2026-12-02 대조) 종목 등락률과 어긋나 옮기지 않습니다. 그날 매매가 없는 보유분이면 종목의 전일 대비
+     * 등락률과 같고, 그날 사고판 몫이 있으면 어긋납니다. 어느 쪽이 null이거나 전일 평가액이 0 이하이면 null.
+     */
+    static BigDecimal dailyPct(BigDecimal dailyProfitLoss, BigDecimal marketValue) {
+        if (dailyProfitLoss == null || marketValue == null) {
+            return null;
+        }
+        BigDecimal previous = marketValue.subtract(dailyProfitLoss);
+        return previous.signum() <= 0 ? null : pct(dailyProfitLoss, previous);
     }
 
     /** 토스 비율(소수 0.1077) → 퍼센트(10.77). */

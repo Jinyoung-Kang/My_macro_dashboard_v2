@@ -28,9 +28,9 @@ export type BrokerageState =
   | "UPSTREAM_ERROR";
 
 /**
- * 그 통화의 보유 요약(토스 HoldingsOverview의 `.krw` 또는 `.usd`). 토스 요약의 비율(원화 환산 합산)은 싣지 않고, 두 Pct는
+ * 그 통화의 보유 요약(토스 HoldingsOverview의 `.krw` 또는 `.usd`). 토스 요약의 비율(원화 환산 합산)은 싣지 않고, 손익의 두 Pct는
  * 백엔드가 같은 통화끼리 계산한 값입니다(손익 × 100 ÷ 매입금액, 매입금액이 null·0이면 null) — 화면은 "대시보드 계산"이라고 적습니다.
- * 일간 수익률은 없습니다(일간 손익은 금액만).
+ * `dailyProfitLossPct`도 백엔드 계산입니다(일간 손익 × 100 ÷ 전일 평가액 — 전일 평가액 = 평가금액 − 일간 손익, 모르거나 0 이하이면 null).
  */
 export interface BrokerageSummary {
   purchaseAmount: number | null;
@@ -41,9 +41,15 @@ export interface BrokerageSummary {
   dailyProfitLoss: number | null;
   profitLossPct: number | null;
   profitLossPctAfterCost: number | null;
+  /** 백엔드가 더한 칸이라 예전 응답에는 없을 수 있습니다(그러면 화면은 "—"). */
+  dailyProfitLossPct?: number | null;
 }
 
-/** 보유 종목 한 줄 — 토스 HoldingsItem에서 옮긴 칸. 비율은 퍼센트 값(×100)이고, 종목 하나는 한 통화라 섞이지 않습니다. */
+/**
+ * 보유 종목 한 줄 — 토스 HoldingsItem에서 옮긴 칸. 비율은 퍼센트 값(×100)이고, 종목 하나는 한 통화라 섞이지 않습니다.
+ * `dailyProfitLossPct`만 토스 값이 아니라 대시보드 계산입니다(일간 손익 × 100 ÷ 전일 평가액 — 토스의 일간 비율은 분모가 달라 종목 등락률과
+ * 어긋나서 싣지 않음, 사용자 요청 2026-12-02).
+ */
 export interface BrokerageHoldingRow {
   symbol: string;
   name: string | null;
