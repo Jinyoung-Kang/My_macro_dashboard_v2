@@ -49,6 +49,7 @@ import {
   isaErrorText,
   isaTimeoutText,
   newIsaRequestId,
+  isaCumulative,
   isaValuation,
   kstInputFromIso,
   kstShort,
@@ -286,6 +287,26 @@ describe("안내 글", () => {
     expect(stopStatusLabel("RECORDED")).toBe("확인함(잔고 반영)");
     expect(stopStatusLabel("SKIPPED")).toBe("건너뜀");
     expect(stopStatusLabel(null)).toBe("—");
+  });
+
+  it("누적 손익(2026-12-02) — 평가손익 + 실현 손익 합 − 매수 수수료, 원금(추정) = 총 평가액 − 누적 손익, 모르면 null", () => {
+    const summary = { realizedPnlTotal: "7897", buyFeesTotal: 0 } as never;
+    // 백엔드 시험(ManualAccountServiceDbTest.viewShape)과 같은 숫자: 평가손익 17,000 + 7,897 = 24,897, 원금 999,897 − 24,897 = 975,000
+    const view = isaCumulative({ profitLoss: 17_000, totalAsset: 999_897 }, summary);
+    expect(view.profitLoss).toBe(24_897);
+    expect(view.principal).toBe(975_000);
+    expect(view.profitLossPct).toBeCloseTo((24_897 / 975_000) * 100, 8);
+    // 매수 수수료는 뺀다 — 손실이면 음수
+    expect(isaCumulative({ profitLoss: -5_000, totalAsset: 995_000 }, { realizedPnlTotal: 1_000, buyFeesTotal: "300" } as never))
+      .toMatchObject({ profitLoss: -4_300, principal: 999_300 });
+    // 평가손익(가격 모르는 종목)·재료(예전 응답) 중 하나라도 모르면 전부 null — 0으로 채우지 않음
+    const unknown = { profitLoss: null, principal: null, profitLossPct: null };
+    expect(isaCumulative({ profitLoss: null, totalAsset: 999_897 }, summary)).toEqual(unknown);
+    expect(isaCumulative({ profitLoss: 17_000, totalAsset: 999_897 }, { realizedPnlTotal: 1 } as never)).toEqual(unknown);
+    expect(isaCumulative({ profitLoss: 17_000, totalAsset: 999_897 }, null)).toEqual(unknown);
+    // 총 평가액을 모르면 금액만, 원금이 0 이하이면 %는 null
+    expect(isaCumulative({ profitLoss: 17_000, totalAsset: null }, summary)).toEqual({ profitLoss: 24_897, principal: null, profitLossPct: null });
+    expect(isaCumulative({ profitLoss: 17_000, totalAsset: 24_897 }, summary)).toEqual({ profitLoss: 24_897, principal: 0, profitLossPct: null });
   });
 
   it("대기 중인 스탑 지시 안내(스탑 카드가 맨 아래 — 2026-12-02) — 건수만, 대기 중이 없으면 null", () => {

@@ -14,6 +14,7 @@ import com.macrodash.store.ManualAccountStore.Position;
 import com.macrodash.store.ManualAccountStore.SessionRow;
 import com.macrodash.store.ManualAccountStore.StopInstruction;
 import com.macrodash.store.ManualAccountStore.Trade;
+import com.macrodash.store.ManualAccountStore.TradeTotals;
 import com.macrodash.store.ManualAccountStore.TradeValues;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -304,6 +305,10 @@ public class ManualAccountService {
         summary.put("profitLossPct", plain(ManualAccountBalance.percent(profitLoss, purchaseTotal)));
         summary.put("feesPaid", money(feesPaid));
         summary.put("taxesPaid", money(taxesPaid));
+        // 누적 손익(화면 계산 — 평가손익 + 실현 손익 합 − 매수 수수료, 사용자 요청 2026-12-02)의 재료. 평가손익은 화면이 실시간 가격으로 다시 세므로 합은 화면에서.
+        TradeTotals totals = store.tradeTotals(CODE);
+        summary.put("realizedPnlTotal", money(totals.realizedPnl()));
+        summary.put("buyFeesTotal", money(totals.buyFees()));
         summary.put("commissionPct", plain(bal.commissionBp().divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP)));
         summary.put("unpriced", unpriced);
         out.put("summary", summary);

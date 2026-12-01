@@ -434,6 +434,34 @@ export interface IsaValuation {
   basisAt: string | null;
 }
 
+/** 누적 손익 — 금액·원금(추정)·원금 대비 %. 재료를 모르면 null(0으로 채우지 않음). */
+export interface IsaCumulative {
+  profitLoss: number | null;
+  principal: number | null;
+  profitLossPct: number | null;
+}
+
+/**
+ * 누적 손익(사용자 요청 2026-12-02 — 원금과 비교한 손익) = 지금 평가손익 + 매매 내역의 실현 손익 합 − 매수 수수료 합. 입출금 기록이 없어(ADR 0034) 원금을 따로
+ * 받지 않고 잔고와 매매 내역에서 거꾸로 셉니다: 원금(추정) = 총 평가액 − 누적 손익(= 현금 + 매입 금액 합 − 실현 손익 합 + 매수 수수료 합). 매매는 이 값을 바꾸지
+ * 않고, '총 잔고 다시 맞추기'(현금을 다시 셈 — 입출금뿐 아니라 배당·이자·세금 정산도 여기로 들어옴)나 잔고 행을 손으로 고친 몫만큼만 원금이 움직입니다(그 몫은 손익에 안 잡힘). 평가손익은 화면이 실시간 가격으로 다시 센 값(`valuation`)을 써서 옆의
+ * 평가손익 타일과 맞습니다. 평가손익·실현 손익 합·매수 수수료 합 중 하나라도 모르면 금액이 null, 총 평가액을 모르거나 원금이 0 이하이면 %가 null입니다.
+ */
+export function isaCumulative(valuation: Pick<IsaValuation, "profitLoss" | "totalAsset">, summary: IsaSummary | null | undefined): IsaCumulative {
+  const realized = toNumber(summary?.realizedPnlTotal);
+  const buyFees = toNumber(summary?.buyFeesTotal);
+  if (valuation.profitLoss === null || realized === null || buyFees === null) {
+    return { profitLoss: null, principal: null, profitLossPct: null };
+  }
+  const profitLoss = valuation.profitLoss + realized - buyFees;
+  const principal = valuation.totalAsset === null ? null : valuation.totalAsset - profitLoss;
+  return { profitLoss, principal, profitLossPct: principal !== null && principal > 0 ? (profitLoss / principal) * 100 : null };
+}
+
+/** 누적 손익 타일 아래의 설명 — 무엇을 더하고 뺀 값인지, 원금이 추정이라는 것. */
+export const CUMULATIVE_NOTE =
+  "누적 손익 = 평가손익 + 매매 내역의 실현 손익 합 − 매수 수수료(시작 이후). 원금은 입출금 기록이 없어 총 평가액 − 누적 손익으로 거꾸로 센 추정값입니다 — '총 잔고 다시 맞추기'나 잔고 행 고치기로 바뀐 몫(입출금뿐 아니라 배당·이자·세금 정산도)은 손익이 아니라 원금 변화로 잡힙니다.";
+
 /** 쓸 수 있는 가격인가 — 0보다 큰 유한한 수. */
 function usablePrice(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;

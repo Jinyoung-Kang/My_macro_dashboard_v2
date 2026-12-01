@@ -19,6 +19,7 @@ import {
   BALANCE_CHANGED_TEXT,
   canConfirm,
   COST_NOTE,
+  CUMULATIVE_NOTE,
   DIRECT_TRADE_REPLAYED_TEXT,
   formatShares,
   formatWon,
@@ -27,6 +28,7 @@ import {
   ISA_SOURCE,
   isaBasisNote,
   isaBasisText,
+  isaCumulative,
   type IsaLiveQuote,
   type IsaPositionView,
   type IsaValuation,
@@ -68,7 +70,7 @@ const POLL_MS = 60_000;
  * 보이고, 사용자가 그 지시(화면·텔레그램)를 보고 직접 매매한 뒤 '확인'을 누릅니다. 주문 기능은 없습니다.
  *
  * <p>GET /api/manual/isa 하나를 1분마다 읽습니다(모의 개요와 따로 — 개요가 실패해도 그립니다). 시작 전이면 '시작' 창(총 잔고 + 보유), 시작 뒤면 요약(총 평가액·현금·매입 금액 합·
- * 평가손익·누적 수수료·세금·수수료율) → 잔고(첫 열 고치기·지우기, 행 추가) → 다음 매매 지시(줄마다 확인·건너뜀, 전부 확인) → 매매 내역(고치기·되돌리기, 지시 없는 매매 적기) → 장중 스탑 지시 순입니다
+ * 평가손익·누적 손익·누적 수수료·세금·수수료율) → 잔고(첫 열 고치기·지우기, 행 추가) → 다음 매매 지시(줄마다 확인·건너뜀, 전부 확인) → 매매 내역(고치기·되돌리기, 지시 없는 매매 적기) → 장중 스탑 지시 순입니다
  * (사용자 요청 2026-12-02 — 잔고를 지시 위로, 스탑 지시를 맨 아래로. 대기 중인 스탑 지시가 있으면 요약 아래에 안내 한 줄).
  * 쓰기는 isaRequests의 apiPost(endpoints.isa.*)뿐이고, 결과가 나오면 다시 읽습니다. 서버 오류는 코드별 문구(lib/isa)로 보입니다.
  *
@@ -485,6 +487,7 @@ function StartedBody({
   // 그 세션이 이미 개장했으면(응답의 서버 시각 기준) '개장 전에 고치면 만든다' 대신 '이 세션의 나머지는 만들지 않는다'로 끝납니다.
   const stopOnly = stopOnlyText(instructions, data.serverTime);
   const commission = toNumber(summary?.commissionPct);
+  const cumulative = isaCumulative(valuation, summary);
   const stopsNotice = stopsPendingNotice(stops);
 
   return (
@@ -514,6 +517,14 @@ function StartedBody({
               valueClassName={deltaColor(profit, 0)}
               note={`매입 금액 대비 ${formatPercent(valuation.profitLossPct)}(대시보드 계산)`}
             />
+            <StatTile
+              label="누적 손익"
+              value={cumulative.profitLoss}
+              format={(value) => formatSigned(value, 0)}
+              unit="원"
+              valueClassName={deltaColor(cumulative.profitLoss, 0)}
+              note={`원금(추정) ${formatWon(cumulative.principal)} 대비 ${formatPercent(cumulative.profitLossPct)}(대시보드 계산)`}
+            />
             <StatTile label="누적 수수료" value={toNumber(summary?.feesPaid)} format={(value) => formatNumber(value, 0)} unit="원" />
             <StatTile label="누적 세금" value={toNumber(summary?.taxesPaid)} format={(value) => formatNumber(value, 0)} unit="원" />
             <StatTile label="수수료율" value={commission} format={(value) => formatNumber(value, 3)} unit="%" note="매수·매도 각각" />
@@ -527,6 +538,7 @@ function StartedBody({
             </Button>
           </div>
           <p className="text-xs leading-relaxed text-text-3">{COST_NOTE}</p>
+          <p className="text-xs leading-relaxed text-text-3">{CUMULATIVE_NOTE}</p>
           {valuation.cash !== null && valuation.cash < 0 && <Banner tone="warn">{NEGATIVE_CASH_TEXT}</Banner>}
           {unpriced && <Banner tone="warn">가격을 몰라 평가에서 뺀 종목: {unpriced} — 평가액·손익·비중에 들어가지 않았습니다.</Banner>}
           {notes.length > 0 && <NoteList notes={notes} />}
