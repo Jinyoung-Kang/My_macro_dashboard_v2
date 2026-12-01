@@ -2,7 +2,7 @@
  * 모의매매(한국)의 'ISA 계좌' 탭(ADR 0029·0034).
  *
  *  - 탭은 한국만: 한국 탭 줄 '실제 계좌' 옆, 미국 탭 줄에는 없고 미국 /paper/us/isa는 개요로 엶
- *  - 칸: 배너 · 시작 전이면 시작 창(총 잔고 + 줄마다 종목·수량·매입 금액) · 요약(총 평가액·현금·매입 금액 합·평가손익·누적 수수료·세금·수수료율, 현금 음수 경고) ·
+ *  - 칸: 배너 · 시작 전이면 시작 창(총 잔고 + 줄마다 종목·수량·매입 금액) · 요약(총 평가액·현금·매입 금액 합·평가손익·누적 손익·누적 수수료·세금·수수료율, 현금 음수 경고) ·
  *    잔고(첫 열 고치기·지우기, 행 추가) · 다음 매매 지시(확인·건너뜀·전부 확인) · 매매 내역(되돌리기) · 장중 스탑 지시(확인 — 맨 아래, 대기 중이면 요약 아래 안내)
  *  - 확인은 체결 입력 창(수량·체결 금액·평균 단가·수수료, 실시간 가격으로 채움)을 열어 적은 값으로 POST
  *  - 쓰기는 POST /api/manual/isa/{start, balance/total, balance/commission, positions, positions/{symbol}/delete, instructions/apply, instructions/{id}/skip, trades, trades/{id}/undo}
@@ -264,6 +264,9 @@ describe("시작 뒤 — 요약·지시·잔고·매매 내역", () => {
     expect(inRegion().getByRole("group", { name: "현금" }).textContent).toContain("1,200,000");
     expect(inRegion().getByRole("group", { name: "매입 금액 합" }).textContent).toContain("3,940,000");
     expect(inRegion().getByRole("group", { name: "평가손익" }).textContent).toContain("—");
+    // 평가손익을 모르면(가격 모르는 종목) 누적 손익도 모름 — 0으로 채우지 않음
+    expect(inRegion().getByRole("group", { name: "누적 손익" }).textContent).toContain("—");
+    expect(inRegion().getByRole("group", { name: "누적 손익" }).textContent).not.toMatch(/[0-9]원/);
     expect(inRegion().getByRole("group", { name: "누적 수수료" }).textContent).toContain("1,234");
     expect(inRegion().getByRole("group", { name: "누적 세금" }).textContent).toContain("5,678");
     expect(inRegion().getByRole("group", { name: "수수료율" }).textContent).toContain("0.015");
@@ -284,6 +287,25 @@ describe("시작 뒤 — 요약·지시·잔고·매매 내역", () => {
     const tile = await inRegion().findByRole("group", { name: "평가손익" });
     expect(tile.textContent).toContain("-12,345");
     expect(tile.textContent).toContain("-1.50%");
+  });
+
+  // 사용자 요청 2026-12-02: 원금과 비교한 누적 손익 — 평가손익 + 실현 손익 합 − 매수 수수료, 원금(추정) = 총 평가액 − 누적 손익.
+  it("누적 손익 — 평가손익 + 실현 손익 합 − 매수 수수료, 원금(추정) 대비 %(대시보드 계산). 재료가 없는 예전 응답이면 —", async () => {
+    const summary = { ...started().summary, profitLoss: 100_000, profitLossPct: 2.54, unpriced: [] };
+    reads[ISA_PATH] = () => Promise.resolve(started({ summary: { ...summary, realizedPnlTotal: "30000", buyFeesTotal: 1_000 } }));
+    const view = renderIsa();
+    const tile = await inRegion().findByRole("group", { name: "누적 손익" });
+    // 100,000 + 30,000 − 1,000 = 129,000, 원금 5,100,000 − 129,000 = 4,971,000, 129,000 ÷ 4,971,000 = 2.595…%
+    expect(tile.textContent).toContain("+129,000");
+    expect(tile.textContent).toContain("원금(추정) 4,971,000원 대비 +2.60%(대시보드 계산)");
+    expect(inRegion().getByText(/누적 손익 = 평가손익 \+ 매매 내역의 실현 손익 합 − 매수 수수료/)).toBeTruthy();
+    view.unmount();
+
+    reads[ISA_PATH] = () => Promise.resolve(started({ summary }));
+    renderIsa();
+    const old = await inRegion().findByRole("group", { name: "누적 손익" });
+    expect(old.textContent).toContain("원금(추정) — 대비 —(대시보드 계산)");
+    expect(old.textContent).not.toMatch(/[0-9]원/);
   });
 
   it("다음 시가 매매 지시 — 줄마다 확인·건너뜀(미확인만), 안내에 '볼 수 없음'·알림, 전부 확인은 2줄 이상일 때만", async () => {

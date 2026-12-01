@@ -263,6 +263,10 @@ class ManualAccountServiceDbTest {
         assertThat((BigDecimal) summary.get("profitLossPct")).isEqualByComparingTo("10.63");
         assertThat((BigDecimal) summary.get("feesPaid")).isEqualByComparingTo("7");
         assertThat((BigDecimal) summary.get("taxesPaid")).isEqualByComparingTo("96");
+        // 누적 손익의 재료 — 실현 손익 합 = 48,000 − 매입 40,000 − 수수료 7 − 세금 96 = 7,897, 매수가 없어 매수 수수료 0.
+        // 화면 계산: 평가손익 17,000 + 7,897 − 0 = 24,897 → 원금(추정) = 총 잔고 999,897 − 24,897 = 975,000(시작 현금 775,000 + 시작 매입 금액 200,000).
+        assertThat((BigDecimal) summary.get("realizedPnlTotal")).isEqualByComparingTo("7897");
+        assertThat((BigDecimal) summary.get("buyFeesTotal")).isEqualByComparingTo("0");
         assertThat((BigDecimal) summary.get("commissionPct")).isEqualByComparingTo("0.015");
         assertThat(summary.get("unpriced")).asList().isEmpty();
 
@@ -401,6 +405,10 @@ class ManualAccountServiceDbTest {
         assertThat(trade.realizedPnl()).isNull();
         assertThat(trade.instructionId()).isEqualTo(buy);
         assertThat(trade.toString()).as("로그에 금액을 싣지 않음").doesNotContain("24200");
+        // 누적 손익의 재료 — 매수 수수료는 현금에서만 빠지고 매입 금액·실현 손익에 들지 않아 따로 센다(매도가 없어 실현 손익 합 0).
+        assertThat(store.tradeTotals("isa").realizedPnl()).isEqualByComparingTo("0");
+        assertThat(store.tradeTotals("isa").buyFees()).isEqualByComparingTo("3");
+        assertThat(store.tradeTotals("isa").toString()).as("로그에 금액을 싣지 않음").isEqualTo("TradeTotals[]");
     }
 
     @Test

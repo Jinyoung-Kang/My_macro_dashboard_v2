@@ -130,6 +130,18 @@ public class ManualAccountStore {
         }
     }
 
+    /**
+     * 매매 내역 전체의 실현 손익 합(매도 — 매도 수수료·세금을 뺀 값)과 매수 수수료 합 — 화면의 '누적 손익'(평가손익 + 실현 손익 합 − 매수 수수료)에 씁니다.
+     * 매수 수수료는 현금에서만 빠지고 매입 금액·실현 손익에 들지 않아 따로 셉니다. 내역이 없으면 둘 다 0.
+     */
+    public record TradeTotals(BigDecimal realizedPnl, BigDecimal buyFees) {
+
+        @Override
+        public String toString() {
+            return "TradeTotals[]";
+        }
+    }
+
     /** 종목별(또는 전체) 수수료·세금 누적 — 내역이 없으면 합도 0(실제로 낸 돈이 없음). */
     public record CostTotals(BigDecimal fees, BigDecimal taxes) {
 
@@ -427,6 +439,12 @@ public class ManualAccountStore {
                     out.put(rs.getString("symbol"), new CostTotals(rs.getBigDecimal("fees"), rs.getBigDecimal("taxes")));
                 }, code);
         return out;
+    }
+
+    /** 매매 내역 전체의 실현 손익 합과 매수 수수료 합(내역이 없으면 0·0) — 되돌린 매매는 행이 지워져 들지 않고, 고친 매매는 고친 값으로 듭니다. */
+    public TradeTotals tradeTotals(String code) {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(realized_pnl), 0) AS realized, COALESCE(SUM(fee) FILTER (WHERE side = 'BUY'), 0) AS buy_fees "
+                + "FROM manual_trades WHERE account = ?", (rs, i) -> new TradeTotals(rs.getBigDecimal("realized"), rs.getBigDecimal("buy_fees")), code);
     }
 
     // ------------------------------------------------------------------ 지시

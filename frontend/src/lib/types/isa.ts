@@ -28,7 +28,11 @@ export interface IsaAccount {
 /** 가격을 몰라 평가에서 뺀 종목 — 코드 글자 또는 {symbol, name}. */
 export type IsaUnpriced = string | { symbol?: string | null; name?: string | null };
 
-/** 요약 — 현금·평가액·총 잔고(평가액 + 현금)·매입 금액 합·평가손익(가격 모르는 보유가 있으면 null)·누적 수수료·세금·수수료율(%). */
+/**
+ * 요약 — 현금·평가액·총 잔고(평가액 + 현금)·매입 금액 합·평가손익(가격 모르는 보유가 있으면 null)·누적 수수료·세금·수수료율(%).
+ * `realizedPnlTotal`(매매 내역 전체의 실현 손익 합 — 매도 수수료·세금을 뺀 값)·`buyFeesTotal`(매수 수수료 합)은 화면이 '누적 손익'을 세는 재료입니다
+ * (lib/isa `isaCumulative` — 2026-12-02). 백엔드가 더한 칸이라 예전 응답에는 없을 수 있습니다(그러면 누적 손익은 "—").
+ */
 export interface IsaSummary {
   cash: IsaDecimal;
   marketValue: IsaDecimal;
@@ -38,6 +42,8 @@ export interface IsaSummary {
   profitLossPct: IsaDecimal;
   feesPaid: IsaDecimal;
   taxesPaid: IsaDecimal;
+  realizedPnlTotal?: IsaDecimal;
+  buyFeesTotal?: IsaDecimal;
   commissionPct: IsaDecimal;
   unpriced: IsaUnpriced[] | null;
 }
