@@ -208,7 +208,7 @@ class Claude2DecisionTest {
         assertThat(d.response().has("checkpoint")).as("결정 응답에 checkpoint 칸 없음(이 커밋은 계획 행을 쓰지 않음)").isFalse();
         JsonNode request = requests.get(requests.size() - 1);
         store.decisions.clear();
-        return new String[]{request.path("system").get(0).path("text").asString(),
+        return new String[]{com.macrodash.Golden.systemText(request),
                 request.path("messages").get(0).path("content").asString(),
                 com.macrodash.Golden.prettyJson(request.path("output_config").path("format").path("schema"))};
     }
@@ -468,7 +468,7 @@ class Claude2DecisionTest {
 
         // 요청: 계좌2 시스템 프롬프트(우선순위 줄·체결 절)와 계좌2 스키마(메뉴 여덟·executionNote), 패킷은 INITIAL 조립.
         JsonNode request = requests.get(0);
-        String system = request.path("system").get(0).path("text").asString();
+        String system = com.macrodash.Golden.systemText(request);
         assertThat(system).contains(ClaudePrompts.ROLE).contains(ClaudePrompts.CLAUDE2_PRIORITY).contains("## 체결(고정)")
                 .doesNotContain("timing은 NEXT_OBSERVATION(기준 거래일 다음 세션의 관측치, 기본)");
         String schema = request.path("output_config").path("format").path("schema").toString();

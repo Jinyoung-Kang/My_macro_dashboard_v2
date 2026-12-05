@@ -93,9 +93,9 @@ class PaperIntradayJobTest {
         when(packets.macroSection(any(), any())).thenReturn(MAPPER.readTree("{\"cards\":[]}"));
         ai = mock(AiService.class);
         answer = ok(reply("KEEP", null));
-        when(ai.structured(anyString(), anyString(), anyString(), any(), anyString(), anyInt())).thenAnswer(invocation -> {
-            sent.add(new String[]{invocation.getArgument(1), invocation.getArgument(2),
-                    MAPPER.writeValueAsString(invocation.getArgument(3)), invocation.getArgument(4)});
+        when(ai.structured(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt())).thenAnswer(invocation -> {
+            sent.add(new String[]{invocation.getArgument(1), invocation.getArgument(3),
+                    MAPPER.writeValueAsString(invocation.getArgument(4)), invocation.getArgument(5)});
             Runnable hook = duringCall;
             duringCall = null;
             if (hook != null) {
@@ -259,7 +259,7 @@ class PaperIntradayJobTest {
         assertThat(row(PaperBooks.CLAUDE, 1).status()).isEqualTo(PaperBooks.CHECKPOINT_SKIPPED);
         assertThat(row(PaperBooks.CLAUDE, 1).reason()).isEqualTo(PaperIntradayJob.INTRADAY_OFF);
         assertThat(row(PaperBooks.CLAUDE2, 1).status()).isEqualTo(PaperBooks.CHECKPOINT_SKIPPED);
-        verify(ai, never()).structured(anyString(), anyString(), anyString(), any(), anyString(), anyInt());
+        verify(ai, never()).structured(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt());
 
         // 횟수는 그대로 두고 스위치만 끔 — 결정이 쓴 판으로 부름(대기 주문이 그 판의 것). 계좌2는 claude2.enabled가 꺼져 있어 부르지 않음.
         store.intradayPlans.clear();

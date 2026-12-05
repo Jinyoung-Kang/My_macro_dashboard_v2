@@ -297,6 +297,22 @@ public class FrameworkService {
     }
 
     /** 렌더링 본체 — 하드 규칙 줄은 {@code hardRules}, 끝의 고정 문단은 {@code fixedRules}. */
+    /** 렌더링에서 시장·계좌별 글(하드 규칙·고정 문단)이 시작되는 제목 줄 — 이 줄 앞은 프레임 판이 같으면 모든 계좌에서 같은 글입니다. */
+    static final String HARD_RULES_HEADING = "## 하드 규칙(코드가 집행 — 어기는 주문은 거절된다)";
+
+    /**
+     * 렌더링한 시스템 프롬프트에서 모든 계좌가 함께 쓰는 앞부분(머리 ~ 지침)의 글자 수 — 하드 규칙 제목 줄의 시작 자리입니다(그 앞의 줄바꿈까지
+     * 앞부분). 캐시 블록을 나누는 자리로만 씁니다({@code AiService.structured}의 {@code sharedPrefixChars}) — 글자는 바꾸지 않습니다.
+     * 제목 줄을 찾지 못하면 0(나누지 않음). 지침 안에 같은 줄이 있어도 마지막 것(실제 제목)을 씁니다.
+     */
+    static int sharedPrefixLength(String rendered) {
+        if (rendered == null) {
+            return 0;
+        }
+        int at = rendered.lastIndexOf("\n" + HARD_RULES_HEADING + "\n");
+        return at < 0 ? 0 : at + 1;
+    }
+
     private static String render(List<String> hardRules, String fixedRules, JsonNode body, int version,
                                  JsonNode settingsBody) {
         List<String> lines = new ArrayList<>();
@@ -324,7 +340,7 @@ public class FrameworkService {
         lines.add("## 지침");
         String guidance = multiLine(Json.asText(body, "guidance"));
         lines.add(guidance.isEmpty() ? "(없음)" : guidance);
-        lines.add("## 하드 규칙(코드가 집행 — 어기는 주문은 거절된다)");
+        lines.add(HARD_RULES_HEADING);
         lines.addAll(hardRules);
         lines.add(fixedRules);
         // 줄마다 끝 공백을 지우고 빈 줄을 빼 한 모양으로(고정 문단의 텍스트 블록 끝 줄바꿈 포함).

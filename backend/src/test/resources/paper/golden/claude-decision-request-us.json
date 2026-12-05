@@ -99,5 +99,11 @@
     "cache_control" : {
       "type" : "ephemeral"
     }
+  }, {
+    "text" : "<<이어짐>>",
+    "type" : "text",
+    "cache_control" : {
+      "type" : "ephemeral"
+    }
   } ]
 }

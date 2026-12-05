@@ -235,6 +235,32 @@ class AiServiceStructuredTest {
     }
 
     @Test
+    @DisplayName("공통 앞부분 길이를 주면 시스템 프롬프트를 캐시 블록 둘로 나눠 보내고, 두 글을 이으면 원래 글과 같다 — 길이가 0이거나 글 밖이면 블록 하나")
+    void splitsSystemIntoSharedPrefixAndTail() throws Exception {
+        String base = startServer(200, message(textBlock("{}"), "end_turn", "", "{\"input_tokens\":1,\"output_tokens\":1}"));
+        AiService ai = service(base, KEY);
+        String system = "머리\n원칙\n규칙\n## 꼬리\n계좌별 글";
+        int at = system.indexOf("## 꼬리");
+
+        ai.structured(MODEL, system, at, "패킷", schema(), "high", 5);
+        ai.structured(MODEL, system, 0, "패킷", schema(), "high", 5);
+        ai.structured(MODEL, system, system.length(), "패킷", schema(), "high", 5);
+
+        JsonNode split = requests.get(0).path("system");
+        assertThat(split.size()).isEqualTo(2);
+        assertThat(split.get(0).path("text").asString()).isEqualTo("머리\n원칙\n규칙\n");
+        assertThat(split.get(1).path("text").asString()).isEqualTo("## 꼬리\n계좌별 글");
+        assertThat(split.get(0).path("text").asString() + split.get(1).path("text").asString()).isEqualTo(system);
+        assertThat(split.get(0).path("cache_control").path("type").asString()).isEqualTo("ephemeral");
+        assertThat(split.get(1).path("cache_control").path("type").asString()).isEqualTo("ephemeral");
+        for (int i = 1; i <= 2; i++) {
+            JsonNode one = requests.get(i).path("system");
+            assertThat(one.size()).as("나누지 않는 경우").isEqualTo(1);
+            assertThat(one.get(0).path("text").asString()).isEqualTo(system);
+        }
+    }
+
+    @Test
     @DisplayName("effort를 비우면 high(C2 기본), 대소문자는 무시, 시스템 프롬프트가 비면 system을 보내지 않는다")
     void effortDefaultsToHighAndBlankSystemIsOmitted() throws Exception {
         String base = startServer(200, message(textBlock(ANSWER), "end_turn", "", USAGE));

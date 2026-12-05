@@ -269,6 +269,20 @@ class FrameworkServiceTest {
     }
 
     // ------------------------------------------------------------------ 한국 시스템 프롬프트(2단계 명세 K34·§5, 사용자 결정 v1 — E2a)
+    @Test
+    @DisplayName("캐시 블록을 나누는 자리: 하드 규칙 제목 줄의 시작 — 그 앞(머리 ~ 지침)은 시장·계좌가 달라도 같은 글이고, 제목이 없으면 0")
+    void sharedPrefixEndsWhereMarketPartsStart() {
+        String us = FrameworkService.render(FrameworkService.interimBody(MAPPER), 3, null);
+        int at = FrameworkService.sharedPrefixLength(us);
+
+        assertThat(at).isPositive();
+        assertThat(us.substring(at)).startsWith(HARD_RULES_HEADING + "\n");
+        assertThat(us.substring(0, at)).endsWith("\n").doesNotContain(HARD_RULES_HEADING);
+        assertThat(FrameworkService.HARD_RULES_HEADING).isEqualTo(HARD_RULES_HEADING);
+        assertThat(FrameworkService.sharedPrefixLength("제목 없는 글")).isZero();
+        assertThat(FrameworkService.sharedPrefixLength(null)).isZero();
+    }
+
     private static final String HARD_RULES_HEADING = "## 하드 규칙(코드가 집행 — 어기는 주문은 거절된다)";
     /** §5 '한국 시스템 프롬프트에 없음' 문구 — 사용자 결정 v1로 시장별 부분(한국 하드 규칙 줄 + KR_FIXED_RULES, 우선순위 문장 빼고)에만 적용. */
     private static final List<String> US_ONLY_TERMS = List.of("$", "SHY", "NEXT_OBSERVATION", "5_gate", "6_trackRecord", "6b",
