@@ -114,4 +114,35 @@ class FrameGraphStoreDbTest {
         assertThat(jdbc.queryForObject("SELECT frame_graph_rev FROM paper_decisions WHERE id = ?", Integer.class, first)).isEqualTo(900_000);
         assertThat(store.decisionActivation(second)).isEmpty();
     }
+
+    @Test
+    @DisplayName("인용 기록은 저장점 안에서 — 적다가 실패해도(번호 모양 제약 위반) 바깥 트랜잭션의 결정 저장은 그대로 이어지고 커밋된다. 성공하면 줄과 결정 행의 기록이 함께 남는다")
+    void citationFailureDoesNotPoisonTheDecisionTransaction() {
+        org.springframework.transaction.support.TransactionTemplate outer = new org.springframework.transaction.support.TransactionTemplate(
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()));
+        ObjectNode activation = MAPPER.createObjectNode();
+        activation.put("mode", "FULL");
+        activation.putArray("unknownRefs");
+
+        long[] ids = outer.execute(status -> {
+            long bad = decision(LocalDate.of(1999, 2, 1));
+            boolean recorded = store.recordCitations(bad, "CITED", List.of(new FrameGraphStore.Ref("E6-R18", "CITED", ""),
+                    new FrameGraphStore.Ref("번호 아님", "CITED", "")), activation);
+            assertThat(recorded).as("제약 위반 — 이 기록만 되돌림").isFalse();
+            // 오류가 난 트랜잭션이면 PostgreSQL이 이 문장부터 거절한다 — 저장점으로 되돌렸으므로 그대로 이어진다.
+            long good = decision(LocalDate.of(1999, 2, 2));
+            assertThat(store.recordCitations(good, "CITED", List.of(new FrameGraphStore.Ref("P4", "CITED", "")), activation)).isTrue();
+            return new long[]{bad, good};
+        });
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM paper_decisions WHERE id IN (?, ?)", Integer.class, ids[0], ids[1]))
+                .as("두 결정 모두 커밋됨").isEqualTo(2);
+        assertThat(store.refs(ids[0])).as("실패한 기록은 한 줄도 남지 않음(앞의 올바른 줄도 함께 되돌림)").isEmpty();
+        assertThat(store.decisionActivation(ids[0])).isEmpty();
+        assertThat(store.refs(ids[1])).containsExactly(new FrameGraphStore.Ref("P4", "CITED", ""));
+        assertThat(store.decisionActivation(ids[1]).orElseThrow().get("mode").asString()).isEqualTo("FULL");
+        Integer currentRev = store.current().map(FrameGraphStore.Rev::rev).orElse(null);
+        assertThat(jdbc.queryForObject("SELECT frame_graph_rev FROM paper_decisions WHERE id = ?", Integer.class, ids[1]))
+                .as("그때의 그래프 판(한 행도 없으면 null)").isEqualTo(currentRev);
+    }
 }

@@ -1510,6 +1510,38 @@ class KrStartTest {
                 .filter(d -> PaperBooks.KR_CLAUDE2.equals(d.bookCode())).findFirst().orElseThrow();
         assertThat(graphs.refs(second.id())).as("빈 목록도 기록은 남음(인용 없음)").isEmpty();
         assertThat(graphs.decisionActivation(second.id())).isPresent();
+
+        // 인용 칸은 다음 입력으로 넘어가지 않는다 — 다음 결정의 이어받기 칸·장중 판단의 조건·결정 요약은 응답에서 정해 둔 칸만 골라 싣고,
+        // 주문 행의 사유에도 들지 않는다(복기 입력은 주문 행과 응답의 정해 둔 칸으로 만든다).
+        String carried = PaperFixtures.MAPPER.valueToTree(List.of(Continuity.carried(decided, Map.of(), List.of()),
+                Continuity.intradayCarried(decided, Map.of()), Continuity.intradayDecision(decided))).toString();
+        assertThat(carried).contains("005380").doesNotContain(FrameRefs.FIELD).doesNotContain(FrameRefs.ORDER_FIELD);
+        assertThat(store.ordersByDecision(decided.id())).isNotEmpty().allSatisfy(order ->
+                assertThat(String.valueOf(order.reason())).doesNotContain(FrameRefs.ORDER_FIELD));
+    }
+
+    @Test
+    @DisplayName("규칙 인용 칸: 인용 기록이 실패해도(저장소가 false) 결정과 주문은 그대로 저장된다 — 인용 때문에 결정을 버리지 않음(ADR 0057 결정 5)")
+    void krFrameRefsFailureKeepsTheDecision() {
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        startWithFreeTiming(fake);
+        FakeFrameGraphStore graphs = new FakeFrameGraphStore();
+        graphs.failCitations = true;
+        claudeService.setFrameGraphStore(graphs);
+        tools.jackson.databind.node.ObjectNode kr = (tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr");
+        kr.put("continuity", true).put("frameRefs", true);
+        fake.answer(withFrameRefs(KrClaudeFixtures.decision(15, null,
+                        KrClaudeFixtures.freeOrder("005380", "BUY", 6.0, null, PaperBooks.AT_MINUTE, "13:30")), "[\"P1\"]", "[\"P1\"]"))
+                .answer(withFrameRefs(KrClaudeFixtures.decision(8, "관망"), "[]", "[]"));
+        sessionData(NEXT, S, everyCodeOn(NEXT));
+
+        assertThat(runAt("2026-12-01T22:30").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+
+        Decision decided = store.decisions.descendingMap().values().stream()
+                .filter(d -> PaperBooks.KR_CLAUDE.equals(d.bookCode())).findFirst().orElseThrow();
+        assertThat(decided.status()).isEqualTo("OK");
+        assertThat(store.ordersByDecision(decided.id())).isNotEmpty();
+        assertThat(graphs.refs(decided.id())).isEmpty();
     }
 
     /** 한국 장중 판단의 건너뛰기 장면(ADR 0056 결정 B) — 밤 결정 둘은 관망, 걸리지 않는 합성 제목 하나(사건 뉴스 = 빈 목록), 계좌1에 고정 행 하나. */

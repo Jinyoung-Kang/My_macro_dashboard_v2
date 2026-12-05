@@ -1,8 +1,13 @@
 package com.macrodash.store;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -43,14 +48,44 @@ public class FrameGraphStore {
     private static final String REV_COLUMNS = "rev, base_version, body::text AS body, body_hash, map_rendered, map_tokens_est, "
             + "changelog, source_proposal_id, created_at";
 
+    private static final Logger log = LoggerFactory.getLogger(FrameGraphStore.class);
+
     private final JdbcTemplate jdbc;
     private final SchemaCheck schema;
     private final ObjectMapper mapper;
+    private final TransactionTemplate nested;
 
     public FrameGraphStore(JdbcTemplate jdbc, SchemaCheck schema, ObjectMapper mapper) {
         this.jdbc = jdbc;
         this.schema = schema;
         this.mapper = mapper;
+        // 바깥 트랜잭션 안이면 저장점(savepoint), 아니면 자기 트랜잭션 — recordCitations가 씁니다.
+        this.nested = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        this.nested.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
+    }
+
+    /**
+     * 결정 한 건의 인용 기록(역할의 줄 바꿔 넣기 + 결정 행의 그래프 판·펼치기 기록)을 따로 떼어 적습니다 — 결정·주문을 저장하는 트랜잭션 안에서
+     * 불리면 저장점 안에서, 아니면 자기 트랜잭션으로. <b>실패하면 이 기록만 되돌리고 false</b>를 돌려줍니다: 인용은 보조 기록이라 이것 때문에 결정이
+     * 사라지면 안 됩니다(ADR 0057 결정 5). PostgreSQL은 오류가 난 트랜잭션의 나머지 문장을 모두 거절하므로, 저장점 없이 예외만 잡으면 바깥의 결정
+     * 저장까지 되돌려집니다. 그래프 판이 아직 한 행도 없으면 결정 행의 {@code frame_graph_rev}는 null입니다(빈 그래프와 같은 뜻).
+     *
+     * @return 적었으면 true, 표가 없거나(V48 전) 적다가 실패했으면 false
+     */
+    public boolean recordCitations(long decisionId, String role, List<Ref> refs, JsonNode activation) {
+        if (!ready()) {
+            return false;
+        }
+        try {
+            nested.executeWithoutResult(status -> {
+                replaceRefs(decisionId, role, refs);
+                setDecisionFrame(decisionId, current().map(Rev::rev).orElse(null), activation);
+            });
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("프레임 인용 기록을 남기지 못했습니다(결정 {} — 결정과 주문은 그대로 저장): {}", decisionId, e.toString());
+            return false;
+        }
     }
 
     /** V48이 적용됐는가 — 표 둘과 결정 표의 열. 아니면 그래프·인용 기능만 꺼진 것으로 봅니다. */
