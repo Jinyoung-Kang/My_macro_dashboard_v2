@@ -236,6 +236,9 @@ final class PaperSettingKeys {
                     "패킷에 싣는 유효 메모 합계 글자 수(F6) — 두 시장 공통, 패킷마다 그 시장 메모만 셈")),
             shared(integer("frameworkTokenBudget", 1_000, 500_000, false,
                     "프레임 렌더링 크기 예산(토큰 어림, F4 — 넘으면 경고)")),
+            shared(integer(FrameActivation.BUDGET_KEY, 0, FrameActivation.MAX_BUDGET, false,
+                    "프레임 펼치기 예산(어림 토큰, 두 시장 공통 — ADR 0057 단계 3) — 조건·연결로 더 싣는 규칙의 합. 넘는 규칙은 전문 대신 제목만 싣고 "
+                            + "기록(cut)에 남김. 늘 싣는 규칙과 제목 줄은 세지 않음")),
             shared(number("pricing.sonnet.inputUsdPerMTok", 0, PaperApiCalls.MAX_PRICE, false,
                     "Sonnet 입력 단가(달러/100만 토큰, 추정 비용 C8). " + PaperApiCalls.PRICE_NOTE)),
             shared(number("pricing.sonnet.outputUsdPerMTok", 0, PaperApiCalls.MAX_PRICE, false,
@@ -308,6 +311,13 @@ final class PaperSettingKeys {
                     "미국 장중 판단 — 달라진 것이 없으면 고정 시각·보장 호출을 부르지 않음(ADR 0056 결정 B, 기본 꺼짐 — 장중 값 채우기를 켠 계좌만). '세션당 최소 "
                             + "1회'·'고정 두 시각' 결정을 고침: 조건 상태가 결정 때와 같고 평가 불가·기준 시각 전 대기 주문·결정 뒤 사건 뉴스가 없으면 그 행을 건너뜀"
                             + "(하루 전부 건너뛸 수 있음, 사건·운영자 당김은 늘 부름). 끄면 다음 세션부터 지금 그대로"),
+            choice(FrameActivation.US_KEY, FrameActivation.Mode.OPTIONS, false,
+                    "미국 Claude 계좌의 프레임 조건부 펼치기(ADR 0057 단계 3, 기본 OFF) — OFF는 지금 그대로(그래프를 읽지 않음), SHADOW는 지금 그대로 보내고 "
+                            + "'켰다면 무엇을 전문으로 실었을지'만 결정 행에 기록(프롬프트·스키마·패킷 그대로), ON은 frameActivationBook으로 지정한 계좌 하나만 "
+                            + "지도 모드(원칙 전부 + 지도 + 범위가 맞는 규칙 + 연결된 규칙, 나머지는 제목만)로 보냄 — 그 계좌의 시스템 프롬프트가 바뀜. 지정한 "
+                            + "계좌가 NONE이면 SHADOW와 같음. ON인 동안의 그래프 저장도 그 계좌의 입력을 바꿈"),
+            choice(FrameActivation.US_BOOK_KEY, FrameActivation.US_BOOKS, false,
+                    "frameActivation이 ON일 때 지도 모드로 보내는 미국 Claude 계좌(기본 NONE — 없음). 다른 계좌는 지금 그대로 보내고 기록만 남김"),
             of("info.packet", Type.BOOLEAN, false,
                     "Claude 계좌 패킷에 수집 글 섹션 11c_reading을 넣음(ADR 0036 — 기본 켬, 해외 블로그·waedge 시황·거장 글의 제목과 앞부분, "
                             + "결정 창의 것만 최대 " + ReadingSection.MAX_ITEMS + "편) — 꺼도 수집은 계속, 패킷에서만 뺌"),
@@ -475,6 +485,11 @@ final class PaperSettingKeys {
                     "한국 Claude 계좌 결정 응답에 근거로 쓴 프레임 원칙·규칙 번호를 적는 칸(ADR 0057, 기본 꺼짐 — 판단 이어받기를 켠 계좌만) — 켜면 다음 "
                             + "한국 정기·수동 결정부터 응답 스키마가 인용 칸(frameRefs·orders[].ruleRefs)이 있는 판으로 바뀌고 그 칸을 설명하는 고정 문단 한 "
                             + "절이 붙음. 장중 판단·패킷은 그대로이고, 번호는 기록만 함(주문을 내거나 막지 않음). 끄면 다음 결정부터 지금 판"),
+            choice(FrameActivation.KR_KEY, FrameActivation.Mode.OPTIONS, false,
+                    "한국 Claude 계좌의 프레임 조건부 펼치기(ADR 0057 단계 3, 기본 OFF) — 미국 키(frameActivation)와 같은 규칙. SHADOW는 기록만, ON은 "
+                            + "kr.frameActivationBook으로 지정한 계좌 하나만 지도 모드로 보냄(NONE이면 SHADOW와 같음)"),
+            choice(FrameActivation.KR_BOOK_KEY, FrameActivation.KR_BOOKS, false,
+                    "kr.frameActivation이 ON일 때 지도 모드로 보내는 한국 Claude 계좌(기본 NONE — 없음). 다른 계좌는 지금 그대로 보내고 기록만 남김"),
             of("kr.info.packet", Type.BOOLEAN, false,
                     "한국 Claude 패킷에 수집 글 섹션 11c_reading을 넣음(ADR 0036 — 기본 켬, waedge 국내 시장 글의 제목과 앞부분) — 꺼도 수집은 계속"),
             integer("kr.news.maxPerDay", 0, NewsEvents.MAX_PER_DAY_LIMIT, false, "한국 패킷에 싣는 사건 헤드라인 상한"),

@@ -145,4 +145,79 @@ class FrameGraphStoreDbTest {
         assertThat(jdbc.queryForObject("SELECT frame_graph_rev FROM paper_decisions WHERE id = ?", Integer.class, ids[1]))
                 .as("그때의 그래프 판(한 행도 없으면 null)").isEqualTo(currentRev);
     }
+
+    @Test
+    @DisplayName("프레임 기록(단계 3): 준 역할의 줄만 바꿔 넣고 결정 행에 부른 쪽이 준 그래프 판을 적는다(지금 판이 아니라 보낼 때의 판) — 재시도는 앞 줄을 지우고, "
+            + "사용 집계는 펼친 결정 수(TRIGGERED·LINKED)와 인용한 결정 수를 따로 센다. 번호로 지난 판을 읽는다")
+    void frameRecordKeepsTheRevTheCallerReadAndReplacesPerRole() {
+        store.insertIfAbsent(new FrameGraphStore.Rev(900_000, FRAME, body("첫 판"), "h1", "", 0, "처음", null, null));
+        store.insertIfAbsent(new FrameGraphStore.Rev(900_001, FRAME, body("둘째 판"), "h2", "", 0, "고침", null, null));
+        long first = decision(LocalDate.of(1999, 3, 1));
+        long second = decision(LocalDate.of(1999, 3, 2));
+        ObjectNode activation = MAPPER.createObjectNode();
+        activation.put("mode", "SHADOW");
+
+        java.util.Map<String, List<FrameGraphStore.Ref>> byRole = new java.util.LinkedHashMap<>();
+        byRole.put("CITED", List.of(new FrameGraphStore.Ref("P4", "CITED", "")));
+        byRole.put("TRIGGERED", List.of(new FrameGraphStore.Ref("E1-R3", "TRIGGERED", "")));
+        byRole.put("LINKED", List.of(new FrameGraphStore.Ref("E6-R18", "LINKED", ""), new FrameGraphStore.Ref("E8-R13", "LINKED", "")));
+        assertThat(store.recordFrame(first, 900_000, byRole, activation)).isTrue();
+        assertThat(store.recordFrame(second, null, java.util.Map.of("LINKED", List.of(new FrameGraphStore.Ref("E6-R18", "LINKED", ""))),
+                activation)).isTrue();
+        // 재시도 — LINKED만 다시 줌: 그 역할의 앞 줄은 지워지고 다른 역할의 줄은 그대로.
+        assertThat(store.recordFrame(first, 900_000, java.util.Map.of("LINKED", List.of(new FrameGraphStore.Ref("E6-R18", "LINKED", ""))),
+                activation)).isTrue();
+
+        assertThat(store.refs(first)).containsExactlyInAnyOrder(new FrameGraphStore.Ref("P4", "CITED", ""),
+                new FrameGraphStore.Ref("E1-R3", "TRIGGERED", ""), new FrameGraphStore.Ref("E6-R18", "LINKED", ""));
+        assertThat(jdbc.queryForObject("SELECT frame_graph_rev FROM paper_decisions WHERE id = ?", Integer.class, first))
+                .as("지금 판(900001)이 아니라 부른 쪽이 준 판").isEqualTo(900_000);
+        assertThat(jdbc.queryForObject("SELECT frame_graph_rev FROM paper_decisions WHERE id = ?", Integer.class, second)).isNull();
+        assertThat(store.decisionActivation(second).orElseThrow().get("mode").asString()).isEqualTo("SHADOW");
+        FrameGraphStore.Usage linked = store.usage().get("E6-R18");
+        assertThat(linked.loadedDecisions()).isEqualTo(2);
+        assertThat(linked.citedDecisions()).isZero();
+        assertThat(store.usage().get("E1-R3").loadedDecisions()).isEqualTo(1);
+        assertThat(store.usage().get("P4").citedDecisions()).isEqualTo(1);
+
+        assertThat(store.rev(900_000).orElseThrow().body().get("nodes").get(0).get("title").asString()).isEqualTo("첫 판");
+        assertThat(store.rev(899_999)).isEmpty();
+        // 번호 모양 제약 위반 — 이 기록만 되돌리고 false(앞서 적은 줄은 그대로).
+        assertThat(store.recordFrame(first, 900_001, java.util.Map.of("LINKED", List.of(new FrameGraphStore.Ref("번호 아님", "LINKED", ""))),
+                activation)).isFalse();
+        assertThat(store.refs(first)).hasSize(3);
+        assertThat(jdbc.queryForObject("SELECT frame_graph_rev FROM paper_decisions WHERE id = ?", Integer.class, first)).isEqualTo(900_000);
+    }
+
+    @Test
+    @DisplayName("펼치기 기록 읽기(단계 3 보고): 기록의 mode가 SHADOW·MAP인 결정만 최근 것부터, 결정마다 그때의 그래프 판과 노드 줄을 함께 — 인용만 적은 "
+            + "결정(mode FULL)은 빠지고, 줄이 없는 결정은 빈 목록, 상한을 지킨다")
+    void frameRecordsReadOnlyShadowAndMapDecisionsNewestFirst() {
+        store.insertIfAbsent(new FrameGraphStore.Rev(900_000, FRAME, body("첫 판"), "h1", "", 0, "처음", null, null));
+        long shadow = decision(LocalDate.of(1999, 3, 1));
+        long full = decision(LocalDate.of(1999, 3, 2));
+        long map = decision(LocalDate.of(1999, 3, 3));
+        long bare = decision(LocalDate.of(1999, 3, 4));
+        ObjectNode shadowBody = MAPPER.createObjectNode().put("mode", "SHADOW").put("call", "DECISION");
+        ObjectNode mapBody = MAPPER.createObjectNode().put("mode", "MAP").put("call", "INTRADAY");
+        store.recordFrame(shadow, 900_000, java.util.Map.of("CITED", List.of(new FrameGraphStore.Ref("P4", "CITED", "")),
+                "LINKED", List.of(new FrameGraphStore.Ref("E6-R18", "LINKED", ""))), shadowBody);
+        store.recordFrame(full, 900_000, java.util.Map.of("CITED", List.of(new FrameGraphStore.Ref("P4", "CITED", ""))),
+                MAPPER.createObjectNode().put("mode", "FULL"));
+        store.recordFrame(map, null, java.util.Map.of("TRIGGERED", List.of(new FrameGraphStore.Ref("E1-R3", "TRIGGERED", ""))), mapBody);
+        store.recordFrame(bare, 900_000, java.util.Map.of(), shadowBody);
+
+        java.util.Set<Long> mine = java.util.Set.of(shadow, full, map, bare);
+        List<FrameGraphStore.FrameRecord> records = store.frameRecords(10_000).stream().filter(r -> mine.contains(r.decisionId())).toList();
+        assertThat(records).extracting(FrameGraphStore.FrameRecord::decisionId).containsExactly(bare, map, shadow);
+        assertThat(records.get(0).refs()).isEmpty();
+        assertThat(records.get(0).graphRev()).isEqualTo(900_000);
+        assertThat(records.get(1).graphRev()).isNull();
+        assertThat(records.get(1).activation().get("call").asString()).isEqualTo("INTRADAY");
+        assertThat(records.get(1).refs()).containsExactly(new FrameGraphStore.Ref("E1-R3", "TRIGGERED", ""));
+        assertThat(records.get(2).bookCode()).isEqualTo(BOOK);
+        assertThat(records.get(2).refs()).containsExactlyInAnyOrder(new FrameGraphStore.Ref("P4", "CITED", ""),
+                new FrameGraphStore.Ref("E6-R18", "LINKED", ""));
+        assertThat(store.frameRecords(1)).extracting(FrameGraphStore.FrameRecord::decisionId).containsExactly(bare);
+    }
 }

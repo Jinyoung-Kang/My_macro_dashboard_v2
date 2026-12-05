@@ -644,7 +644,7 @@ class PaperSettingsServiceTest {
             }
         }
         assertThat(shared).containsExactly("model", "effort", "intradayEffort", "apiDailyCallCap", "apiScheduledReserve",
-                "notesDefaultExpiryTradingDays", "notesMaxCharsInPacket", "frameworkTokenBudget",
+                "notesDefaultExpiryTradingDays", "notesMaxCharsInPacket", "frameworkTokenBudget", "frameActivationTokenBudget",
                 "pricing.sonnet.inputUsdPerMTok", "pricing.sonnet.outputUsdPerMTok", "pricing.sonnet.cacheReadUsdPerMTok",
                 "pricing.sonnet.cacheWriteUsdPerMTok", "pricing.haiku.inputUsdPerMTok", "pricing.haiku.outputUsdPerMTok",
                 "pricing.haiku.cacheReadUsdPerMTok", "pricing.haiku.cacheWriteUsdPerMTok",

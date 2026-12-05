@@ -161,6 +161,11 @@ public class FrameworkService {
         this.graphs = graphs;
     }
 
+    /** 그래프 저장소(없으면 null — 시험용 생성). 결정 파이프라인이 펼치기 계산과 그 기록에 씁니다(ADR 0057 단계 3). */
+    FrameGraphStore graphStore() {
+        return graphs;
+    }
+
     @Autowired
     public FrameworkService(PaperStore store, AiService ai, PaperSettingsService settings, PaperApiCalls calls,
                             ObjectMapper mapper,
@@ -277,6 +282,16 @@ public class FrameworkService {
      * (ADR 0057, 스위치 {@code kr.frameRefs}를 켠 한국 결정). 장중 판단은 같은 프로필이어도 그 절이 없습니다(응답에 인용 칸이 없음).
      */
     static String render(ClaudeBookProfile profile, JsonNode body, int version, JsonNode settingsBody, boolean decisionCall) {
+        Tail tail = tail(profile, settingsBody, decisionCall);
+        return render(tail.hardRules(), tail.fixedRules(), body, version, settingsBody);
+    }
+
+    /** 그 계좌 호출의 시스템 프롬프트 꼬리 — 하드 규칙 줄과 끝의 고정 문단(전체 로드와 지도 모드가 같은 꼬리를 씁니다 — {@link FrameActivation}). */
+    record Tail(List<String> hardRules, String fixedRules) {
+    }
+
+    /** {@link #render(ClaudeBookProfile, JsonNode, int, JsonNode, boolean)}의 꼬리(계좌·설정·호출 종류로 정해지는 부분). */
+    static Tail tail(ClaudeBookProfile profile, JsonNode settingsBody, boolean decisionCall) {
         // 계좌2는 결정 시점 설정의 투자 성향 절을 고정 문단의 출력 절 앞에(사용자 결정 2026-11-01) — 다른 계좌는 고정 문단 그대로.
         // 한국 Claude 계좌2도 같은 성향 절(한국 묶음의 성향 키 — 사용자 결정 2026-11-02).
         String fixedRules = PaperBooks.CLAUDE2.equals(profile.code())
@@ -301,7 +316,7 @@ public class FrameworkService {
         List<String> hardRules = profile.freeTiming() && profile.market() == KrPaperMarket.INSTANCE
                 ? krHardRules(profile.market(), settingsBody, profile.timings(), KR_FT_TIMING_TEXT)
                 : profile.market().promptHardRules(settingsBody);
-        return render(hardRules, fixedRules, body, version, settingsBody);
+        return new Tail(hardRules, fixedRules);
     }
 
     /**
@@ -364,9 +379,13 @@ public class FrameworkService {
         lines.add(HARD_RULES_HEADING);
         lines.addAll(hardRules);
         lines.add(fixedRules);
-        // 줄마다 끝 공백을 지우고 빈 줄을 빼 한 모양으로(고정 문단의 텍스트 블록 끝 줄바꿈 포함).
+        return String.join("\n", flatten(lines));
+    }
+
+    /** 글 조각들을 줄로 — 줄마다 끝 공백을 지우고 빈 줄을 빼 한 모양으로(고정 문단의 텍스트 블록 끝 줄바꿈 포함). 지도 모드 렌더링도 같은 규칙을 씁니다. */
+    static List<String> flatten(List<String> chunks) {
         List<String> out = new ArrayList<>();
-        for (String chunk : lines) {
+        for (String chunk : chunks) {
             for (String line : chunk.split("\n", -1)) {
                 String trimmed = line.stripTrailing();
                 if (!trimmed.isEmpty()) {
@@ -374,7 +393,7 @@ public class FrameworkService {
                 }
             }
         }
-        return String.join("\n", out);
+        return out;
     }
 
     /**

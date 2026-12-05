@@ -118,26 +118,37 @@ final class FrameGraph {
         Map<String, String> sentences = sentences(frameBody);
         List<TextRef> out = new ArrayList<>();
         for (Map.Entry<String, String> e : sentences.entrySet()) {
-            Set<String> found = new java.util.TreeSet<>();
-            Matcher range = RANGE.matcher(e.getValue());
-            while (range.find()) {
-                int from = Integer.parseInt(range.group(2));
-                int to = Integer.parseInt(range.group(3));
-                for (int n = from; n <= to && n - from <= 999; n++) {
-                    found.add(range.group(1) + "-R" + n);
-                }
-            }
-            Matcher mention = MENTION.matcher(e.getValue());
-            while (mention.find()) {
-                found.add(mention.group());
-            }
-            for (String target : found) {
+            for (String target : mentions(e.getValue())) {
                 if (!target.equals(e.getKey()) && sentences.containsKey(target)) {
                     out.add(new TextRef(e.getKey(), target));
                 }
             }
         }
         return out;
+    }
+
+    /**
+     * 글에 적힌 번호(글자순, 겹치지 않게) — 범위 표기는 사이 번호까지 풉니다. 본문에 있는 번호인지는 가리지 않습니다(부른 쪽이 거름).
+     * 문장 안 참조({@link #textRefs})와 지도 모드의 빈 번호 검사({@link FrameActivation})가 같은 규칙으로 읽습니다.
+     */
+    static Set<String> mentions(String text) {
+        Set<String> found = new java.util.TreeSet<>();
+        if (text == null || text.isEmpty()) {
+            return found;
+        }
+        Matcher range = RANGE.matcher(text);
+        while (range.find()) {
+            int from = Integer.parseInt(range.group(2));
+            int to = Integer.parseInt(range.group(3));
+            for (int n = from; n <= to && n - from <= 999; n++) {
+                found.add(range.group(1) + "-R" + n);
+            }
+        }
+        Matcher mention = MENTION.matcher(text);
+        while (mention.find()) {
+            found.add(mention.group());
+        }
+        return found;
     }
 
     /**

@@ -41,6 +41,8 @@ final class KrClaudeFixtures {
         final AiService ai = mock(AiService.class);
         final Deque<AiService.StructuredResult> answers = new ArrayDeque<>();
         final List<Request> requests = new CopyOnWriteArrayList<>();
+        /** 요청마다 캐시 블록을 나눈 자리({@code sharedPrefixChars}) — {@link #requests}와 같은 순서. */
+        final List<Integer> splits = new CopyOnWriteArrayList<>();
         /** 부르는 사이에 할 일(시계를 기한 뒤로 옮기기 등) — 한 번 쓰고 비움. */
         volatile Runnable duringCall;
 
@@ -51,6 +53,7 @@ final class KrClaudeFixtures {
                         requests.add(new Request(invocation.getArgument(0), invocation.getArgument(1),
                                 invocation.getArgument(3), (Map<String, Object>) invocation.getArgument(4),
                                 invocation.getArgument(5), invocation.getArgument(6)));
+                        splits.add(invocation.getArgument(2));
                         Runnable hook = duringCall;
                         if (hook != null) {
                             duringCall = null;
