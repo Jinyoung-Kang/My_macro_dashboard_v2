@@ -23,7 +23,8 @@ sidecar/selfcheck.py
   8. Chrome이 이름을 스스로 풀지 않는다(넷로그에 이름 풀이가 없음) — WebRTC의 TURN(TCP) 서버 이름까지. 그 이름의 연결은 프록시로 온다.
   9. 메인 스레드를 붙잡는 페이지(DOMContentLoaded 뒤 끝나지 않는 스크립트)를 운영 경로(``ChromeDriver.fetch``) 그대로 열면, 짧게 준 강제 상한에
      오류로 돌아오고, 그 뒤 Chrome 프로세스와 프로필 잠금이 남지 않고, 바로 이어 연 평소 페이지가 같은 프로필로 뜬다(QA-416). 돌아오지
-     않으면 이 뒤의 확인을 하지 않고 실패로 끝냅니다(붙잡힌 브라우저가 떠 있는 채로는 이어 갈 수 없음).
+     않으면 이 뒤의 확인을 하지 않고 실패로 끝냅니다(붙잡힌 브라우저가 떠 있는 채로는 이어 갈 수 없음). 짧은 상한은 붙잡는 페이지에만
+     줍니다 — 이어 여는 평소 페이지는 운영 상한으로 엽니다(QA-1046).
   7. 대조: WebRTC 정책 스위치와 이름 풀이 규칙을 뺀 Chrome에서는 STUN이 나가고 TURN 이름을 DNS로 묻는다 — 5·8의 확인이 비어 있지 않음을
      보입니다(Chrome 스위치 이름이 바뀌면 여기나 5·8이 실패).
 
@@ -62,7 +63,9 @@ RTC_LOOPBACK_ARG = "--allow-loopback-in-peer-connection"
 # 넷로그에서 'Chrome이 스스로 이름을 풀었다'로 보는 이벤트 종류(앞머리).
 _RESOLVE_EVENTS = ("DNS_TRANSACTION", "HOST_RESOLVER_SYSTEM_TASK", "HOST_RESOLVER_DNS_TASK", "HOST_RESOLVER_MANAGER_JOB")
 MARK = "selfcheck-allowed-page"
-# 9번 확인에서만 쓰는 짧은 강제 상한(초) — 운영 값은 driver.HARD_SECONDS. Chrome이 뜨고 페이지가 메인 스레드를 붙잡기까지(1초 안팎)보다 넉넉히.
+# 9번 확인의 **붙잡는 페이지에만** 쓰는 짧은 강제 상한(초) — 운영 값은 driver.HARD_SECONDS. Chrome이 뜨고 페이지가 메인 스레드를 붙잡기까지
+# (1초 안팎)보다 넉넉히. 평소 페이지에는 쓰지 않습니다(QA-1046) — 운영 경로는 본문을 읽기 전에 0.9~3.3초를 무작위로 머물러, 띄우기·이동·닫기가
+# 0.7초를 넘는 실행에서는 머묾이 길게 뽑히면 이 값에 걸립니다(끝나지 않는 경우는 main의 WATCHDOG_SECONDS가 덮음).
 CAP_SECONDS = 4.0
 
 # DOMContentLoaded 뒤에 메인 스레드를 붙잡는 페이지 — 드라이버의 page.evaluate·page.content()·마우스 호출이 돌아오지 않습니다.
@@ -349,7 +352,8 @@ def _check_request_cap(lab: _Lab, report: _Report, only_lab: dict) -> None:
     9. 요청의 강제 상한(QA-416) — 운영 경로(:meth:`sidecar.driver.ChromeDriver.fetch`) 그대로, 붙잡는 페이지 → 평소 페이지 순서로 두 번.
 
     이 프로세스 안에서만 세 가지를 바꿔 끼웁니다: 운영 경로가 여는 프록시의 검사('허용 서버 A만' — 다른 확인과 같음), 프로필 폴더(임시),
-    강제 상한(짧게). 요청 가로채기의 규칙은 :func:`_allow_lab_at_the_request_layer`가 이미 바꿔 둔 상태에서 부릅니다.
+    강제 상한(짧게 — 붙잡는 페이지에만, 이어 여는 평소 페이지 앞에서 운영 값으로 되돌림: QA-1046). 요청 가로채기의 규칙은
+    :func:`_allow_lab_at_the_request_layer`가 이미 바꿔 둔 상태에서 부릅니다.
     """
     real_filter, real_profile, real_cap = egress.EgressFilter, driver.PROFILE_DIR, driver.HARD_SECONDS
     chrome = driver.ChromeDriver()
@@ -392,6 +396,8 @@ def _check_request_cap(lab: _Lab, report: _Report, only_lab: dict) -> None:
             report.line(_chrome_processes() == [] and locks == [], "9. 그 뒤 Chrome 프로세스와 프로필 잠금이 남지 않음",
                         f"떠 있는 Chrome {_chrome_processes()}, 프로필의 잠금 링크 {locks}")
 
+            # 여기서 보는 것은 '같은 프로필로 다시 뜨는가'입니다 — 평소 요청은 설계상 3.3초까지 머물므로 짧은 상한으로 재지 않습니다(QA-1046).
+            driver.HARD_SECONDS = real_cap
             lab.hits_a.clear()
             try:
                 got = chrome.fetch(lab.url("/"), wait_seconds=2.0, allowed=allowed)
