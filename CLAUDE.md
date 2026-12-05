@@ -74,6 +74,10 @@ PostgreSQL ← 수집기(FastAPI, `collector/`). Docker Compose 네 컨테이너
 - **규칙 인용 칸(ADR 0057)의 스위치 `kr.frameRefs`도 기본 꺼짐**(한국 자유 시점 판에 이어받기를 켠 계좌에만 듦) — 켜면 한국 정기·수동 결정의 응답 스키마가 `kr-decision-ft4`
   (`frameRefs`·`orders[].ruleRefs`)가 되고 고정 문단 한 절이 붙는다. 장중 판단·복기·미국 계좌는 그대로다. 끈 판은 바이트까지 그대로여야 하고, **켜는 설정 저장은 그때 사용자에게 다시 확인받는다.**
   인용은 기록일 뿐 코드가 주문을 내거나 막지 않는다. 프레임 그래프(`paper_frame_graph_revs`)의 편집은 펼치기를 켜기 전까지 어떤 결정에도 닿지 않는다 — 켠 계좌가 생기면 그래프 저장도 실험 조건의 경계다.
+- **프레임 조건부 펼치기(ADR 0057 단계 3)의 스위치 `frameActivation`·`kr.frameActivation`(OFF·SHADOW·ON)도 기본 OFF** — SHADOW는 보내는 글은 그대로 두고 '켰다면 무엇을 실었을지'만 결정 행에 기록하고,
+  ON은 그 시장에서 `frameActivationBook`·`kr.frameActivationBook`(기본 NONE)으로 지정한 Claude 계좌 하나만 그래프의 지도와 범위에 맞는 규칙으로 보낸다(다른 계좌는 SHADOW, 복기·브리핑은 그대로).
+  끈 판은 바이트까지 그대로여야 하고, **SHADOW·ON 저장은 시장별로 따로, 각각 그때 사용자에게 다시 확인받는다**(에이전트는 켜는 저장·그래프 저장·프레임 판 올림을 하지 않는다 — 사용자가 화면에서).
+  지도 모드로 가는 계좌가 있는 동안의 그래프 저장은 확인 값(`boundaryAck`)이 필요한 경계다. 재실행 대조 도구(`FrameReplayRunner`)로 Claude API를 부르기 전에는 패킷 수·어림 비용·쓸 키를 보고하고 승인받는다.
 - **고정 일정·개장 전 결정·마감 브리핑(ADR 0039)의 스위치도 모두 기본 꺼짐** — `intradayFixed`·`kr.intradayFixed`(장중 판단을 개장 1시간 뒤·마감 40분 전에 코드가 부름, 예약 없음, 사건은 하락·스탑 근접만),
   `decisionBeforeOpenMinutes`·`kr.decisionBeforeOpenMinutes`(정기 결정 = 다음 거래일 개장 N분 전 — 0이면 `decisionTimeKst` 그대로, 모든 계좌의 결정이 함께 옮겨지고 실제 계좌·ISA가 따르는 한국 규칙 계좌의 금요일 세션 결정이 월요일 아침으로 감),
   `briefing.enabled`·`kr.briefing.enabled`(정규장 마감 `afterCloseMinutes`분 뒤 텔레그램 한 통 — 표 `paper_briefings`, **모의 매매의 입력으로 쓰지 않는다**, 실제 계좌 자료를 넣지 않는다).
