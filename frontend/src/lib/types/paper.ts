@@ -1957,6 +1957,15 @@ export interface PaperFrameGraphResponse {
   textRefs?: { from: string; to: string }[];
 }
 
+/** POST /api/paper/framework/graph — 그래프 수동 편집의 결과. 표가 없으면 `ok:false`와 `graphReady:false`. */
+export interface PaperFrameGraphSaveResult {
+  ok: boolean;
+  rev?: number;
+  mapTokensEst?: number;
+  available?: boolean;
+  graphReady?: boolean;
+}
+
 export interface PaperFrameworkResponse {
   available: boolean;
   message?: string;

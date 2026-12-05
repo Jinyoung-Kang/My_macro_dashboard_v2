@@ -16,6 +16,7 @@ import {
 } from "@/components/patterns";
 import { Button, buttonClasses, Callout, ErrorState, inputClasses, Loading, Panel, Select, Tag } from "@/components/ui";
 import { FrameCitationsCard } from "@/components/screens/paper/FrameCitationsCard";
+import { FrameGraphCard } from "@/components/screens/paper/FrameGraphCard";
 import { useApi } from "@/hooks/useApi";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useElapsedSeconds } from "@/hooks/useElapsedSeconds";
@@ -69,6 +70,7 @@ import type { PaperMarketCode } from "@/lib/paperMarket";
 import type {
   PaperFrameworkMaxIds,
   PaperFrameworkProposal,
+  PaperFrameGraphResponse,
   PaperFrameworkResponse,
   PaperFrameworkSaveResult,
   PaperFrameworkVersion,
@@ -146,6 +148,8 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
   const proposalList = proposals.data?.available ? proposals.data.proposals ?? [] : [];
   const focus = proposalFocusView(proposalList, focusProposalId);
   const frameworkReady = Boolean(framework.data?.available);
+  // 그래프(ADR 0057)는 규칙 인용 카드와 그래프 카드가 함께 씁니다 — 여기서 한 번만 읽어 둘에 넘깁니다(프레임을 읽은 뒤에만, 예전 인용 카드와 같은 때).
+  const graph = useApi<PaperFrameGraphResponse>(frameworkReady ? endpoints.paper.frameGraph : null);
   // 제안 목록에서 고른 제안(검사 칸·대화상자) — 주간 복기에서 연 제안이면 처음부터 그 제안입니다(좁은 틀은 대화상자를 엶 — revealSelectedInDialog).
   const [pickedProposal, setPickedProposal] = useState<string | null>(focusProposalId === null ? null : String(focusProposalId));
   useEffect(() => {
@@ -194,6 +198,7 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
     { id: FRAME_IDS.proposals, label: "제안", count: proposalsReady ? proposalList.length : null, pendingCount: proposals.loading && !proposals.data },
     { id: FRAME_IDS.versions, label: "판 이력", count: versions.length },
     { id: FRAME_IDS.citations, label: "규칙 인용" },
+    { id: FRAME_IDS.graph, label: "그래프" },
     { id: FRAME_IDS.compare, label: "두 판 비교" },
     { id: FRAME_IDS.edit, label: "직접 고치기" },
   ];
@@ -262,7 +267,11 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
       </SectionAnchor>
 
       <SectionAnchor id={FRAME_IDS.citations} columnFrom="2xl">
-        <FrameCitationsCard totalNodes={frameworkNodeCount(current)} />
+        <FrameCitationsCard graph={graph} totalNodes={frameworkNodeCount(current)} />
+      </SectionAnchor>
+
+      <SectionAnchor id={FRAME_IDS.graph} columnFrom="2xl">
+        <FrameGraphCard graph={graph} totalNodes={frameworkNodeCount(current)} engineNames={frameworkEngineNames(current)} />
       </SectionAnchor>
 
       <SectionAnchor id={FRAME_IDS.compare} columnFrom="2xl">
@@ -284,6 +293,15 @@ function frameworkNodeCount(current: PaperFrameworkResponse["current"]): number 
   return (body.principles?.length ?? 0) + rules;
 }
 
+/** 지금 판의 엔진 이름(번호 → 이름) — 그래프 카드의 엔진 머리. 본문이 없으면 빈 표. */
+function frameworkEngineNames(current: PaperFrameworkResponse["current"]): Record<string, string> {
+  const names: Record<string, string> = {};
+  for (const engine of current?.body?.engines ?? []) {
+    if (engine.id && engine.name) names[engine.id] = engine.name;
+  }
+  return names;
+}
+
 /** 목차 칸·닻 id(렌더링 절 닻은 OUTLINE_PREFIX-{차례}). */
 const FRAME_IDS = {
   current: "paper-frame-current",
@@ -291,6 +309,7 @@ const FRAME_IDS = {
   proposals: "paper-frame-proposals",
   versions: "paper-frame-versions",
   citations: "paper-frame-citations",
+  graph: "paper-frame-graph",
   compare: "paper-frame-compare",
   edit: "paper-frame-edit",
 } as const;

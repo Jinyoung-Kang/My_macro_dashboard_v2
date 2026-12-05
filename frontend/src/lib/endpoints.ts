@@ -363,6 +363,8 @@ export const endpoints = {
     saveFramework: "/api/paper/framework",
     /** 프레임 그래프(ADR 0057) — 지금 그래프 판·지도·노드별 인용 수·문장 안 참조. */
     frameGraph: "/api/paper/framework/graph",
+    /** 그래프 수동 편집 — POST `{body, changelog, baseRev}`, 새 그래프 판(편집 기준 판이 지금 판이 아니면 400). 읽기와 같은 경로이고 프레임 판은 그대로입니다. */
+    saveFrameGraph: "/api/paper/framework/graph",
     /** 프레임 제안 목록(최근 순). */
     proposals: "/api/paper/framework/proposals",
     /** 제안 요청 — POST `{noteId?, text?}`. Claude를 한 번 부릅니다(하루 상한 공유). 목록과 같은 경로입니다. */
