@@ -471,6 +471,10 @@ final class PaperSettingKeys {
             of(IntradaySkip.KR_KEY, Type.BOOLEAN, false,
                     "한국 장중 판단 — 달라진 것이 없으면 고정 시각·보장 호출을 부르지 않음(ADR 0056 결정 B, 기본 꺼짐 — 장중 값 채우기를 켠 계좌만). 미국과 같은 "
                             + "규칙. 끄면 다음 세션부터 지금 그대로"),
+            of(FrameRefs.KR_KEY, Type.BOOLEAN, false,
+                    "한국 Claude 계좌 결정 응답에 근거로 쓴 프레임 원칙·규칙 번호를 적는 칸(ADR 0057, 기본 꺼짐 — 판단 이어받기를 켠 계좌만) — 켜면 다음 "
+                            + "한국 정기·수동 결정부터 응답 스키마가 인용 칸(frameRefs·orders[].ruleRefs)이 있는 판으로 바뀌고 그 칸을 설명하는 고정 문단 한 "
+                            + "절이 붙음. 장중 판단·패킷은 그대로이고, 번호는 기록만 함(주문을 내거나 막지 않음). 끄면 다음 결정부터 지금 판"),
             of("kr.info.packet", Type.BOOLEAN, false,
                     "한국 Claude 패킷에 수집 글 섹션 11c_reading을 넣음(ADR 0036 — 기본 켬, waedge 국내 시장 글의 제목과 앞부분) — 꺼도 수집은 계속"),
             integer("kr.news.maxPerDay", 0, NewsEvents.MAX_PER_DAY_LIMIT, false, "한국 패킷에 싣는 사건 헤드라인 상한"),

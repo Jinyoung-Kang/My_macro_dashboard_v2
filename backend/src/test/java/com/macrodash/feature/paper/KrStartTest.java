@@ -1464,6 +1464,54 @@ class KrStartTest {
         org.mockito.Mockito.verify(reader, org.mockito.Mockito.times(1)).readStored(com.macrodash.store.Datasets.SNAP_MACRO_COLLECTED);
     }
 
+    /** 이어받기 판 응답에 인용 칸을 더한 글(ft4) — 자유 시점 판 응답({@link KrClaudeFixtures#decision})에 이어받기 세 칸과 frameRefs, 주문마다 ruleRefs. */
+    private static String withFrameRefs(String decision, String frameRefs, String ruleRefs) {
+        return decision.replace(",\"watchlist\":", ",\"desiredEquityExposurePct\":20,\"exposurePlan\":null,\"conditions\":[],\"frameRefs\":"
+                + frameRefs + ",\"watchlist\":").replace(",\"invalidation\":", ",\"ruleRefs\":" + ruleRefs + ",\"invalidation\":");
+    }
+
+    @Test
+    @DisplayName("규칙 인용 칸(ADR 0057 — 설정 kr.frameRefs): 켠 한국 정기 결정은 인용 칸이 있는 스키마와 그 절이 붙은 시스템 프롬프트로 부르고, 응답의 번호를 "
+            + "결정별 기록으로 남긴다(본문에 없는 번호는 버리고 따로 적음 — 결정은 그대로 저장). 끈 판이 그대로인 것은 FrameRefsTest와 기존 고정본이 지킨다")
+    void krFrameRefsAreRequestedAndRecorded() {
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        startWithFreeTiming(fake);
+        FakeFrameGraphStore graphs = new FakeFrameGraphStore();
+        claudeService.setFrameGraphStore(graphs);
+        tools.jackson.databind.node.ObjectNode kr = (tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr");
+        kr.put("continuity", true);
+        JsonNode frame = FrameworkService.interimBody(PaperFixtures.MAPPER);
+        String principle = frame.get("principles").get(0).get("id").asString();
+        String rule = frame.get("engines").get(0).get("rules").get(0).get("id").asString();
+
+        kr.put("frameRefs", true);
+        int off = fake.requests.size();
+        fake.answer(withFrameRefs(KrClaudeFixtures.decision(15, null,
+                        KrClaudeFixtures.freeOrder("005380", "BUY", 6.0, null, PaperBooks.AT_MINUTE, "13:30")),
+                        "[\"" + principle + "\",\"" + rule + "\",\"E9-R9\"]", "[\"" + rule + "\"]"))
+                .answer(withFrameRefs(KrClaudeFixtures.decision(8, "관망"), "[]", "[]"));
+        sessionData(NEXT, S, everyCodeOn(NEXT));
+        assertThat(runAt("2026-12-01T22:30").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+
+        KrClaudeFixtures.Request first = fake.requests.get(off);
+        assertThat(first.system()).contains("## 근거로 쓴 원칙·규칙 번호(고정)");
+        assertThat(first.schema().toString()).contains(FrameRefs.FIELD).contains(FrameRefs.ORDER_FIELD);
+        Decision decided = store.decisions.descendingMap().values().stream()
+                .filter(d -> PaperBooks.KR_CLAUDE.equals(d.bookCode())).findFirst().orElseThrow();
+        assertThat(decided.status()).isEqualTo("OK");
+        assertThat(decided.response().get(FrameRefs.FIELD)).hasSize(3);
+        assertThat(graphs.refs(decided.id())).containsExactly(new com.macrodash.store.FrameGraphStore.Ref(principle, "CITED", ""),
+                new com.macrodash.store.FrameGraphStore.Ref(rule, "CITED", ""),
+                new com.macrodash.store.FrameGraphStore.Ref(rule, "CITED", "005380"));
+        JsonNode activation = graphs.decisionActivation(decided.id()).orElseThrow();
+        assertThat(activation.get("mode").asString()).isEqualTo("FULL");
+        assertThat(activation.get("unknownRefs").get(0).asString()).isEqualTo("E9-R9");
+        Decision second = store.decisions.descendingMap().values().stream()
+                .filter(d -> PaperBooks.KR_CLAUDE2.equals(d.bookCode())).findFirst().orElseThrow();
+        assertThat(graphs.refs(second.id())).as("빈 목록도 기록은 남음(인용 없음)").isEmpty();
+        assertThat(graphs.decisionActivation(second.id())).isPresent();
+    }
+
     /** 한국 장중 판단의 건너뛰기 장면(ADR 0056 결정 B) — 밤 결정 둘은 관망, 걸리지 않는 합성 제목 하나(사건 뉴스 = 빈 목록), 계좌1에 고정 행 하나. */
     private long krSkipScene(boolean skip, JsonNode trigger) {
         tools.jackson.databind.node.ObjectNode headline = PaperFixtures.MAPPER.createObjectNode();
