@@ -27,3 +27,284 @@ function nodeOrder(nodeId: string): number {
   if (rule) return Number(rule[1]) * 10_000 + Number(rule[2]);
   return Number.MAX_SAFE_INTEGER;
 }
+
+/** 링크 종류의 화면 이름(ADR 0057 — 그래프 문서의 `links[].type`). 모르는 종류는 받은 글자 그대로 보입니다. */
+export const FRAME_LINK_LABELS: Record<string, string> = {
+  PREMISE: "전제",
+  SUPPORTS: "근거",
+  REFINES: "구체화",
+  EXAMPLE: "사례",
+  FALSIFIER: "반증 조건",
+  TENSION: "긴장",
+};
+
+/** 호출 종류의 화면 이름(`nodes[].scope.calls`). */
+const FRAME_CALL_LABELS: Record<string, string> = {
+  DECISION: "정기 결정",
+  INTRADAY: "장중 판단",
+  REVIEW: "주간 복기",
+  BRIEFING: "마감 브리핑",
+};
+const FRAME_MARKET_LABELS: Record<string, string> = { US: "미국", KR: "한국" };
+
+/** 노드에서 나가는 링크 한 줄. */
+export interface FrameGraphLinkView {
+  to: string;
+  type: string;
+  /** 종류의 화면 이름(전제·근거·구체화·사례·반증 조건·긴장). */
+  label: string;
+  /** 조정 문장·덧붙임(긴장 링크는 반드시 있음). 없으면 null. */
+  note: string | null;
+}
+
+/** 그래프의 노드 한 줄 — 기본값(늘 전문·두 시장·모든 호출)과 다른 점만 `marks`에 글로 담습니다. */
+export interface FrameGraphNodeView {
+  id: string;
+  title: string;
+  marks: string[];
+  links: FrameGraphLinkView[];
+  /** 이 노드를 가리키는 링크 수. */
+  incoming: number;
+}
+
+export interface FrameGraphTopicView {
+  id: string;
+  name: string;
+  summary: string;
+  nodes: FrameGraphNodeView[];
+}
+
+export interface FrameGraphEngineView {
+  engine: string;
+  summary: string | null;
+  topics: FrameGraphTopicView[];
+  /** 주제가 없거나 문서에 없는 주제를 가리키는 규칙 노드(검사를 지난 문서에는 없음). */
+  loose: FrameGraphNodeView[];
+  nodeCount: number;
+}
+
+/** 그래프 카드가 그리는 묶음 — 엔진 → 주제 → 노드(나가는 링크 포함), 원칙, 종류별 링크 수. */
+export interface FrameGraphOutline {
+  /** 요약·주제·노드·링크가 하나도 없는 문서(빈 그래프 — 모든 노드가 기본값). */
+  empty: boolean;
+  engines: FrameGraphEngineView[];
+  principles: FrameGraphNodeView[];
+  topicCount: number;
+  nodeCount: number;
+  linkCount: number;
+  linkCounts: { type: string; label: string; count: number }[];
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function list(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.map(record).filter((item): item is Record<string, unknown> => item !== null) : [];
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+/** 기본값과 다른 점 — 조건부 전문, 빠진 시장·호출 종류, 조건 코드, 요구 자료. */
+function nodeMarks(node: Record<string, unknown>): string[] {
+  const marks: string[] = [];
+  if (node.load === "ON_TRIGGER") marks.push("조건이 맞을 때만 전문");
+  const scope = record(node.scope);
+  if (scope) {
+    const markets = strings(scope.markets);
+    const missingMarkets = Object.keys(FRAME_MARKET_LABELS).filter((market) => !markets.includes(market));
+    if (Array.isArray(scope.markets) && missingMarkets.length > 0 && markets.length > 0) {
+      marks.push(`${markets.map((market) => FRAME_MARKET_LABELS[market] ?? market).join("·")}만`);
+    }
+    const calls = strings(scope.calls);
+    const missingCalls = Object.keys(FRAME_CALL_LABELS).filter((call) => !calls.includes(call));
+    if (Array.isArray(scope.calls) && missingCalls.length > 0) {
+      marks.push(`전문 제외: ${missingCalls.map((call) => FRAME_CALL_LABELS[call]).join("·")}`);
+    }
+  }
+  const applies = strings(node.appliesWhen);
+  if (applies.length > 0) marks.push(`조건: ${applies.join("·")}`);
+  const requires = strings(node.requires);
+  if (requires.length > 0) marks.push(`요구 자료: ${requires.join("·")}`);
+  return marks;
+}
+
+/**
+ * 그래프 문서(`current.body`)를 화면 묶음으로 — 모양이 어긋난 항목은 건너뜁니다(서버가 검사를 지난 문서만 저장하지만, 화면은 받은 글을 믿지 않음).
+ * 엔진은 번호 순, 주제와 노드는 문서 순입니다. 문서가 없거나 비었으면 `empty`.
+ */
+export function frameGraphOutline(body: unknown): FrameGraphOutline {
+  const doc = record(body) ?? {};
+  const topics = list(doc.topics);
+  const nodes = list(doc.nodes);
+  const links = list(doc.links);
+  const summaries = new Map<string, string>();
+  for (const item of list(doc.engineSummaries)) {
+    const engine = text(item.engine);
+    const summary = text(item.summary);
+    if (engine && summary) summaries.set(engine, summary);
+  }
+
+  const outgoing = new Map<string, FrameGraphLinkView[]>();
+  const incoming = new Map<string, number>();
+  const typeCounts = new Map<string, number>();
+  let linkCount = 0;
+  for (const link of links) {
+    const from = text(link.from);
+    const to = text(link.to);
+    const type = text(link.type);
+    if (!from || !to || !type) continue;
+    linkCount += 1;
+    typeCounts.set(type, (typeCounts.get(type) ?? 0) + 1);
+    incoming.set(to, (incoming.get(to) ?? 0) + 1);
+    const row = { to, type, label: FRAME_LINK_LABELS[type] ?? type, note: text(link.note) };
+    outgoing.set(from, [...(outgoing.get(from) ?? []), row]);
+  }
+
+  const views: { view: FrameGraphNodeView; topic: string | null }[] = [];
+  for (const node of nodes) {
+    const id = text(node.id);
+    if (!id) continue;
+    views.push({
+      view: { id, title: text(node.title) ?? id, marks: nodeMarks(node), links: outgoing.get(id) ?? [], incoming: incoming.get(id) ?? 0 },
+      topic: text(node.topic),
+    });
+  }
+
+  const engineIds = new Set<string>(summaries.keys());
+  const topicViews: FrameGraphTopicView[] = [];
+  for (const topic of topics) {
+    const id = text(topic.id);
+    if (!id) continue;
+    topicViews.push({
+      id,
+      name: text(topic.name) ?? id,
+      summary: text(topic.summary) ?? "",
+      nodes: views.filter((entry) => entry.topic === id).map((entry) => entry.view),
+    });
+    engineIds.add(engineOf(id));
+  }
+  const topicIds = new Set(topicViews.map((topic) => topic.id));
+  const principles = views.filter((entry) => /^P\d+$/.test(entry.view.id)).map((entry) => entry.view);
+  const rules = views.filter((entry) => !/^P\d+$/.test(entry.view.id));
+  for (const entry of rules) engineIds.add(engineOf(entry.view.id));
+
+  const engines: FrameGraphEngineView[] = [...engineIds]
+    .filter((engine) => /^E\d$/.test(engine))
+    .sort()
+    .map((engine) => {
+      const own = topicViews.filter((topic) => engineOf(topic.id) === engine);
+      const loose = rules
+        .filter((entry) => engineOf(entry.view.id) === engine && (entry.topic === null || !topicIds.has(entry.topic)))
+        .map((entry) => entry.view);
+      return {
+        engine,
+        summary: summaries.get(engine) ?? null,
+        topics: own,
+        loose,
+        nodeCount: own.reduce((sum, topic) => sum + topic.nodes.length, 0) + loose.length,
+      };
+    });
+
+  const order = Object.keys(FRAME_LINK_LABELS);
+  const linkCounts = [...typeCounts.entries()]
+    .map(([type, count]) => ({ type, label: FRAME_LINK_LABELS[type] ?? type, count }))
+    .sort((a, b) => rank(order, a.type) - rank(order, b.type) || a.type.localeCompare(b.type));
+
+  return {
+    empty: summaries.size === 0 && topicViews.length === 0 && views.length === 0 && linkCount === 0,
+    engines,
+    principles,
+    topicCount: topicViews.length,
+    nodeCount: views.length,
+    linkCount,
+    linkCounts,
+  };
+}
+
+/** 번호의 엔진 부분 — `E3-T2`·`E3-R14` → `E3`. */
+function engineOf(id: string): string {
+  return id.split("-")[0];
+}
+
+function rank(order: string[], type: string): number {
+  const index = order.indexOf(type);
+  return index < 0 ? order.length : index;
+}
+
+/** 그래프 변경 기록의 길이 상한(서버 `FrameGraphService.CHANGELOG_MAX`와 같음 — 서버가 다시 검사). */
+export const FRAME_GRAPH_CHANGELOG_LIMIT = 10_000;
+
+/** 그래프 판 이력의 한 줄. */
+export interface FrameGraphRevRow {
+  rev: number;
+  baseVersion: number;
+  mapTokensEst: number | null;
+  changelog: string;
+  /** 제안 승인으로 생긴 판이면 그 제안 번호(수동 편집·시드는 null). */
+  sourceProposalId: number | null;
+  createdAtKst: string | null;
+  current: boolean;
+}
+
+/** 그래프 판 목록을 최근 판 먼저로 — 모양이 어긋난 줄은 건너뜁니다. */
+export function frameGraphRevRows(revs: unknown, currentRev: number | null | undefined): FrameGraphRevRow[] {
+  return list(revs)
+    .filter((row) => Number.isInteger(row.rev) && Number.isInteger(row.baseVersion))
+    .map((row) => ({
+      rev: row.rev as number,
+      baseVersion: row.baseVersion as number,
+      mapTokensEst: typeof row.mapTokensEst === "number" && Number.isFinite(row.mapTokensEst) ? row.mapTokensEst : null,
+      changelog: text(row.changelog) ?? "",
+      sourceProposalId: Number.isInteger(row.sourceProposalId) ? (row.sourceProposalId as number) : null,
+      createdAtKst: text(row.createdAtKst),
+      current: row.rev === currentRev,
+    }))
+    .sort((a, b) => b.rev - a.rev);
+}
+
+/** 그래프 편집본(JSON 글과 변경 기록)을 보내기 전에 본 결과 — 형식만 봅니다(번호·순환 같은 교차 규칙은 서버가 검사해 문구로 돌려줌). */
+export interface FrameGraphDraftCheck {
+  /** 읽어 낸 문서(JSON이 아니거나 객체가 아니면 null). */
+  body: unknown | null;
+  errors: string[];
+  canSave: boolean;
+  /** 읽어 낸 문서의 크기(주제·노드·링크 수) — 저장 확인 문구에 씁니다. 못 읽었으면 null. */
+  counts: { topics: number; nodes: number; links: number } | null;
+}
+
+export function frameGraphDraftCheck(json: string, changelog: string): FrameGraphDraftCheck {
+  const errors: string[] = [];
+  let body: unknown | null = null;
+  let counts: FrameGraphDraftCheck["counts"] = null;
+  if (json.trim() === "") {
+    errors.push("그래프 문서(JSON)가 비어 있습니다.");
+  } else {
+    try {
+      const parsed: unknown = JSON.parse(json);
+      const doc = record(parsed);
+      if (!doc) {
+        errors.push("그래프 문서는 JSON 객체여야 합니다({ … }).");
+      } else {
+        body = parsed;
+        const missing = ["engineSummaries", "topics", "nodes", "links"].filter((key) => !Array.isArray(doc[key]));
+        if (missing.length > 0) errors.push(`목록이어야 하는 칸이 없거나 목록이 아닙니다: ${missing.join("·")}`);
+        else counts = { topics: (doc.topics as unknown[]).length, nodes: (doc.nodes as unknown[]).length, links: (doc.links as unknown[]).length };
+      }
+    } catch (error) {
+      errors.push(`JSON으로 읽을 수 없습니다 — ${error instanceof Error ? error.message : "형식 오류"}`);
+    }
+  }
+  const changes = changelog.trim();
+  if (changes === "") errors.push("바꾼 내용(changelog)을 적으세요 — 그래프 판 이력에 남습니다.");
+  else if ([...changes].length > FRAME_GRAPH_CHANGELOG_LIMIT) {
+    errors.push(`바꾼 내용(changelog)은 ${FRAME_GRAPH_CHANGELOG_LIMIT.toLocaleString("ko-KR")}자 이내여야 합니다.`);
+  }
+  return { body, errors, canSave: errors.length === 0, counts };
+}

@@ -163,7 +163,7 @@ describe("프레임 탭 — 지금 판·판 목록·비교", () => {
     const nav = screen.getByRole("navigation", { name: "프레임 목차" });
     const column = nav.querySelectorAll<HTMLElement>(":scope > ul")[1];
     expect(within(column).getAllByRole("link").map((link) => link.textContent)).toEqual([
-      "지금 판", "투자 OS — v0 (임시 v0 — OS 원문 반영 전)", "제안 요청", "제안 (0)0", "판 이력 (1)1", "규칙 인용", "두 판 비교", "직접 고치기",
+      "지금 판", "투자 OS — v0 (임시 v0 — OS 원문 반영 전)", "제안 요청", "제안 (0)0", "판 이력 (1)1", "규칙 인용", "그래프", "두 판 비교", "직접 고치기",
     ]);
 
     expect(screen.getByText(/판이 하나뿐입니다/)).toBeTruthy();

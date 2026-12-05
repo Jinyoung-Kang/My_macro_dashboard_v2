@@ -2,7 +2,7 @@
  * 모의매매 쓰기 지킴 — 작업대 개편 P6(부분 재배치)이 머리 '동작'·목록-검사로 단추를 옮겨도 쓰기(POST·DELETE)의 경로·본문과 확인 단계가 그대로인지
  * 소스(TypeScript AST)로 봅니다(계획 §4-1 P2). 개편 전 코드에서 통과시켜 두고, 개편 커밋들이 이 파일을 고치지 않고 통과해야 합니다.
  *
- * - 쓰기 22곳: `components/screens/paper/` 아래 .tsx(시험 제외)의 `apiPost(…)`·`apiDelete(…)` 호출 인자 글을 공백을 정규화해 고정 목록과 대조합니다
+ * - 쓰기 23곳(P6 때 22곳 + 프레임 그래프 수동 편집 — ADR 0057 단계 2에서 더한 새 쓰기): `components/screens/paper/` 아래 .tsx(시험 제외)의 `apiPost(…)`·`apiDelete(…)` 호출 인자 글을 공백을 정규화해 고정 목록과 대조합니다
  *   (여러 벌 목록 — 파일이 바뀌어도 글이 같으면 통과). 지역 이름 `paths`는 그 파일의 `const paths = …` 글로 풀어 어느 시장 경로인지까지 봅니다.
  * - 확인 창(ConfirmDialog): 셋(계좌 초기화·한국 출발·규칙 계좌 영향 설정 저장)의 제목·설명·확인 단추 글·톤·입력 글자·확인 동작. 계좌 초기화는
  *   `requireText={code}`·`tone="danger"`이고 친 글자를 그대로 보냅니다(서버가 다시 봄). 설명 안 className은 겉모양이라 빼고 봅니다.
@@ -79,7 +79,7 @@ function writeCalls(): { file: string; text: string }[] {
   return out;
 }
 
-/** 쓰기 22곳의 글 — 정렬한 여러 벌 목록(같은 글이 여러 곳이면 그 수만큼). */
+/** 쓰기 23곳의 글 — 정렬한 여러 벌 목록(같은 글이 여러 곳이면 그 수만큼). */
 const WRITES = [
   // 시작 카드 다섯 — Claude 계좌1 미리보기·시작, 계좌2 출발, 한국 초기화·출발
   'apiPost(endpoints.paper.runInitialDecision, {book, preview: true})',
@@ -105,12 +105,13 @@ const WRITES = [
   // 메모 둘 — 저장·보관
   'apiPost(endpoints.paper.createNote, payload)',
   'apiDelete(endpoints.paper.archiveNote(id))',
-  // 프레임 다섯 — 방법론 메모 저장·제안 요청·승인·거절·직접 고치기
+  // 프레임 여섯 — 방법론 메모 저장·제안 요청·승인·거절·직접 고치기·그래프 수동 편집(프레임 판은 그대로 — ADR 0057)
   'apiPost(endpoints.paper.createNote, payload)',
   'apiPost(endpoints.paper.propose, {noteId})',
   'apiPost(endpoints.paper.approveProposal(id))',
   'apiPost(endpoints.paper.rejectProposal(id))',
   'apiPost(endpoints.paper.saveFramework, payload)',
+  'apiPost(endpoints.paper.saveFrameGraph, payload)',
   // 설정 저장
   'apiPost(endpoints.paper.saveSettings, patch)',
 ].sort();
@@ -183,9 +184,9 @@ function confirmUses(): Record<string, string[]> {
 }
 
 describe("모의매매 쓰기 지킴", () => {
-  it("쓰기 22곳 — apiPost·apiDelete의 경로·본문 글이 고정 목록과 같다(파일과 상관없이)", () => {
+  it("쓰기 23곳 — apiPost·apiDelete의 경로·본문 글이 고정 목록과 같다(파일과 상관없이)", () => {
     const calls = writeCalls();
-    expect(calls).toHaveLength(22);
+    expect(calls).toHaveLength(23);
     expect(calls.map((call) => call.text).sort()).toEqual(WRITES);
   });
 

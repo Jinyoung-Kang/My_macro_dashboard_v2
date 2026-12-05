@@ -244,6 +244,7 @@ describe("모의 매매 설정 경로", () => {
 describe("모의 매매 프레임·메모 경로", () => {
   it("수동 편집·제안 요청·메모 쓰기는 읽기와 같은 경로에 POST, 승인·거절·보관은 번호 아래", () => {
     expect(endpoints.paper.saveFramework).toBe(endpoints.paper.framework);
+    expect(endpoints.paper.saveFrameGraph).toBe(endpoints.paper.frameGraph);
     expect(endpoints.paper.framework).toBe("/api/paper/framework");
     expect(endpoints.paper.propose).toBe(endpoints.paper.proposals);
     expect(endpoints.paper.proposals).toBe("/api/paper/framework/proposals");

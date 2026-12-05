@@ -3,7 +3,7 @@
  * 비교 · 직접 고치기), 렌더링 글을 펼친 본문(머리 절마다 닻 — 더 깊은 절은 그 닻 안), 제안 목록 기본 접힘(고른 제안만 검사 칸·대화상자), 주간 복기에서 연
  * 제안(focusProposalId)은 그 제안을 고르고 제안 절로 스크롤, 판 이력 검사 칸. 값은 모두 합성 값입니다.
  */
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => {
@@ -48,6 +48,34 @@ function proposal(id: number, status: string, baseVersion: number) {
     beforeAfter: null, error: null, createdAtKst: "2026-11-01 08:00 KST", decidedAtKst: null, resultVersion: null, baseVersion,
   };
 }
+
+/** 합성 그래프 — 주제 하나·노드 셋(원칙 하나)·링크 둘, 판 둘. */
+const GRAPH = {
+  available: true, graphReady: true, frameVersion: 2,
+  current: {
+    rev: 2, baseVersion: 2, bodyHash: "h", mapRendered: "### E1. 시장관", mapTokensEst: 9, changelog: "합성 변경 기록", createdAtKst: "2026-12-06 10:00 KST",
+    body: {
+      schemaVersion: 1, baseVersion: 2,
+      engineSummaries: [{ engine: "E1", summary: "합성 엔진 요약" }],
+      topics: [{ id: "E1-T1", name: "합성 주제", summary: "합성 주제 요약" }],
+      nodes: [
+        { id: "P1", title: "합성 원칙", topic: null, load: "CORE", scope: { markets: ["US", "KR"], calls: ["DECISION", "INTRADAY", "REVIEW", "BRIEFING"] }, appliesWhen: [], requires: [], sources: [] },
+        { id: "E1-R1", title: "합성 제목 하나", topic: "E1-T1", load: "CORE", scope: { markets: ["US", "KR"], calls: ["DECISION", "INTRADAY", "REVIEW", "BRIEFING"] }, appliesWhen: [], requires: [], sources: [] },
+        { id: "E1-R2", title: "합성 제목 둘", topic: "E1-T1", load: "CORE", scope: { markets: ["US", "KR"], calls: ["DECISION", "REVIEW", "BRIEFING"] }, appliesWhen: [], requires: [], sources: [] },
+      ],
+      links: [
+        { from: "E1-R2", to: "E1-R1", type: "REFINES", note: null },
+        { from: "E1-R2", to: "P1", type: "TENSION", note: "합성 조정 문장" },
+      ],
+    },
+  },
+  revs: [
+    { rev: 0, baseVersion: 1, mapTokensEst: 0, changelog: "빈 그래프", sourceProposalId: null, createdAtKst: "2026-12-05 10:00 KST" },
+    { rev: 2, baseVersion: 2, mapTokensEst: 9, changelog: "합성 변경 기록", sourceProposalId: null, createdAtKst: "2026-12-06 10:00 KST" },
+  ],
+  usage: {},
+  textRefs: [],
+};
 
 let reads: Record<string, () => Promise<unknown>> = {};
 const calls = () => (api.apiGetShared.mock.calls as unknown as [string][]).map(([path]) => path);
@@ -118,13 +146,99 @@ describe("프레임 탭 재배치 — 목차·본문", () => {
     await waitFor(() => expect(within(empty).getByText(/그래프·인용 표가 아직 없습니다/)).toBeTruthy());
   });
 
-  it("목차: 지금 판(하위 칸 = 두 번 이상 나오는 머리 단계 ##)·제안 요청·제안·판 이력·규칙 인용·두 판 비교·직접 고치기, 더 깊은 절(###)은 그 ## 닻 안", async () => {
+  it("그래프 카드(ADR 0057 단계 2): 엔진 → 주제 → 노드와 나가는 링크·기본값과 다른 점, 요약 수, 그래프 판 이력 — 빈 그래프는 안내만", async () => {
+    reads["/api/paper/framework"] = () =>
+      Promise.resolve({
+        available: true,
+        current: { ...V2, body: { ...BODY, engines: [{ id: "E1", name: "시장관", rules: [{ id: "E1-R1", text: "가" }, { id: "E1-R2", text: "나" }] }] } },
+        versions: VERSIONS,
+      });
+    reads["/api/paper/framework/graph"] = () => Promise.resolve(GRAPH);
+    const view = render(<FrameworkSection />);
+    await waitFor(() => expect(document.getElementById("paper-frame-graph")).toBeTruthy());
+    const card = document.getElementById("paper-frame-graph") as HTMLElement;
+    await waitFor(() => expect(within(card).getByText("rev 2(프레임 v2 기준)")).toBeTruthy());
+    expect(within(card).getByText("1개")).toBeTruthy();
+    expect(within(card).getByText("3개 / 전체 3개")).toBeTruthy();
+    expect(within(card).getByText("구체화 1 · 긴장 1")).toBeTruthy();
+    expect(within(card).getByText("어림 9토큰(11자)")).toBeTruthy();
+    expect(card.textContent).toContain("프레임 판 번호와 Claude가 읽는 글은 그대로");
+    // 엔진 머리 — 프레임 본문의 엔진 이름과 주제·규칙 수.
+    expect(within(card).getByText("E1 시장관 — 주제 1개 · 규칙 2개")).toBeTruthy();
+    expect(within(card).getByText("원칙 1개")).toBeTruthy();
+    const topic = within(card).getByRole("region", { name: "E1-T1 합성 주제" });
+    expect(within(topic).getByText("합성 주제 요약")).toBeTruthy();
+    const rows = within(within(topic).getByRole("list", { name: "E1-T1 규칙" })).getAllByRole("listitem").filter((item) => item.parentElement?.getAttribute("aria-label") === "E1-T1 규칙");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain("E1-R1");
+    expect(rows[0].textContent).toContain("합성 제목 하나");
+    expect(rows[0].textContent).toContain("받는 링크 1");
+    expect(rows[1].textContent).toContain("전문 제외: 장중 판단");
+    expect(rows[1].textContent).toContain("구체화 → E1-R1");
+    expect(rows[1].textContent).toContain("긴장 → P1 — 합성 조정 문장");
+    // 그래프 판 이력 — 최근 판 먼저, 지금 판 표시.
+    const history = within(within(card).getByRole("list", { name: "그래프 판 이력" })).getAllByRole("listitem");
+    expect(history.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("rev 2지금 판프레임 v2 기준수동 편집지도 어림 9토큰"),
+      expect.stringContaining("rev 0프레임 v1 기준수동 편집"),
+    ]);
+    expect(history[0].textContent).toContain("합성 변경 기록");
+    view.unmount();
+
+    reads["/api/paper/framework/graph"] = () =>
+      Promise.resolve({ ...GRAPH, current: { ...GRAPH.current, rev: 0, body: { schemaVersion: 1, baseVersion: 2, engineSummaries: [], topics: [], nodes: [], links: [] }, mapRendered: "", mapTokensEst: 0 }, revs: [] });
+    render(<FrameworkSection />);
+    await waitFor(() => expect(document.getElementById("paper-frame-graph")).toBeTruthy());
+    const empty = document.getElementById("paper-frame-graph") as HTMLElement;
+    await waitFor(() => expect(within(empty).getByText(/그래프가 비어 있습니다/)).toBeTruthy());
+    expect(within(empty).getByText("0개 / 전체 3개")).toBeTruthy();
+    expect(calls().filter((path) => path === "/api/paper/framework/graph")).toHaveLength(2);
+  });
+
+  it("그래프 수동 편집(JSON): 지금 문서를 펼쳐 고치고 바꾼 내용과 기준 판을 함께 보냄 — JSON이 아니거나 바꾼 내용이 없으면 막고, 서버가 거절한 문구는 그대로", async () => {
+    reads["/api/paper/framework/graph"] = () => Promise.resolve(GRAPH);
+    render(<FrameworkSection />);
+    await waitFor(() => expect(document.getElementById("paper-frame-graph")).toBeTruthy());
+    const card = document.getElementById("paper-frame-graph") as HTMLElement;
+    fireEvent.click(await within(card).findByRole("button", { name: "그래프 편집 시작(JSON)" }));
+    const form = within(card).getByRole("form", { name: "그래프 편집" });
+    const json = within(form).getByLabelText("그래프 문서(JSON)") as HTMLTextAreaElement;
+    expect(JSON.parse(json.value)).toEqual(GRAPH.current.body);
+    const saveButton = within(form).getByRole("button", { name: "새 그래프 판 저장" }) as HTMLButtonElement;
+    expect(saveButton.disabled).toBe(true);
+    expect(within(form).getByText(/바꾼 내용\(changelog\)을 적으세요/)).toBeTruthy();
+
+    fireEvent.change(json, { target: { value: "{ 깨진" } });
+    expect(within(form).getByText(/JSON으로 읽을 수 없습니다/)).toBeTruthy();
+    const edited = { ...GRAPH.current.body, links: [] };
+    fireEvent.change(json, { target: { value: JSON.stringify(edited) } });
+    fireEvent.change(within(form).getByLabelText(/바꾼 내용/), { target: { value: " 링크를 비움 " } });
+    expect(saveButton.disabled).toBe(false);
+
+    api.apiPost.mockRejectedValueOnce(new Error("그래프를 저장하지 않았습니다 — 합성 거절 문구"));
+    fireEvent.click(saveButton);
+    expect(within(form).getByText(/주제 1개 · 노드 3개 · 링크 0개/)).toBeTruthy();
+    fireEvent.click(within(form).getByRole("button", { name: "저장 확인" }));
+    await waitFor(() => expect(within(form).getByText("그래프를 저장하지 않았습니다 — 합성 거절 문구")).toBeTruthy());
+    expect(api.apiPost).toHaveBeenCalledWith("/api/paper/framework/graph", { body: edited, changelog: "링크를 비움", baseRev: 2 });
+
+    api.apiPost.mockResolvedValueOnce({ ok: true, rev: 3, mapTokensEst: 9 });
+    fireEvent.click(within(form).getByRole("button", { name: "새 그래프 판 저장" }));
+    fireEvent.click(within(form).getByRole("button", { name: "저장 확인" }));
+    await waitFor(() => expect(within(card).getByText(/그래프 rev 3로 저장했습니다/)).toBeTruthy());
+    expect(within(card).queryByRole("form", { name: "그래프 편집" })).toBeNull();
+    // 저장(과 거절) 뒤 그래프를 다시 읽습니다 — 처음 한 번 + 두 번.
+    expect(calls().filter((path) => path === "/api/paper/framework/graph")).toHaveLength(3);
+  });
+
+  it("목차: 지금 판(하위 칸 = 두 번 이상 나오는 머리 단계 ##)·제안 요청·제안·판 이력·규칙 인용·그래프·두 판 비교·직접 고치기, 더 깊은 절(###)은 그 ## 닻 안", async () => {
     render(<FrameworkSection />);
     const nav = await screen.findByRole("navigation", { name: "프레임 목차" });
     const [strip, column] = Array.from(nav.querySelectorAll<HTMLElement>(":scope > ul"));
     await waitFor(() => expect(within(strip).getByRole("link", { name: "제안 (3)" })).toBeTruthy());
     expect(within(strip).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "#paper-frame-current", "#paper-frame-request", "#paper-frame-proposals", "#paper-frame-versions", "#paper-frame-citations", "#paper-frame-compare", "#paper-frame-edit",
+      "#paper-frame-current", "#paper-frame-request", "#paper-frame-proposals", "#paper-frame-versions", "#paper-frame-citations", "#paper-frame-graph",
+      "#paper-frame-compare", "#paper-frame-edit",
     ]);
     expect(within(column).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["지금 판", "#paper-frame-current"],
@@ -135,6 +249,7 @@ describe("프레임 탭 재배치 — 목차·본문", () => {
       ["제안 (3)3", "#paper-frame-proposals"],
       ["판 이력 (2)2", "#paper-frame-versions"],
       ["규칙 인용", "#paper-frame-citations"],
+      ["그래프", "#paper-frame-graph"],
       ["두 판 비교", "#paper-frame-compare"],
       ["직접 고치기", "#paper-frame-edit"],
     ]);
