@@ -679,6 +679,8 @@ public class PaperSettingsService {
         // 장중 값 채우기(ADR 0056) — 한국도 꺼짐.
         kr.put("intradayValues", IntradayValues.DEFAULT);
         kr.put("intradaySkipUnchanged", IntradaySkip.DEFAULT);
+        // 결정 응답의 규칙 인용 칸(ADR 0057) — 꺼짐.
+        kr.put("frameRefs", FrameRefs.DEFAULT);
         // 한국 Claude 계좌2(사용자 결정 2026-11-02) — 투자 성향과 장중 확인 스위치(단계 2b).
         Map<String, Object> claude2 = new LinkedHashMap<>();
         claude2.put("riskProfile", Claude2Settings.DEFAULT_KR_RISK_PROFILE);

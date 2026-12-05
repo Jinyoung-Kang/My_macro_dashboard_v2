@@ -269,6 +269,14 @@ public class FrameworkService {
      * @param settingsBody 설정 본문(null이면 기본값으로 읽음 — 키마다 읽는 쪽과 같은 규칙)
      */
     static String render(ClaudeBookProfile profile, JsonNode body, int version, JsonNode settingsBody) {
+        return render(profile, body, version, settingsBody, false);
+    }
+
+    /**
+     * {@link #render(ClaudeBookProfile, JsonNode, int, JsonNode)}와 같되, {@code decisionCall}이면 결정 호출에만 붙는 절을 더합니다 — 규칙 인용 절
+     * (ADR 0057, 스위치 {@code kr.frameRefs}를 켠 한국 결정). 장중 판단은 같은 프로필이어도 그 절이 없습니다(응답에 인용 칸이 없음).
+     */
+    static String render(ClaudeBookProfile profile, JsonNode body, int version, JsonNode settingsBody, boolean decisionCall) {
         // 계좌2는 결정 시점 설정의 투자 성향 절을 고정 문단의 출력 절 앞에(사용자 결정 2026-11-01) — 다른 계좌는 고정 문단 그대로.
         // 한국 Claude 계좌2도 같은 성향 절(한국 묶음의 성향 키 — 사용자 결정 2026-11-02).
         String fixedRules = PaperBooks.CLAUDE2.equals(profile.code())
@@ -283,6 +291,10 @@ public class FrameworkService {
         // 복기의 반복 오류(ADR 0051) — 자유 시점 판이고 그 시장의 스위치를 켠 결정만 그 절을 출력 절 앞(이어받기 절 다음)에. 끄면 글자 그대로.
         if (ReviewLessons.on(profile, settingsBody)) {
             fixedRules = ClaudePrompts.withReviewErrors(fixedRules);
+        }
+        // 규칙 인용 칸(ADR 0057) — 그 스위치를 켠 한국 결정 호출만 그 절을 출력 절 앞(위 절들 다음)에. 끄거나 장중 판단이면 글자 그대로.
+        if (decisionCall && FrameRefs.on(profile, settingsBody)) {
+            fixedRules = ClaudePrompts.withFrameRefs(fixedRules);
         }
         // 자유 시점 판(ADR 0027 결정 2)의 한국 계좌 — 하드 규칙의 체결 시점 줄을 시장 묶음(NEXT_OPEN뿐)이 아니라 그 프로필의 받는 시점으로 적습니다.
         // '코드가 집행' 머리 아래의 줄이라 고정 문단의 우선순위 문장으로는 덮이지 않습니다. 끈 판과 미국(시점 줄이 없음)은 시장 묶음 줄 그대로입니다.

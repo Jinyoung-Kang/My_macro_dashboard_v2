@@ -187,6 +187,8 @@ final class ClaudeDecisionPipeline {
      * 이 스키마로 부르고({@link Continuity#on(ClaudeBookProfile, JsonNode)}), 끈 결정은 {@link #schema} 그대로입니다. 그 밖은 null.
      */
     private final StructuredSchema continuitySchema;
+    /** 이어받기 판에 규칙 인용 칸을 더한 결정 응답 스키마(ADR 0057) — 한국 자유 시점 판의 파이프라인만 기동 때 읽습니다. 그 밖은 null. */
+    private final StructuredSchema frameRefsSchema;
 
     /** 판단 이어받기 판의 미국 결정 응답 스키마. */
     static final String US_CONTINUITY_SCHEMA_RESOURCE = "paper/us-decision-ft3.schema.json";
@@ -212,6 +214,8 @@ final class ClaudeDecisionPipeline {
         this.checkpointSchema = profile.checkpoints() || profile.freeTiming()
                 ? StructuredSchema.load(checkpointSchemaResource(profile)) : null;
         this.continuitySchema = profile.freeTiming() ? StructuredSchema.load(continuitySchemaResource(profile)) : null;
+        this.frameRefsSchema = profile.freeTiming() && profile.market() == KrPaperMarket.INSTANCE
+                ? StructuredSchema.load(FrameRefs.KR_SCHEMA_RESOURCE) : null;
     }
 
     /** 그 자유 시점 판 프로필의 이어받기 판 결정 응답 스키마. */
@@ -254,6 +258,7 @@ final class ClaudeDecisionPipeline {
         this.schema = base.schema;
         this.checkpointSchema = base.checkpointSchema;
         this.continuitySchema = base.continuitySchema;
+        this.frameRefsSchema = base.frameRefsSchema;
     }
 
     /**
@@ -450,7 +455,7 @@ final class ClaudeDecisionPipeline {
         }
         FrameworkService.Frame frame = framework.current();
         Packet packet = packetFor.apply(frame.version());
-        return send(frame, packet, row, claude, today, scheduled, null, checkpointSchema);
+        return send(frame, packet, row, claude, today, scheduled, null, checkpointSchema, false);
     }
 
     /** 시장 입력을 함께 쓰는 문맥인가({@link #attempt(PacketBuilder.MarketInputs, String, SettingsRow, ClaudeSettings, LocalDate, boolean)}). */
@@ -476,13 +481,17 @@ final class ClaudeDecisionPipeline {
                          LocalDate today, boolean scheduled, CallWindow window) {
         // 판단 이어받기(ADR 0038) — 그 설정 행에서 켠 결정만 칸이 더 있는 스키마로(시스템 프롬프트의 이어받기 절·패킷의 이어받은 섹션과 같은 행).
         boolean continuity = continuitySchema != null && row != null && Continuity.on(profile, row.body());
-        return send(frame, packet, row, claude, today, scheduled, window, continuity ? continuitySchema : schema);
+        // 규칙 인용 칸(ADR 0057) — 이어받기를 켠 한국 결정 가운데 그 스위치를 켠 것만 두 칸이 더 있는 스키마와 그 절이 붙은 시스템 프롬프트로.
+        boolean frameRefs = frameRefsSchema != null && row != null && FrameRefs.on(profile, row.body());
+        return send(frame, packet, row, claude, today, scheduled, window,
+                frameRefs ? frameRefsSchema : continuity ? continuitySchema : schema, true);
     }
 
     /** {@link #send(FrameworkService.Frame, Packet, SettingsRow, ClaudeSettings, LocalDate, boolean, CallWindow)}를 그 응답 스키마로. */
     private Attempt send(FrameworkService.Frame frame, Packet packet, SettingsRow row, ClaudeSettings claude,
-                         LocalDate today, boolean scheduled, CallWindow window, StructuredSchema responseSchema) {
-        String system = FrameworkService.render(profile, frame.body(), frame.version(), row.body());
+                         LocalDate today, boolean scheduled, CallWindow window, StructuredSchema responseSchema,
+                         boolean decisionCall) {
+        String system = FrameworkService.render(profile, frame.body(), frame.version(), row.body(), decisionCall);
         // 정기 작업은 상한까지, 수동 호출은 정기 작업 몫을 남긴 문턱까지(2단계 명세 §4-10 — 같은 SQL의 문턱만 다름).
         if (calls.reserve(today, claude.callLimit(scheduled)).isEmpty()) {
             return null;
