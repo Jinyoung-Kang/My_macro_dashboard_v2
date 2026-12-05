@@ -1,0 +1,139 @@
+{
+  "$comment": "투자 OS 프레임 그래프 문서(paper_frame_graph_revs.body). 프레임 본문(paper_framework_versions.body, schemaVersion 1)은 그대로 두고 그 옆에 붙는 문서다. 형식만 검사한다 - id 유일, 링크 대상 존재, 엔진 번호 일치, 전제 순환 금지 같은 교차 규칙은 코드(FrameGraphService.check)가 본다. 초안 2026-12-05 2판(kind·causal 칸을 뺌 - 규칙 문장과 이중 관리가 되고 렌더링·선택 어디에도 쓰이지 않아서. 필요해지면 schemaVersion 2로 더한다).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "baseVersion", "engineSummaries", "topics", "nodes", "links"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "baseVersion": {"type": "integer", "minimum": 0},
+    "engineSummaries": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {"$ref": "#/$defs/engineSummary"}
+    },
+    "topics": {
+      "type": "array",
+      "maxItems": 400,
+      "items": {"$ref": "#/$defs/topic"}
+    },
+    "nodes": {
+      "type": "array",
+      "maxItems": 2700,
+      "items": {"$ref": "#/$defs/node"}
+    },
+    "links": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {"$ref": "#/$defs/link"}
+    }
+  },
+  "$defs": {
+    "nodeId": {
+      "type": "string",
+      "pattern": "^(P[1-9][0-9]{0,2}|E[1-8]-R[1-9][0-9]{0,2})$"
+    },
+    "topicId": {
+      "type": "string",
+      "pattern": "^E[1-8]-T[1-9][0-9]{0,2}$"
+    },
+    "engineSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "summary"],
+      "properties": {
+        "engine": {"type": "string", "pattern": "^E[1-8]$"},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 1000}
+      }
+    },
+    "topic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "summary"],
+      "properties": {
+        "id": {"$ref": "#/$defs/topicId"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 100},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 300}
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "topic", "load", "scope", "appliesWhen", "requires", "sources"],
+      "properties": {
+        "id": {"$ref": "#/$defs/nodeId"},
+        "title": {"type": "string", "minLength": 1, "maxLength": 200},
+        "topic": {
+          "anyOf": [{"$ref": "#/$defs/topicId"}, {"type": "null"}]
+        },
+        "load": {"enum": ["CORE", "ON_TRIGGER"]},
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["markets", "calls"],
+          "properties": {
+            "markets": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"enum": ["US", "KR"]}
+            },
+            "calls": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {"enum": ["DECISION", "INTRADAY", "REVIEW", "BRIEFING"]}
+            }
+          }
+        },
+        "appliesWhen": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{1,39}$"}
+        },
+        "requires": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^[0-9]{1,2}[a-z]?_[a-zA-Z0-9_]{1,40}$"}
+        },
+        "sources": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["noteId", "ref"],
+            "properties": {
+              "noteId": {"type": "integer", "minimum": 1},
+              "ref": {"type": ["string", "null"], "maxLength": 200}
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"id": {"pattern": "^P"}}, "required": ["id"]},
+          "then": {"properties": {"load": {"const": "CORE"}, "topic": {"type": "null"}}}
+        }
+      ]
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "type", "note"],
+      "properties": {
+        "from": {"$ref": "#/$defs/nodeId"},
+        "to": {"$ref": "#/$defs/nodeId"},
+        "type": {"enum": ["PREMISE", "SUPPORTS", "REFINES", "EXAMPLE", "FALSIFIER", "TENSION"]},
+        "note": {"type": ["string", "null"], "maxLength": 1000}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"type": {"const": "TENSION"}}, "required": ["type"]},
+          "then": {"properties": {"note": {"type": "string", "minLength": 1}}}
+        }
+      ]
+    }
+  }
+}

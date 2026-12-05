@@ -41,9 +41,11 @@ public class PaperFrameworkController {
     private final NoteService notes;
     private final PaperMarkets markets;
     private final PaperConfig config;
+    private final FrameGraphService graph;
 
     public PaperFrameworkController(FrameworkService framework, NoteService notes, PaperMarkets markets,
-                                    PaperConfig config) {
+                                    PaperConfig config, FrameGraphService graph) {
+        this.graph = graph;
         this.framework = framework;
         this.notes = notes;
         this.markets = markets;
@@ -80,6 +82,26 @@ public class PaperFrameworkController {
             return framework.saveBody(null, null, null);
         }
         return framework.saveBody(request.body(), request.changelog(), request.baseVersion());
+    }
+
+    /**
+     * 그래프 문서 그대로({@code body}) — 형식·교차 규칙은 서비스가 검사합니다. {@code baseRev}는 편집을 시작한 그래프 판, {@code boundaryAck}는
+     * 펼치기를 ON으로 켠 계좌가 있을 때만 필요한 확인 값입니다(ADR 0057).
+     */
+    public record GraphSaveRequest(JsonNode body, String changelog, Integer baseRev, Boolean boundaryAck) {
+    }
+
+    @GetMapping("/framework/graph")
+    public Map<String, Object> graph() {
+        return graph.view();
+    }
+
+    @PostMapping("/framework/graph")
+    public Map<String, Object> saveGraph(@RequestBody(required = false) GraphSaveRequest request) {
+        if (request == null) {
+            return graph.save(null, null, null, null);
+        }
+        return graph.save(request.body(), request.changelog(), request.baseRev(), request.boundaryAck());
     }
 
     @GetMapping("/framework/proposals")

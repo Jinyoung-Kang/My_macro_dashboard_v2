@@ -1,0 +1,209 @@
+package com.macrodash.feature.paper;
+
+import com.macrodash.store.FrameGraphStore;
+import com.macrodash.store.PaperStore;
+import com.macrodash.support.InvalidRequestException;
+import com.macrodash.Kst;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
+
+/**
+ * 프레임 그래프의 판(ADR 0057) — 프레임 본문 옆의 분류·조건·링크·주제 요약 문서를 읽고, 검사하고, 판({@code rev})으로 쌓습니다.
+ *
+ * <p><b>그래프만 고치면 프레임 판 번호가 오르지 않고, 어떤 호출의 시스템 프롬프트도 바뀌지 않습니다</b> — 펼치기 스위치가 생기기 전까지 그래프를
+ * 읽는 렌더링이 없습니다(명세 §5의 FULL). 그래서 이 저장은 실험 조건의 경계가 아닙니다. 다만 펼치기를 ON으로 켠 계좌가 있는 동안에는 그래프도
+ * 그 계좌의 입력이 되므로, 그때의 저장은 '경계임을 안다'는 확인 값({@code boundaryAck})을 받아야 합니다(명세 §9-1).
+ *
+ * <p>V48 전의 DB에서는 그래프 기능만 꺼진 것으로 답합니다({@code graphReady:false} — 500이 아님). 모의 매매 표 자체가 없으면
+ * {@code available:false}입니다.
+ */
+@Service
+public class FrameGraphService {
+
+    private static final Logger log = LoggerFactory.getLogger(FrameGraphService.class);
+    static final int CHANGELOG_MAX = 10_000;
+    /** 코드가 아는 조건 코드 — 펼치기(단계 3)에서 더합니다. 지금은 없어 {@code appliesWhen}은 비어 있어야 합니다. */
+    static final Set<String> CONDITION_CODES = Set.of();
+    /** 펼치기 스위치의 설정 키(단계 3에서 생김 — 그 전에는 값이 없어 늘 꺼짐으로 읽힘). */
+    static final List<String> ACTIVATION_KEYS = List.of("frameActivation", "kr.frameActivation");
+
+    private final PaperStore store;
+    private final FrameGraphStore graphs;
+    private final FrameworkService framework;
+    private final ObjectMapper mapper;
+    /** 새 판 저장이 같은 번호를 두고 겹치지 않게(백엔드는 한 프로세스 — 기본키가 마지막 방어선). */
+    private final ReentrantLock writing = new ReentrantLock();
+
+    public FrameGraphService(PaperStore store, FrameGraphStore graphs, FrameworkService framework, ObjectMapper mapper) {
+        this.store = store;
+        this.graphs = graphs;
+        this.framework = framework;
+        this.mapper = mapper;
+    }
+
+    /**
+     * 지금 그래프 판 — 표가 비었으면 빈 문서를 rev 0으로 시드합니다(여러 번·동시에 불려도 한 행).
+     *
+     * @return 그래프 표가 없으면(V48 전) empty
+     */
+    public Optional<FrameGraphStore.Rev> current() {
+        if (!graphs.ready()) {
+            return Optional.empty();
+        }
+        Optional<FrameGraphStore.Rev> found = graphs.current();
+        if (found.isPresent()) {
+            return found;
+        }
+        FrameworkService.Frame frame = framework.current();
+        ObjectNode empty = FrameGraph.empty(mapper, frame.version());
+        graphs.insertIfAbsent(new FrameGraphStore.Rev(0, frame.version(), empty, FrameGraph.hash(empty), "", 0,
+                "빈 그래프(모든 노드가 기본값 — 지금과 같은 동작)", null, null));
+        return graphs.current();
+    }
+
+    /**
+     * GET /api/paper/framework/graph — 지금 그래프 판, 지도, 판 이력, 노드별 사용 집계, 본문에서 뽑은 문장 안 참조.
+     *
+     * @return {@code {available, graphReady, frameVersion, current:{rev, baseVersion, body, bodyHash, mapRendered, mapTokensEst, changelog,
+     *         createdAtKst}, revs:[…], usage:{노드: {loadedDecisions, citedDecisions, lastCitedOn}}, textRefs:[{from, to}]}}
+     */
+    public Map<String, Object> view() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (!store.ready()) {
+            out.put("available", false);
+            return out;
+        }
+        FrameworkService.Frame frame = framework.current();
+        out.put("available", true);
+        out.put("graphReady", graphs.ready());
+        out.put("frameVersion", frame.version());
+        Optional<FrameGraphStore.Rev> rev = current();
+        out.put("current", rev.map(FrameGraphService::revView).orElse(null));
+        List<Map<String, Object>> revs = new ArrayList<>();
+        for (Map<String, Object> row : graphs.revSummaries(50)) {
+            Map<String, Object> copy = new LinkedHashMap<>(row);
+            copy.put("createdAtKst", Kst.stamp((Instant) copy.remove("createdAt")));
+            revs.add(copy);
+        }
+        out.put("revs", revs);
+        Map<String, Object> usage = new LinkedHashMap<>();
+        graphs.usage().forEach((node, u) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("loadedDecisions", u.loadedDecisions());
+            row.put("citedDecisions", u.citedDecisions());
+            row.put("lastCitedOn", u.lastCitedOn() == null ? null : u.lastCitedOn().toString());
+            usage.put(node, row);
+        });
+        out.put("usage", usage);
+        List<Map<String, Object>> refs = new ArrayList<>();
+        for (FrameGraph.TextRef ref : FrameGraph.textRefs(frame.body())) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("from", ref.from());
+            row.put("to", ref.to());
+            refs.add(row);
+        }
+        out.put("textRefs", refs);
+        return out;
+    }
+
+    /**
+     * POST /api/paper/framework/graph — 수동 편집. 문서를 지금 프레임 판에 대조해 검사하고 새 판으로 남깁니다(프레임 판은 그대로).
+     *
+     * @param baseRev     편집을 시작한 rev — 지금 rev와 다르면 400(그사이 생긴 판의 변경을 지우지 않게)
+     * @param boundaryAck 펼치기를 ON으로 켠 계좌가 있을 때만 필요 — 그 계좌의 입력이 바뀌는 저장임을 안다는 확인
+     * @return {@code {ok, rev, mapTokensEst}} — 표가 없으면 {@code ok:false}와 {@code available}·{@code graphReady}
+     * @throws InvalidRequestException 변경 기록 없음·기준 판 다름·형식이나 교차 규칙 위반·확인 값 없음
+     */
+    public Map<String, Object> save(JsonNode body, String changelog, Integer baseRev, Boolean boundaryAck) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (!store.ready() || !graphs.ready()) {
+            out.put("ok", false);
+            out.put("available", store.ready());
+            out.put("graphReady", false);
+            return out;
+        }
+        String changes = changelog == null ? "" : changelog.strip();
+        if (changes.isEmpty()) {
+            throw new InvalidRequestException("변경 기록(changelog)을 적으세요 — 이 판에서 무엇을 바꿨는지(판 이력에 남음).");
+        }
+        if (changes.codePointCount(0, changes.length()) > CHANGELOG_MAX) {
+            throw new InvalidRequestException("변경 기록(changelog)은 " + CHANGELOG_MAX + "자 이내여야 합니다.");
+        }
+        if (baseRev == null) {
+            throw new InvalidRequestException("baseRev(편집을 시작한 그래프 판 번호)를 보내세요 — 그사이 생긴 판의 변경을 지우지 않게 확인합니다.");
+        }
+        writing.lock();
+        try {
+            FrameGraphStore.Rev now = current().orElseThrow();
+            if (now.rev() != baseRev) {
+                throw new InvalidRequestException("다른 그래프 판이 먼저 생겼습니다 — 편집을 다시 시작하세요(편집 기준 rev " + baseRev
+                        + ", 지금 rev " + now.rev() + ").");
+            }
+            if (activationOn() && !Boolean.TRUE.equals(boundaryAck)) {
+                throw new InvalidRequestException("펼치기를 ON으로 켠 계좌가 있어 이 저장은 그 계좌의 입력을 바꿉니다(실험 조건의 경계) — "
+                        + "boundaryAck:true와 함께 보내고 ADR 0018에 적으세요.");
+            }
+            FrameworkService.Frame frame = framework.current();
+            FrameGraph.Checked checked = FrameGraph.check(mapper, body, frame.body(), frame.version(), CONDITION_CODES);
+            if (!checked.errors().isEmpty()) {
+                throw new InvalidRequestException("그래프를 저장하지 않았습니다 — " + String.join(" · ", checked.errors()));
+            }
+            int next = now.rev() + 1;
+            String map = FrameGraph.renderMap(checked.body(), frame.body());
+            int est = FrameworkService.tokensEst(map);
+            if (!graphs.insertIfAbsent(new FrameGraphStore.Rev(next, frame.version(), checked.body(), FrameGraph.hash(checked.body()),
+                    map, est, changes, null, null))) {
+                throw new IllegalStateException("그래프 rev " + next + "이 그사이 생겼습니다 — 다시 시도하세요");
+            }
+            log.info("프레임 그래프 rev {} → {}(프레임 v{}, 노드 {}·링크 {})", now.rev(), next, frame.version(),
+                    checked.body().get("nodes").size(), checked.body().get("links").size());
+            out.put("ok", true);
+            out.put("rev", next);
+            out.put("mapTokensEst", est);
+            return out;
+        } finally {
+            writing.unlock();
+        }
+    }
+
+    /** 펼치기를 ON으로 켠 시장이 있는가 — 스위치가 생기기 전(단계 3 전)에는 늘 false. */
+    boolean activationOn() {
+        JsonNode body = store.settings().map(PaperStore.SettingsRow::body).orElse(null);
+        if (body == null) {
+            return false;
+        }
+        for (String key : ACTIVATION_KEYS) {
+            JsonNode value = PaperSettingsService.valueAt(body, key);
+            if (value != null && value.isString() && "ON".equals(value.asString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Map<String, Object> revView(FrameGraphStore.Rev rev) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("rev", rev.rev());
+        out.put("baseVersion", rev.baseVersion());
+        out.put("body", rev.body());
+        out.put("bodyHash", rev.bodyHash());
+        out.put("mapRendered", rev.mapRendered());
+        out.put("mapTokensEst", rev.mapTokensEst());
+        out.put("changelog", rev.changelog());
+        out.put("createdAtKst", rev.createdAt() == null ? null : Kst.stamp(rev.createdAt()));
+        return out;
+    }
+}

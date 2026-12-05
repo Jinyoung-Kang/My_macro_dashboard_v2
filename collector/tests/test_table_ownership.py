@@ -60,6 +60,8 @@ BACKEND_TABLES = (
     "security_tracker_wants",
     # 보안 공지 '확인함' 표시(V47, ADR 0046 덧붙임 2026-11-28) — 백엔드 SecurityAckStore만 씁니다. 수집기는 읽지도 쓰지도 않습니다.
     "security_acks",
+    # 프레임 그래프의 판과 결정별 인용·펼치기 기록(V48, ADR 0057) — 백엔드 FrameGraphStore만 씁니다. 수집기는 읽지도 쓰지도 않습니다.
+    "paper_frame_graph_revs", "paper_frame_refs",
     # 13F 즐겨찾기 기관(V43, ADR 0048) — 백엔드 Sec13FFavoriteStore만 씁니다. 수집기는 읽기만 합니다(store.sec13f_favorites — sec_13f 대상).
     "sec13f_favorites",
 )
