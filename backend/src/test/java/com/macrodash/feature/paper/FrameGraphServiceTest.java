@@ -90,6 +90,37 @@ class FrameGraphServiceTest {
         assertThat((List<?>) service.view().get("revs")).hasSize(2);
     }
 
+    /** 모든 Claude 계좌 프로필(시장 기본·계좌2·확인 판·자유 시점 판)의 결정 호출과 장중 판단 호출 시스템 프롬프트 — 지금 프레임 판·지금 설정으로. */
+    private List<String> allPrompts() {
+        FrameworkService.Frame frame = framework.current();
+        JsonNode settingsBody = store.settings().orElseThrow().body();
+        List<String> out = new java.util.ArrayList<>();
+        for (ClaudeBookProfile profile : List.of(ClaudeBookProfile.US_CLAUDE, ClaudeBookProfile.KR_CLAUDE, ClaudeBookProfile.KR_CLAUDE2,
+                ClaudeBookProfile.KR_CLAUDE2_CHECKPOINT, ClaudeBookProfile.US_CLAUDE2, ClaudeBookProfile.US_CLAUDE2_C2,
+                ClaudeBookProfile.US_CLAUDE2_CHECKPOINT, ClaudeBookProfile.US_CLAUDE_FT, ClaudeBookProfile.US_CLAUDE2_FT,
+                ClaudeBookProfile.KR_CLAUDE_FT, ClaudeBookProfile.KR_CLAUDE2_FT)) {
+            out.add(FrameworkService.render(profile, frame.body(), frame.version(), settingsBody, true));
+            out.add(FrameworkService.render(profile, frame.body(), frame.version(), settingsBody, false));
+        }
+        return out;
+    }
+
+    @Test
+    @DisplayName("단계 2 받아들임: 그래프를 채워 저장해도(그리고 한 번 더 고쳐도) 모든 계좌 프로필의 결정·장중 시스템 프롬프트가 글자 그대로다")
+    void savingTheGraphLeavesEveryProfilesPromptUntouched() {
+        List<String> before = allPrompts();
+        int version = framework.current().version();
+
+        service.save(FrameGraphTest.graph(), "주제와 링크를 처음 넣음", 0, null);
+        ObjectNode second = FrameGraphTest.graph();
+        ((ArrayNode) second.get("links")).addObject().put("from", "E1-R2").put("to", "E1-R1").put("type", "PREMISE").putNull("note");
+        service.save(second, "전제 링크를 더함", 1, null);
+
+        assertThat(current().get("rev")).isEqualTo(2);
+        assertThat(framework.current().version()).isEqualTo(version);
+        assertThat(allPrompts()).isEqualTo(before);
+    }
+
     @Test
     @DisplayName("거절: 변경 기록 없음, 기준 판 없음·다름, 검사 위반 — 거절된 저장은 판을 만들지 않는다")
     void rejectedSavesCreateNoRevision() {
@@ -105,6 +136,29 @@ class FrameGraphServiceTest {
         assertThatThrownBy(() -> service.save(bad, "고침", 0, null)).isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("지금 프레임 판에 없는 번호");
         assertThat(graphs.revs).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("단계 2 받아들임: 저장이 거절되면 두 문서 모두 그대로다 — 그래프 판·본문 해시와 프레임 판·시스템 프롬프트")
+    void rejectedSavesLeaveBothDocumentsUntouched() {
+        service.save(FrameGraphTest.graph(), "주제와 링크를 처음 넣음", 0, null);
+        Object hash = current().get("bodyHash");
+        FrameworkService.Frame frame = framework.current();
+        String prompt = framework.systemPrompt(frame);
+
+        ObjectNode cyclic = FrameGraphTest.graph();
+        ((ArrayNode) cyclic.get("links")).addObject().put("from", "E1-R3").put("to", "E1-R4").put("type", "REFINES").putNull("note");
+        assertThatThrownBy(() -> service.save(cyclic, "순환을 넣음", 1, null)).isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("그래프를 저장하지 않았습니다");
+        ObjectNode tension = FrameGraphTest.graph();
+        ((ObjectNode) tension.get("links").get(0)).putNull("note");
+        assertThatThrownBy(() -> service.save(tension, "조정 문장을 뺌", 1, null)).isInstanceOf(InvalidRequestException.class);
+
+        assertThat(graphs.revs).hasSize(2);
+        assertThat(current().get("rev")).isEqualTo(1);
+        assertThat(current().get("bodyHash")).isEqualTo(hash);
+        assertThat(framework.current().version()).isEqualTo(frame.version());
+        assertThat(framework.systemPrompt(framework.current())).isEqualTo(prompt);
     }
 
     @Test
