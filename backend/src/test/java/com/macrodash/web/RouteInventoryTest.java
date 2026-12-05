@@ -138,6 +138,7 @@ class RouteInventoryTest {
             "GET /api/paper/settings",
             "POST /api/paper/settings", "GET /api/paper/settings/history",
             "GET /api/paper/framework", "GET /api/paper/framework/versions/{version}", "POST /api/paper/framework",
+            "GET /api/paper/framework/graph", "POST /api/paper/framework/graph",
             "GET /api/paper/framework/proposals", "POST /api/paper/framework/proposals",
             "POST /api/paper/framework/proposals/{id}/approve", "POST /api/paper/framework/proposals/{id}/reject",
             "GET /api/paper/notes", "POST /api/paper/notes", "DELETE /api/paper/notes/{id}",

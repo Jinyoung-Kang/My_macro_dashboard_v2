@@ -442,3 +442,39 @@ def test_V47_확인함_표는_두_번_적용해도_되고_공지당_한_행과_�
                  ("가" * 500,))
     with pytest.raises(psycopg.errors.CheckViolation):
         conn.execute("INSERT INTO security_acks (ntt_id, acked_at, note, verdict) VALUES (900003, now(), %s, 'check')", ("가" * 501,))
+
+
+def test_V48_프레임_그래프_표와_보기는_두_번_적용해도_되고_노드_번호_모양을_지킨다(conn):
+    """프레임 그래프(ADR 0057) — 백엔드 표 둘·결정 표의 열 둘·보기 셋. 값은 합성(공개 저장소)."""
+    found = migrations.discover(REPO_MIGRATIONS)
+    v48 = next(m for m in found if m.version == 48)
+    assert migrations.apply_pending(conn, [m for m in found if m.version < 48])
+    assert migrations.apply_pending(conn, [m for m in found if m.version <= 48]) == [48]
+    conn.execute(v48.sql)                                 # psql로 다시 실행해도(make db-test) 깨지지 않음
+    conn.execute(v48.sql)
+
+    def columns(table):
+        return {r["column_name"] for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = %s", (table,))}
+
+    assert columns("paper_frame_graph_revs") == {"rev", "base_version", "body", "body_hash", "map_rendered", "map_tokens_est",
+                                                 "changelog", "source_proposal_id", "created_at"}
+    assert columns("paper_frame_refs") == {"decision_id", "node_id", "role", "ticker"}
+    assert {"frame_graph_rev", "frame_activation"} <= columns("paper_decisions")
+
+    conn.execute("INSERT INTO paper_framework_versions (version, body, rendered, rendered_tokens_est, changelog) "
+                 "VALUES (900, '{}'::jsonb, '', 0, 'x')")
+    body = ('{"schemaVersion":1,"baseVersion":900,"engineSummaries":[],"topics":[],'
+            '"nodes":[{"id":"E1-R1","title":"합성 제목","topic":"E1-T1","load":"ON_TRIGGER","scope":{"markets":["KR"],"calls":["DECISION"]},'
+            '"appliesWhen":["SYNTH_CODE"],"requires":[],"sources":[]}],'
+            '"links":[{"from":"E1-R1","to":"E6-R1","type":"TENSION","note":"합성 조정 문장"}]}')
+    conn.execute("INSERT INTO paper_frame_graph_revs (rev, base_version, body, body_hash, map_rendered, map_tokens_est, changelog) "
+                 "VALUES (0, 900, %s::jsonb, 'h', '', 0, 'c')", (body,))
+    node = conn.execute("SELECT node_id, topic_id, load, applies_when FROM paper_frame_nodes_v").fetchone()
+    assert node == {"node_id": "E1-R1", "topic_id": "E1-T1", "load": "ON_TRIGGER", "applies_when": ["SYNTH_CODE"]}
+    link = conn.execute("SELECT from_id, to_id, type FROM paper_frame_links_v").fetchone()
+    assert link == {"from_id": "E1-R1", "to_id": "E6-R1", "type": "TENSION"}
+    assert conn.execute("SELECT count(*) AS n FROM paper_frame_usage_v").fetchone()["n"] == 0
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute("INSERT INTO paper_frame_refs (decision_id, node_id, role) VALUES (1, 'E9-R1', 'CITED')")
+

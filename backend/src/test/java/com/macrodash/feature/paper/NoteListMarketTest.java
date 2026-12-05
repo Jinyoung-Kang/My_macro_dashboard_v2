@@ -106,7 +106,7 @@ class NoteListMarketTest {
     void listRoutePassesIncludeExpiredAndMarket() {
         krBooks();
         PaperFrameworkController route = new PaperFrameworkController(mock(FrameworkService.class), notes,
-                new PaperMarkets(store, reader), krConfig());
+                new PaperMarkets(store, reader), krConfig(), mock(FrameGraphService.class));
 
         Map<String, Object> krAll = route.notes(true, "KR");
         assertThat(krAll).containsEntry("market", "KR").containsEntry("referenceDate", "2026-10-08");

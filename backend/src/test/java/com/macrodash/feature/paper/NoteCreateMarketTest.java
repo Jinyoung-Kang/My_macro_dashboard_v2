@@ -43,7 +43,8 @@ class NoteCreateMarketTest {
 
     private PaperFrameworkController route(Instant now, PaperConfig config) {
         NoteService notes = new NoteService(store, settings, Clock.fixed(now, ZoneOffset.UTC));
-        return new PaperFrameworkController(mock(FrameworkService.class), notes, new PaperMarkets(store, reader), config);
+        return new PaperFrameworkController(mock(FrameworkService.class), notes, new PaperMarkets(store, reader), config,
+                mock(FrameGraphService.class));
     }
 
     private static PaperFrameworkController.NoteRequest request(String kind, String asOf, String market) {

@@ -1265,6 +1265,21 @@
     },
     {
       "m": "GET",
+      "p": "/api/paper/framework/graph"
+    },
+    {
+      "m": "POST",
+      "p": "/api/paper/framework/graph",
+      "body": {
+        "changelog": "str",
+        "baseRev": "int",
+        "boundaryAck": "bool"
+      },
+      "mutating": true,
+      "fuzz": false
+    },
+    {
+      "m": "GET",
       "p": "/api/paper/framework/proposals"
     },
     {

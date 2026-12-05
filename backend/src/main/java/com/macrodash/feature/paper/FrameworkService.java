@@ -2,6 +2,7 @@ package com.macrodash.feature.paper;
 
 import com.macrodash.Kst;
 import com.macrodash.feature.ai.AiService;
+import com.macrodash.store.FrameGraphStore;
 import com.macrodash.store.PaperStore;
 import com.macrodash.store.PaperStore.FrameworkProposal;
 import com.macrodash.store.PaperStore.FrameworkVersion;
@@ -151,6 +152,14 @@ public class FrameworkService {
     private final ReentrantLock writing = new ReentrantLock();
     /** 제안 버튼을 두 번 눌러 두 번 과금되지 않게. */
     private final ReentrantLock proposing = new ReentrantLock();
+    /** 프레임 그래프의 저장소(ADR 0057) — 판이 올라 규칙이 지워지면 그래프에서도 뺍니다. 시험용 생성자로 만들면 null(그래프를 건드리지 않음). */
+    private FrameGraphStore graphs;
+
+    /** 그래프 저장소를 잇습니다(스프링이 부름 — 생성자 서명을 바꾸지 않으려고 따로 받음). */
+    @Autowired(required = false)
+    void setGraphStore(FrameGraphStore graphs) {
+        this.graphs = graphs;
+    }
 
     @Autowired
     public FrameworkService(PaperStore store, AiService ai, PaperSettingsService settings, PaperApiCalls calls,
@@ -834,10 +843,15 @@ public class FrameworkService {
         JsonNode settingsBody = settingsBody();
         String rendered = render(body, version, settingsBody);
         int est = tokensEst(rendered);
-        if (!store.insertFrameworkVersionIfAbsent(new FrameworkVersion(version, body, rendered, est, changelog,
-                sourceProposalId, null))) {
-            throw new IllegalStateException("프레임 v" + version + "이 그사이 생겼습니다 — 다시 시도하세요");
-        }
+        // 판과 그래프 정리를 한 트랜잭션으로 — 규칙이 지워진 판만 생기고 그래프에 그 노드가 남는 일이 없게(ADR 0057, 명세 §3-3의 6).
+        store.atomically(() -> {
+            if (!store.insertFrameworkVersionIfAbsent(new FrameworkVersion(version, body, rendered, est, changelog,
+                    sourceProposalId, null))) {
+                throw new IllegalStateException("프레임 v" + version + "이 그사이 생겼습니다 — 다시 시도하세요");
+            }
+            pruneGraph(version, body);
+            return null;
+        });
         boolean over = overBudget(est, settingsBody);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
@@ -847,6 +861,30 @@ public class FrameworkService {
         out.put("warning", over ? "렌더링이 약 " + est + "토큰으로 예산(" + tokenBudget(settingsBody)
                 + "토큰, 설정 frameworkTokenBudget)을 넘습니다 — 저장은 했습니다(F4)" : null);
         return out;
+    }
+
+    /**
+     * 새 프레임 판에 없는 노드(지워진 규칙·원칙)와 그 노드에 닿은 링크를 그래프에서 뺀 새 그래프 판을 만듭니다. 뺄 것이 없거나 그래프 표·판이
+     * 없으면 아무것도 하지 않습니다(그래프 판 번호 그대로). 부르는 쪽의 트랜잭션 안에서 돕니다.
+     */
+    private void pruneGraph(int version, JsonNode body) {
+        if (graphs == null || !graphs.ready()) {
+            return;
+        }
+        FrameGraphStore.Rev now = graphs.current().orElse(null);
+        if (now == null) {
+            return;
+        }
+        ObjectNode pruned = FrameGraph.pruned(now.body(), body, version);
+        if (pruned == null) {
+            return;
+        }
+        String map = FrameGraph.renderMap(pruned, body);
+        if (!graphs.insertIfAbsent(new FrameGraphStore.Rev(now.rev() + 1, version, pruned, FrameGraph.hash(pruned), map, tokensEst(map),
+                "프레임 v" + version + "에서 지워진 노드와 그 링크를 뺌(자동)", null, null))) {
+            throw new IllegalStateException("그래프 rev " + (now.rev() + 1) + "이 그사이 생겼습니다 — 다시 시도하세요");
+        }
+        log.info("프레임 그래프 rev {} → {}(프레임 v{}에서 지워진 노드를 뺌)", now.rev(), now.rev() + 1, version);
     }
 
     // ------------------------------------------------------------------ 제안 → 승인(F2·F7)

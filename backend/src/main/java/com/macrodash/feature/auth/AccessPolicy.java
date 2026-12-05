@@ -151,6 +151,8 @@ public final class AccessPolicy {
                 "GET /api/paper/framework/proposals", "POST /api/paper/framework/proposals",
                 "POST /api/paper/framework/proposals/{id}/approve", "POST /api/paper/framework/proposals/{id}/reject",
                 "GET /api/paper/notes", "POST /api/paper/notes", "DELETE /api/paper/notes/{id}");
+        //    프레임 그래프(ADR 0057) — 프레임 본문 옆의 분류·링크·주제 요약과 노드별 인용 수. 펼치기를 켠 계좌가 있으면 저장이 그 계좌의 입력을 바꿈
+        owner("GET /api/paper/framework/graph", "POST /api/paper/framework/graph");
         //    주간 복기(2단계 D) — 지난 결정과 그 뒤 가격의 대조, 수동 실행은 Claude를 부름(비용)·프레임 제안을 낼 수 있음(승인은 위 경로)
         owner("GET /api/paper/reviews", "GET /api/paper/reviews/{weekEnding}", "POST /api/paper/reviews/run");
     }
