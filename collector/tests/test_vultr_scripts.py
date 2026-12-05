@@ -2311,7 +2311,6 @@ for _ in $(seq 1 512); do printf '  %s\\n' "$line"; done
 """
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1045 — tailscale version | head -n 1이 pipefail 아래에서 SIGPIPE를 실패로 봄(수정 전)")
 def test_inventory는_tailscale이_첫_줄_뒤에_더_써도_호스트_구역을_읽는다(inv, fakes):
     tools._write_exec(fakes[0] / "tailscale", _FAKE_TAILSCALE_LONG)
 
