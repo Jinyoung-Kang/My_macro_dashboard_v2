@@ -177,8 +177,9 @@ host_lines() {
     printf 'runtime\tdocker\t%s\t-\n' "${v#v}"
     v="$(docker compose version --short)" || return 14
     printf 'runtime\tcompose\t%s\t-\n' "${v#v}"
-    v="$(tailscale version | head -n 1)" || return 15
-    printf 'runtime\ttailscale\t%s\t-\n' "$v"
+    # 첫 줄만 씁니다 — head로 자르면 head가 먼저 닫을 때 tailscale이 SIGPIPE로 끝나 pipefail이 실패로 봅니다(QA-1045). 다 읽은 뒤 자릅니다.
+    v="$(tailscale version)" || return 15
+    printf 'runtime\ttailscale\t%s\t-\n' "${v%%$'\n'*}"
     container_script | sh -s -- os-release || true      # 호스트의 os 줄(선택 — 못 읽어도 호스트 구역은 그대로)
 }
 
