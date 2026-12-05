@@ -364,6 +364,31 @@ class FreeTimingDecisionTest {
     }
 
     @Test
+    @DisplayName("재실행 대조 도구(FrameReplay)가 보내는 요청은 운영 경로가 보낸 것과 같다 — 미국 계좌1의 자유 시점 판·이어받기 정기 결정을 가짜 API "
+            + "서버가 받은 요청 본문으로 견줌(모델·시스템 블록·패킷·스키마·effort·출력 한도 — 본문 전체)")
+    void frameReplayToolSendsWhatThePipelineSends() {
+        active(PaperBooks.CLAUDE);
+        ((ObjectNode) store.settings.body().get("claude")).put("freeTiming", true);
+        ((ObjectNode) store.settings.body()).put("continuity", true);
+        answerJson(decision(buy("AAA", 5, "AT_MINUTE", "10:47")));
+        Decision d = service().decide(MON, RuleBookService.SCHEDULED, true);
+        JsonNode sent = requests.get(requests.size() - 1);
+
+        AiService ai = new AiService(240, 60, 180);
+        ReflectionTestUtils.setField(ai, "anthropicKey", KEY);
+        ReflectionTestUtils.setField(ai, "anthropicBaseUrl", baseUrl);
+        FrameworkService.Frame frame = new FrameworkService.Frame(d.frameworkVersion(), "ACTIVE", "", FrameworkService.interimBody(MAPPER),
+                "", 0, "", null, null);
+        answerJson(decision(buy("AAA", 5, "AT_MINUTE", "10:47")));
+        FrameReplay.send(ai, MAPPER, Clock.fixed(NOW, ZoneOffset.UTC), 240, frame, store.settings.body(), store.settings.version(),
+                new FrameReplay.Case(d.id(), d.bookCode(), d.kind(), d.packetText(), d.packetHash()), FrameReplay.Arm.FULL);
+
+        assertThat(requests).hasSize(2);
+        assertThat(requests.get(1)).as("요청 본문 전체").isEqualTo(sent);
+        assertThat(com.macrodash.Golden.systemText(sent)).contains("## 이어받기(고정)");
+    }
+
+    @Test
     @DisplayName("계좌1: claude.freeTiming을 켠 정기 결정은 켠 판(계좌2와 같은 스키마·고정 문단, 투자 성향 절 없음) — 지정 시각 주문이 다음 세션 하루짜리, "
             + "받는 가장 이른 분은 개장 10분 뒤(09:40 ET — 09:39는 MALFORMED). 끈 판 응답 시점(NEXT_OBSERVATION)·시가(NEXT_OPEN — 판 ft-2부터)·종가(NEXT_CLOSE — "
             + "판 ft-3부터, ADR 0050)는 켠 판 스키마가 받지 않음. 기존 장중 확인(종류 CHECKPOINT)은 스위치가 켜져 있어도 끈 판 파이프라인")
