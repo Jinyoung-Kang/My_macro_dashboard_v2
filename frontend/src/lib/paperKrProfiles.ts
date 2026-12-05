@@ -72,6 +72,19 @@ const KR_STOP_WATCH_LABELS = { OFF: "끔(OFF — 밤 스탑만)", SHADOW: "기�
 /** 장중 감시 스탑 체결의 장중 기록 스위치(kr.stopWatch.fill — ADR 0045)의 지금 값 이름표. */
 const KR_STOP_FILL_LABELS = { OFF: "끔(OFF — 밤 장부)", SHADOW: "대조만(SHADOW — 밤 장부)", ON: "켬(ON — 장중 기록)" };
 
+/** 프레임 조건부 펼치기 스위치(kr.frameActivation — ADR 0057 단계 3)의 지금 값 이름표. */
+const KR_FRAME_ACTIVATION_LABELS = { OFF: "끔(OFF — 지금 그대로)", SHADOW: "기록만(SHADOW — 지금 그대로 보냄)", ON: "켬(ON — 지정한 계좌만 지도 모드)" };
+
+/** 펼치기를 켰을 때 지도 모드로 보내는 한국 계좌(kr.frameActivationBook)의 이름표. */
+const KR_FRAME_ACTIVATION_BOOK_LABELS = { NONE: "없음(NONE)", kr_claude: "Claude 계좌1", kr_claude2: "Claude 계좌2" };
+
+/** 한국 프레임 펼치기 설정 행 — 두 Claude 계좌가 같은 키를 씁니다(예산은 두 시장 공유). */
+const KR_FRAME_ACTIVATION_SETTINGS: AccountProfile["settings"] = [
+  { key: "kr.frameActivation", label: "프레임 조건부 펼치기(한국 Claude 계좌의 모든 호출)", labels: KR_FRAME_ACTIVATION_LABELS },
+  { key: "kr.frameActivationBook", label: "펼치기를 켰을 때 지도 모드로 보내는 계좌(하나만)", labels: KR_FRAME_ACTIVATION_BOOK_LABELS },
+  { key: "frameActivationTokenBudget", label: "펼치기 예산(두 시장 공유 — 조건·연결로 더 싣는 규칙)", unit: "토큰" },
+];
+
 /** 한국 장중 판단 설정 행(자유 시점 판을 켠 Claude 계좌만 읽음) — 두 Claude 계좌가 같은 키를 씁니다. intradayEffort는 두 시장 공용이고 없으면 effort입니다. */
 const KR_INTRADAY_SETTINGS: AccountProfile["settings"] = [
   { key: "kr.intradayMaxPerSession", label: "장중 판단 최대(세션당, 켠 판)", unit: "회" },
@@ -226,6 +239,7 @@ export const KR_ACCOUNT_PROFILES: Readonly<Record<string, AccountProfile>> = {
       { key: "kr.intradayValues", label: "장중 판단 값 채우기(남긴 조건의 값과 출처 — 이어받기를 켠 계좌만)" },
       { key: "kr.intradaySkipUnchanged", label: "달라진 것이 없으면 고정·보장 장중 판단 건너뛰기(값 채우기를 켠 계좌만)" },
       { key: "kr.frameRefs", label: "결정 응답에 근거로 쓴 원칙·규칙 번호 적기(기록만 — 이어받기를 켠 계좌만)" },
+      ...KR_FRAME_ACTIVATION_SETTINGS,
       ...KR_INTRADAY_SETTINGS,
       { key: "apiDailyCallCap", label: "하루 호출 상한(두 시장 공유)", unit: "회" },
       { key: "kr.maxWeightStockPct", label: "종목 비중 상한", unit: "%" },
@@ -299,6 +313,7 @@ export const KR_ACCOUNT_PROFILES: Readonly<Record<string, AccountProfile>> = {
       { key: "kr.intradayValues", label: "장중 판단 값 채우기(남긴 조건의 값과 출처 — 이어받기를 켠 계좌만)" },
       { key: "kr.intradaySkipUnchanged", label: "달라진 것이 없으면 고정·보장 장중 판단 건너뛰기(값 채우기를 켠 계좌만)" },
       { key: "kr.frameRefs", label: "결정 응답에 근거로 쓴 원칙·규칙 번호 적기(기록만 — 이어받기를 켠 계좌만)" },
+      ...KR_FRAME_ACTIVATION_SETTINGS,
       ...KR_INTRADAY_SETTINGS,
       { key: "model", label: "모델(두 시장 공용)" },
       { key: "kr.decisionTimeKst", label: "결정 시각(KST, 계좌1과 같음)" },

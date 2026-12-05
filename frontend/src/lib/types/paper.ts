@@ -1955,6 +1955,51 @@ export interface PaperFrameGraphResponse {
   revs?: { rev: number; baseVersion: number; mapTokensEst: number; changelog: string; sourceProposalId: number | null; createdAtKst: string | null }[];
   usage?: Record<string, PaperFrameNodeUsage>;
   textRefs?: { from: string; to: string }[];
+  /** 지도 모드로 가는 계좌가 있어(펼치기 ON + 계좌 지정) 그래프 저장이 그 계좌의 입력을 바꾸는가 — true면 저장에 확인 값(`boundaryAck`)이 필요합니다. */
+  boundaryAckRequired?: boolean;
+  /** 조건부 펼치기(ADR 0057 단계 3)의 보고 — 읽기만 하는 자료입니다. 옛 백엔드는 보내지 않습니다. */
+  activation?: PaperFrameActivation | null;
+}
+
+/** 펼치기 보고 — 시장별 스위치, 계좌 × 호출 종류의 미리보기(지금 프레임·지금 그래프), 그림자 기록의 집계. */
+export interface PaperFrameActivation {
+  /** 시장별 스위치 값(OFF·SHADOW·ON)과 지도 모드로 가는 계좌(없으면 NONE). */
+  markets?: { market: string; mode: string; book: string }[];
+  /** 펼치기 예산(어림 토큰 — 설정 frameActivationTokenBudget). */
+  budget?: number;
+  preview?: PaperFrameActivationPreview[];
+  shadow?: { records: number; limit: number; rows: PaperFrameActivationRecall[] };
+}
+
+/** 한 계좌·호출 종류의 미리보기 — 어림 토큰은 글자 수로 센 값이라 실제 사용량보다 낮습니다. */
+export interface PaperFrameActivationPreview {
+  book: string;
+  /** DECISION(정기 결정)·INTRADAY(장중 판단). */
+  call: string;
+  freeTiming?: boolean;
+  fullTokensEst: number;
+  mapTokensEst: number;
+  /** 늘 전문으로 싣는 규칙 수(원칙 제외). */
+  core: number;
+  triggered: number;
+  linked: number;
+  /** 제목만 싣는 규칙 수. */
+  stubs: number;
+  /** 예산을 넘어 전문으로 싣지 못한 규칙 수. */
+  cut: number;
+  /** 범위(시장·호출 종류)가 맞지 않아 전문에서 빠진 규칙 수. */
+  outOfScope: number;
+}
+
+/** 한 계좌·호출 종류의 그림자 기록 집계 — 적힌 번호 가운데 지도 모드였어도 전문으로 실렸을 수(`covered`). */
+export interface PaperFrameActivationRecall {
+  book: string;
+  call: string;
+  decisions: number;
+  citingDecisions: number;
+  cited: number;
+  covered: number;
+  uncovered: { node: string; count: number }[];
 }
 
 /** POST /api/paper/framework/graph — 그래프 수동 편집의 결과. 표가 없으면 `ok:false`와 `graphReady:false`. */

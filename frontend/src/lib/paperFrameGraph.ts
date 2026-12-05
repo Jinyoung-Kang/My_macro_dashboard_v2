@@ -308,3 +308,147 @@ export function frameGraphDraftCheck(json: string, changelog: string): FrameGrap
   }
   return { body, errors, canSave: errors.length === 0, counts };
 }
+
+/** 펼치기 스위치 값의 화면 이름(설정 frameActivation·kr.frameActivation). 모르는 값은 받은 글자 그대로. */
+export const FRAME_ACTIVATION_MODE_LABELS: Record<string, string> = {
+  OFF: "끔(OFF)",
+  SHADOW: "기록만(SHADOW)",
+  ON: "켬(ON)",
+};
+
+const FRAME_BOOK_LABELS: Record<string, string> = {
+  claude: "미국 Claude 계좌1",
+  claude2: "미국 Claude 계좌2",
+  kr_claude: "한국 Claude 계좌1",
+  kr_claude2: "한국 Claude 계좌2",
+};
+
+/** 그림자 기록 줄에 적는 '전문이 아니었을 번호'의 수 — 나머지는 '외 N개'. */
+const UNCOVERED_SHOWN = 8;
+
+/** 펼치기 보고의 한 줄(이름·값·덧붙임). */
+export interface FrameActivationLine {
+  key: string;
+  label: string;
+  value: string;
+  note?: string;
+}
+
+/** 펼치기 보고의 화면 모양 — 시장별 스위치 줄, 예산, 미리보기 줄, 그림자 기록 줄. */
+export interface FrameActivationReport {
+  markets: FrameActivationLine[];
+  /** 지도 모드로 보내는 계좌가 하나라도 있는가(스위치 ON + 계좌 지정). */
+  mapping: boolean;
+  budget: number | null;
+  preview: FrameActivationLine[];
+  shadow: FrameActivationLine[];
+  /** 읽은 그림자 기록 수와 상한(서버가 보내지 않으면 null). */
+  shadowRecords: number | null;
+  shadowLimit: number | null;
+}
+
+const COUNT_TEXT = (value: number) => value.toLocaleString("ko-KR");
+
+function int(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+function bookCallLabel(book: string, call: string): string {
+  return `${FRAME_BOOK_LABELS[book] ?? book} · ${FRAME_CALL_LABELS[call] ?? call}`;
+}
+
+/**
+ * 펼치기 보고(GET /api/paper/framework/graph의 `activation`)를 화면 줄로 — 응답을 그대로 믿지 않고, 숫자가 아닌 칸이 있는 줄은 뺍니다(없는 숫자를
+ * 만들지 않음). 보고가 없으면(옛 백엔드) null.
+ *
+ * <ul>
+ *   <li>미리보기: `전체 로드 어림 A토큰 → 지도 모드 어림 B토큰(차이)`와 전문·연결·제목만·예산 초과·범위 밖 규칙 수</li>
+ *   <li>그림자 기록: 결정 수와, 근거 번호를 적은 결정이 있으면 적힌 번호 가운데 지도 모드였어도 전문이었을 수 — 적은 결정이 없으면 비율을 적지 않습니다</li>
+ * </ul>
+ */
+export function frameActivationReport(activation: unknown): FrameActivationReport | null {
+  if (typeof activation !== "object" || activation === null) return null;
+  const source = activation as Record<string, unknown>;
+  const markets: FrameActivationLine[] = [];
+  let mapping = false;
+  for (const row of list(source.markets)) {
+    const market = text(row.market);
+    const mode = text(row.mode);
+    if (!market || !mode) continue;
+    const book = text(row.book) ?? "NONE";
+    const chosen = book !== "NONE";
+    if (mode === "ON" && chosen) mapping = true;
+    markets.push({
+      key: market,
+      label: `${FRAME_MARKET_LABELS[market] ?? market} 펼치기`,
+      value: FRAME_ACTIVATION_MODE_LABELS[mode] ?? mode,
+      note:
+        mode === "ON"
+          ? chosen
+            ? `지도 모드로 보내는 계좌: ${FRAME_BOOK_LABELS[book] ?? book} — 그 시장의 다른 Claude 계좌는 지금 그대로 보내고 기록만 남깁니다.`
+            : "지도 모드로 보내는 계좌가 없습니다(NONE) — 기록만 남기는 것과 같습니다."
+          : mode === "SHADOW"
+            ? "지금 그대로 보내고, 켰다면 무엇을 전문으로 실었을지만 결정마다 기록합니다."
+            : "그래프를 읽지 않습니다(지금 그대로).",
+    });
+  }
+  const preview: FrameActivationLine[] = [];
+  for (const row of list(source.preview)) {
+    const book = text(row.book);
+    const call = text(row.call);
+    const full = int(row.fullTokensEst);
+    const map = int(row.mapTokensEst);
+    const counts = [row.core, row.triggered, row.linked, row.stubs, row.cut, row.outOfScope].map(int);
+    if (!book || !call || full === null || map === null || counts.some((value) => value === null)) continue;
+    const [core, triggered, linked, stubs, cut, outOfScope] = counts as number[];
+    const diff = map - full;
+    const expanded = triggered + linked;
+    preview.push({
+      key: `${book} ${call}`,
+      label: bookCallLabel(book, call),
+      value: `전체 로드 어림 ${COUNT_TEXT(full)}토큰 → 지도 모드 어림 ${COUNT_TEXT(map)}토큰(${diff > 0 ? "+" : diff < 0 ? "−" : "±"}${COUNT_TEXT(Math.abs(diff))})`,
+      note: `늘 싣는 규칙 ${COUNT_TEXT(core)} · 조건·연결로 실은 규칙 ${COUNT_TEXT(expanded)} · 제목만 ${COUNT_TEXT(stubs)} · 예산 초과 ${COUNT_TEXT(cut)} · 범위 밖 ${COUNT_TEXT(outOfScope)}`,
+    });
+  }
+  const shadowSource = typeof source.shadow === "object" && source.shadow !== null ? (source.shadow as Record<string, unknown>) : {};
+  const shadow: FrameActivationLine[] = [];
+  for (const row of list(shadowSource.rows)) {
+    const book = text(row.book);
+    const call = text(row.call);
+    const decisions = int(row.decisions);
+    const citing = int(row.citingDecisions);
+    const cited = int(row.cited);
+    const covered = int(row.covered);
+    if (!book || !call || decisions === null || citing === null || cited === null || covered === null || covered > cited) continue;
+    const uncovered = list(row.uncovered)
+      .map((one) => ({ node: text(one.node), count: int(one.count) }))
+      .filter((one): one is { node: string; count: number } => one.node !== null && one.count !== null && one.count > 0);
+    let note: string;
+    if (cited === 0) {
+      note = "근거 번호를 적은 결정이 없어 비율을 셀 수 없습니다(인용 칸을 켠 한국 정기 결정만 번호를 적습니다).";
+    } else {
+      const percent = Math.round((covered / cited) * 100);
+      note = `적힌 번호 ${COUNT_TEXT(cited)}개 가운데 지도 모드였어도 전문 ${COUNT_TEXT(covered)}개(${percent}%)`;
+      if (uncovered.length > 0) {
+        const shown = uncovered.slice(0, UNCOVERED_SHOWN).map((one) => `${one.node} ×${COUNT_TEXT(one.count)}`).join(" · ");
+        const rest = uncovered.length - UNCOVERED_SHOWN;
+        note += ` — 전문이 아니었을 번호: ${shown}${rest > 0 ? ` 외 ${COUNT_TEXT(rest)}개` : ""}`;
+      }
+    }
+    shadow.push({
+      key: `${book} ${call}`,
+      label: bookCallLabel(book, call),
+      value: `결정 ${COUNT_TEXT(decisions)}건 · 근거 번호를 적은 결정 ${COUNT_TEXT(citing)}건`,
+      note,
+    });
+  }
+  return {
+    markets,
+    mapping,
+    budget: int(source.budget),
+    preview,
+    shadow,
+    shadowRecords: int(shadowSource.records),
+    shadowLimit: int(shadowSource.limit),
+  };
+}

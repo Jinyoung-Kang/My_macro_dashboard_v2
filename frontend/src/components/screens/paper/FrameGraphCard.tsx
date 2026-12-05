@@ -10,6 +10,7 @@ import { endpoints } from "@/lib/endpoints";
 import { formatKst } from "@/lib/format";
 import { PAPER_SOURCES } from "@/lib/paper";
 import {
+  frameActivationReport,
   frameGraphDraftCheck,
   type FrameGraphEngineView,
   type FrameGraphLinkView,
@@ -33,6 +34,8 @@ const COUNT = (value: number) => value.toLocaleString("ko-KR");
  * 프레임 그래프 카드(ADR 0057 단계 2) — 그래프 문서를 엔진 → 주제 → 원칙·규칙 노드로 묶어 보이고(노드마다 나가는 링크와 기본값과 다른 점),
  * 그래프 판 이력과 수동 편집(JSON)을 둡니다. 그래프는 프레임 본문(문장)과 따로 판이 올라가고, 저장해도 프레임 판 번호와 Claude가 읽는 글은 그대로입니다
  * (그래프를 읽는 렌더링은 조건부 펼치기를 켠 계좌뿐 — 카드에 그대로 적음). 엔진 이름과 규칙 수는 프레임 본문에서 받습니다.
+ * 단계 3: 조건부 펼치기의 스위치 값·미리보기(계좌 × 호출 종류의 어림 토큰)·그림자 기록 집계를 읽기 전용으로 보이고, 지도 모드로 가는 계좌가 있는 동안의
+ * 저장은 '그 계좌의 입력이 바뀜'을 확인받습니다(서버의 boundaryAck).
  */
 export function FrameGraphCard({
   graph,
@@ -79,6 +82,8 @@ function Body({
   // 응답을 그대로 믿지 않습니다 — 지도 글이 없는 응답(옛 백엔드·어긋난 값)에도 카드는 그려집니다.
   const mapLength = typeof current?.mapRendered === "string" ? current.mapRendered.length : 0;
   const behind = current !== null && typeof data.frameVersion === "number" && current.baseVersion !== data.frameVersion;
+  const report = frameActivationReport(data.activation);
+  const mapping = data.boundaryAckRequired === true;
   const summary: PropertyItem[] = [
     {
       label: "그래프 판",
@@ -106,10 +111,16 @@ function Body({
   return (
     <div className="space-y-3">
       <PropertyList items={summary} dense />
-      <p className="text-caption text-text-2">
-        그래프는 분류와 관계의 기록입니다 — 저장해도 프레임 판 번호와 Claude가 읽는 글은 그대로이고, 조건부 펼치기를 켠 계좌가 생기기 전에는 어떤 결정의
-        입력에도 들어가지 않습니다.
-      </p>
+      {mapping ? (
+        <Callout tone="warn">
+          지도 모드로 보내는 계좌가 있습니다 — 그래프를 저장하면 그 계좌가 읽는 글이 다음 호출부터 바뀝니다(실험 조건의 경계). 프레임 판 번호는 그대로입니다.
+        </Callout>
+      ) : (
+        <p className="text-caption text-text-2">
+          그래프는 분류와 관계의 기록입니다 — 저장해도 프레임 판 번호와 Claude가 읽는 글은 그대로이고, 조건부 펼치기를 켠 계좌가 생기기 전에는 어떤 결정의
+          입력에도 들어가지 않습니다.
+        </p>
+      )}
       {outline.empty ? (
         <p className="text-sm text-text-3">
           그래프가 비어 있습니다 — 모든 원칙·규칙이 기본값(늘 전문·두 시장·모든 호출)이고 주제·링크가 없습니다.
@@ -147,8 +158,57 @@ function Body({
           </ul>
         )}
       </DetailFold>
+      {report ? <ActivationFold report={report} /> : null}
       <GraphEdit data={data} onSaved={onSaved} />
     </div>
+  );
+}
+
+/**
+ * 조건부 펼치기의 보고(읽기만) — 시장별 스위치, 계좌 × 호출 종류의 미리보기, 그림자 기록 집계. 스위치는 설정 화면에서 시장별로 따로 저장합니다
+ * (여기서는 바꾸지 않음). 어림 토큰은 글자 수로 센 값이라 실제 사용량보다 낮습니다 — 줄끼리 견주는 데만 씁니다.
+ */
+function ActivationFold({ report }: { report: ReturnType<typeof frameActivationReport> & object }) {
+  const switches: PropertyItem[] = [
+    ...report.markets.map((line) => ({ label: line.label, key: line.key, value: line.value, note: line.note })),
+    {
+      label: "펼치기 예산",
+      value: report.budget === null ? null : `어림 ${COUNT(report.budget)}토큰`,
+      emptyReason: "서버가 보내지 않음",
+      note: "조건·연결로 더 싣는 규칙의 합 — 넘는 규칙은 제목만 싣고 기록에 남깁니다.",
+    },
+  ];
+  return (
+    <DetailFold summary="조건부 펼치기 — 스위치·미리보기·그림자 기록" desktopTarget>
+      <div className="mt-2 space-y-3">
+        <PropertyList items={switches} dense />
+        <section aria-label="펼치기 미리보기">
+          <h4 className="text-sm font-semibold text-text">미리보기(지금 프레임·지금 그래프)</h4>
+          <p className="mt-0.5 text-caption text-text-2">
+            지도 모드로 보냈다면 글이 얼마나 되는지입니다 — 어림 토큰은 글자 수로 센 값이라 실제 사용량보다 낮습니다. 지도는 더해지는 글이라, 호출 종류나
+            조건으로 내린 규칙이 있어야 줄어듭니다.
+          </p>
+          {report.preview.length === 0 ? (
+            <p className="mt-1 text-sm text-text-3">미리보기가 없습니다.</p>
+          ) : (
+            <PropertyList items={report.preview.map((line) => ({ label: line.label, key: line.key, value: line.value, note: line.note }))} dense />
+          )}
+        </section>
+        <section aria-label="펼치기 그림자 기록">
+          <h4 className="text-sm font-semibold text-text">그림자 기록</h4>
+          <p className="mt-0.5 text-caption text-text-2">
+            {`기록만(SHADOW)이나 켬(ON)인 동안 결정마다 남긴 것${
+              report.shadowRecords === null ? "" : ` — 최근 ${COUNT(report.shadowRecords)}건${report.shadowLimit !== null ? `(많아도 ${COUNT(report.shadowLimit)}건까지)` : ""}`
+            }. 응답이 근거로 적은 번호가 지도 모드였어도 전문으로 실렸을지를 봅니다.`}
+          </p>
+          {report.shadow.length === 0 ? (
+            <p className="mt-1 text-sm text-text-3">아직 그림자 기록이 없습니다.</p>
+          ) : (
+            <PropertyList items={report.shadow.map((line) => ({ label: line.label, key: line.key, value: line.value, note: line.note }))} dense />
+          )}
+        </section>
+      </div>
+    </DetailFold>
   );
 }
 
@@ -237,8 +297,11 @@ function GraphEdit({ data, onSaved }: { data: PaperFrameGraphResponse; onSaved: 
   const current = data.current ?? null;
   const [draft, setDraft] = useState<{ baseRev: number; json: string; changelog: string } | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // 지도 모드로 가는 계좌가 있으면 이 저장이 그 계좌의 입력을 바꿉니다 — 확인 칸을 눌러야 저장하고, 서버에도 확인 값을 보냅니다(없으면 400).
+  const boundary = data.boundaryAckRequired === true;
+  const [acked, setAcked] = useState(false);
   const save = useAsyncAction(
-    (payload: { body: unknown; changelog: string; baseRev: number }) => apiPost<PaperFrameGraphSaveResult>(endpoints.paper.saveFrameGraph, payload),
+    (payload: { body: unknown; changelog: string; baseRev: number; boundaryAck?: boolean }) => apiPost<PaperFrameGraphSaveResult>(endpoints.paper.saveFrameGraph, payload),
     "그래프를 저장하지 못했습니다.",
   );
   const saved = save.result;
@@ -251,6 +314,7 @@ function GraphEdit({ data, onSaved }: { data: PaperFrameGraphResponse; onSaved: 
             if (!current) return;
             setDraft({ baseRev: current.rev, json: JSON.stringify(current.body, null, 2), changelog: "" });
             setConfirming(false);
+            setAcked(false);
           }}
           disabled={!current}
         >
@@ -259,7 +323,9 @@ function GraphEdit({ data, onSaved }: { data: PaperFrameGraphResponse; onSaved: 
         {saved && (
           <Callout tone={saved.ok ? "neutral" : "warn"}>
             {saved.ok
-              ? `그래프 rev ${saved.rev ?? "—"}로 저장했습니다 — 프레임 판 번호와 Claude가 읽는 글은 그대로입니다.`
+              ? boundary
+                ? `그래프 rev ${saved.rev ?? "—"}로 저장했습니다 — 지도 모드 계좌가 읽는 글은 다음 호출부터 이 판을 따릅니다(프레임 판 번호는 그대로).`
+                : `그래프 rev ${saved.rev ?? "—"}로 저장했습니다 — 프레임 판 번호와 Claude가 읽는 글은 그대로입니다.`
               : "그래프 표가 없어 저장하지 못했습니다."}
           </Callout>
         )}
@@ -274,10 +340,17 @@ function GraphEdit({ data, onSaved }: { data: PaperFrameGraphResponse; onSaved: 
     setDraft((value) => (value ? { ...value, ...patch } : value));
     // 확인을 연 뒤 또 고치면 확인을 닫습니다 — 확인한 내용과 저장할 내용이 달라지지 않게.
     setConfirming(false);
+    setAcked(false);
   };
   const submit = async () => {
-    const ok = await save.run({ body: check.body, changelog: draft.changelog.trim(), baseRev: draft.baseRev });
+    const ok = await save.run({
+      body: check.body,
+      changelog: draft.changelog.trim(),
+      baseRev: draft.baseRev,
+      ...(boundary ? { boundaryAck: true } : {}),
+    });
     setConfirming(false);
+    setAcked(false);
     if (ok) setDraft(null);
     // 실패해도 다시 읽습니다 — 다른 창에서 그래프 판이 생겨 거절됐으면 아래 안내가 뜹니다(편집본은 그대로).
     onSaved();
@@ -321,13 +394,22 @@ function GraphEdit({ data, onSaved }: { data: PaperFrameGraphResponse; onSaved: 
         <div className="flex flex-col gap-3 rounded-control border border-warn/30 bg-warn-tint px-4 py-3">
           <p className="text-sm leading-relaxed text-warn">
             {`새 그래프 판으로 저장할까요? ${check.counts ? `주제 ${COUNT(check.counts.topics)}개 · 노드 ${COUNT(check.counts.nodes)}개 · 링크 ${COUNT(check.counts.links)}개. ` : ""}`}
-            프레임 판 번호와 Claude가 읽는 글은 그대로입니다. 번호·주제·순환 검사는 서버가 하고, 거절되면 아무것도 저장되지 않습니다.
+            {boundary
+              ? "지도 모드로 보내는 계좌가 있어, 저장하면 그 계좌가 읽는 글이 다음 호출부터 바뀝니다(실험 조건의 경계 — ADR 0018에 적을 일). 프레임 판 번호는 그대로입니다. "
+              : "프레임 판 번호와 Claude가 읽는 글은 그대로입니다. "}
+            번호·주제·순환 검사는 서버가 하고, 거절되면 아무것도 저장되지 않습니다.
           </p>
+          {boundary && (
+            <label className="flex items-start gap-2 text-sm text-warn">
+              <input type="checkbox" checked={acked} onChange={(event) => setAcked(event.target.checked)} className="mt-1" />
+              이 저장이 지도 모드 계좌의 입력을 바꾸는 것을 확인했습니다
+            </label>
+          )}
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" onClick={() => void submit()} disabled={save.busy}>
+            <Button variant="primary" onClick={() => void submit()} disabled={save.busy || (boundary && !acked)}>
               {save.busy ? "저장 중…" : "저장 확인"}
             </Button>
-            <Button onClick={() => setConfirming(false)} disabled={save.busy}>취소</Button>
+            <Button onClick={() => { setConfirming(false); setAcked(false); }} disabled={save.busy}>취소</Button>
           </div>
         </div>
       ) : (

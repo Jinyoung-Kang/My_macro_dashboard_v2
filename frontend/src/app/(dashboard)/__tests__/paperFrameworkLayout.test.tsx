@@ -231,6 +231,81 @@ describe("프레임 탭 재배치 — 목차·본문", () => {
     expect(calls().filter((path) => path === "/api/paper/framework/graph")).toHaveLength(3);
   });
 
+  it("조건부 펼치기 보고(ADR 0057 단계 3): 스위치·예산·미리보기·그림자 기록을 접이 구역에 — 보고가 없는 응답(옛 백엔드)에는 구역이 없고 저장 안내는 그대로", async () => {
+    reads["/api/paper/framework/graph"] = () =>
+      Promise.resolve({
+        ...GRAPH,
+        boundaryAckRequired: false,
+        activation: {
+          markets: [{ market: "US", mode: "OFF", book: "NONE" }, { market: "KR", mode: "SHADOW", book: "NONE" }],
+          budget: 8000,
+          preview: [
+            { book: "kr_claude2", call: "DECISION", freeTiming: true, fullTokensEst: 1200, mapTokensEst: 1350, core: 10, triggered: 2, linked: 1, stubs: 3, cut: 0, outOfScope: 4 },
+          ],
+          shadow: { records: 5, limit: 500, rows: [{ book: "kr_claude2", call: "DECISION", decisions: 5, citingDecisions: 2, cited: 4, covered: 3, uncovered: [{ node: "E1-R2", count: 1 }] }] },
+        },
+      });
+    const view = render(<FrameworkSection />);
+    await waitFor(() => expect(document.getElementById("paper-frame-graph")).toBeTruthy());
+    const card = document.getElementById("paper-frame-graph") as HTMLElement;
+    await waitFor(() => expect(within(card).getByText("조건부 펼치기 — 스위치·미리보기·그림자 기록")).toBeTruthy());
+    expect(within(card).getByText("끔(OFF)")).toBeTruthy();
+    expect(within(card).getByText("기록만(SHADOW)")).toBeTruthy();
+    expect(within(card).getByText("어림 8,000토큰")).toBeTruthy();
+    const preview = within(card).getByRole("region", { name: "펼치기 미리보기" });
+    expect(within(preview).getByText("한국 Claude 계좌2 · 정기 결정")).toBeTruthy();
+    expect(within(preview).getByText("전체 로드 어림 1,200토큰 → 지도 모드 어림 1,350토큰(+150)")).toBeTruthy();
+    const shadow = within(card).getByRole("region", { name: "펼치기 그림자 기록" });
+    expect(shadow.textContent).toContain("최근 5건(많아도 500건까지)");
+    expect(within(shadow).getByText("결정 5건 · 근거 번호를 적은 결정 2건")).toBeTruthy();
+    expect(within(shadow).getByText("적힌 번호 4개 가운데 지도 모드였어도 전문 3개(75%) — 전문이 아니었을 번호: E1-R2 ×1")).toBeTruthy();
+    // 지도 모드 계좌가 없으면 저장 안내는 그대로(경계 경고 없음).
+    expect(card.textContent).toContain("프레임 판 번호와 Claude가 읽는 글은 그대로");
+    expect(card.textContent).not.toContain("실험 조건의 경계");
+    view.unmount();
+
+    reads["/api/paper/framework/graph"] = () => Promise.resolve(GRAPH);
+    render(<FrameworkSection />);
+    await waitFor(() => expect(document.getElementById("paper-frame-graph")).toBeTruthy());
+    const old = document.getElementById("paper-frame-graph") as HTMLElement;
+    await waitFor(() => expect(within(old).getByText("rev 2(프레임 v2 기준)")).toBeTruthy());
+    expect(within(old).queryByText("조건부 펼치기 — 스위치·미리보기·그림자 기록")).toBeNull();
+  });
+
+  it("지도 모드 계좌가 있을 때의 그래프 저장(ADR 0057 단계 3): 경계 경고를 보이고, 확인 칸을 눌러야 저장 확인이 열리며 boundaryAck를 함께 보냄", async () => {
+    reads["/api/paper/framework/graph"] = () =>
+      Promise.resolve({
+        ...GRAPH,
+        boundaryAckRequired: true,
+        activation: { markets: [{ market: "US", mode: "OFF", book: "NONE" }, { market: "KR", mode: "ON", book: "kr_claude2" }], budget: 8000, preview: [], shadow: { records: 0, limit: 500, rows: [] } },
+      });
+    render(<FrameworkSection />);
+    await waitFor(() => expect(document.getElementById("paper-frame-graph")).toBeTruthy());
+    const card = document.getElementById("paper-frame-graph") as HTMLElement;
+    await waitFor(() => expect(within(card).getByText(/그래프를 저장하면 그 계좌가 읽는 글이 다음 호출부터 바뀝니다\(실험 조건의 경계\)/)).toBeTruthy());
+    expect(card.textContent).not.toContain("프레임 판 번호와 Claude가 읽는 글은 그대로");
+    expect(within(card).getByText(/지도 모드로 보내는 계좌: 한국 Claude 계좌2/)).toBeTruthy();
+
+    fireEvent.click(await within(card).findByRole("button", { name: "그래프 편집 시작(JSON)" }));
+    const form = within(card).getByRole("form", { name: "그래프 편집" });
+    const edited = { ...GRAPH.current.body, links: [] };
+    fireEvent.change(within(form).getByLabelText("그래프 문서(JSON)"), { target: { value: JSON.stringify(edited) } });
+    fireEvent.change(within(form).getByLabelText(/바꾼 내용/), { target: { value: "링크를 비움" } });
+    fireEvent.click(within(form).getByRole("button", { name: "새 그래프 판 저장" }));
+    const confirm = within(form).getByRole("button", { name: "저장 확인" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(api.apiPost).not.toHaveBeenCalled();
+
+    api.apiPost.mockResolvedValueOnce({ ok: true, rev: 3, mapTokensEst: 9 });
+    fireEvent.click(within(form).getByRole("checkbox", { name: "이 저장이 지도 모드 계좌의 입력을 바꾸는 것을 확인했습니다" }));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(within(card).getByText(/그래프 rev 3로 저장했습니다/)).toBeTruthy());
+    expect(api.apiPost).toHaveBeenCalledTimes(1);
+    expect(api.apiPost).toHaveBeenCalledWith("/api/paper/framework/graph", { body: edited, changelog: "링크를 비움", baseRev: 2, boundaryAck: true });
+  });
+
   it("목차: 지금 판(하위 칸 = 두 번 이상 나오는 머리 단계 ##)·제안 요청·제안·판 이력·규칙 인용·그래프·두 판 비교·직접 고치기, 더 깊은 절(###)은 그 ## 닻 안", async () => {
     render(<FrameworkSection />);
     const nav = await screen.findByRole("navigation", { name: "프레임 목차" });
