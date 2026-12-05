@@ -36,6 +36,10 @@ class FakeFrameGraphStore extends FrameGraphStore {
 
     @Override
     public Optional<Rev> current() {
+        currentReads++;
+        if (failReads) {
+            throw new IllegalStateException("그래프 판을 읽지 못함(시험)");
+        }
         return ready && !revs.isEmpty() ? Optional.of(revs.lastEntry().getValue()) : Optional.empty();
     }
 
@@ -79,6 +83,25 @@ class FakeFrameGraphStore extends FrameGraphStore {
     }
 
     @Override
+    public boolean recordFrame(long decisionId, Integer graphRev, Map<String, List<Ref>> byRole, JsonNode activation) {
+        if (!ready || failCitations) {
+            return false;
+        }
+        byRole.forEach((role, given) -> replaceRefs(decisionId, role, given));
+        setDecisionFrame(decisionId, graphRev, activation);
+        return true;
+    }
+
+    @Override
+    public Optional<Rev> rev(int rev) {
+        return ready ? Optional.ofNullable(revs.get(rev)) : Optional.empty();
+    }
+
+    /** 켜면 판 읽기가 예외를 던집니다 — 펼치기 계산이 결정을 깨지 않는지, 꺼진 호출이 저장소를 부르지 않는지 보는 시험용. */
+    boolean failReads;
+    int currentReads;
+
+    @Override
     public void replaceRefs(long decisionId, String role, List<Ref> given) {
         List<Ref> kept = new ArrayList<>(refs.getOrDefault(decisionId, List.of()));
         kept.removeIf(ref -> ref.role().equals(role));
@@ -105,6 +128,14 @@ class FakeFrameGraphStore extends FrameGraphStore {
     public Optional<JsonNode> decisionActivation(long decisionId) {
         Object[] row = frames.get(decisionId);
         return row == null || row[1] == null ? Optional.empty() : Optional.of((JsonNode) row[1]);
+    }
+
+    /** 시험이 채우는 펼치기 기록 — 결정 표가 없는 가짜라 {@link #frames}·{@link #refs}에서 모으지 않고 그대로 돌려줍니다. */
+    final List<FrameRecord> records = new ArrayList<>();
+
+    @Override
+    public List<FrameRecord> frameRecords(int limit) {
+        return ready ? records.subList(0, Math.min(limit, records.size())) : List.of();
     }
 
     @Override

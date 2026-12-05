@@ -1520,6 +1520,248 @@ class KrStartTest {
                 assertThat(String.valueOf(order.reason())).doesNotContain(FrameRefs.ORDER_FIELD));
     }
 
+    // ------------------------------------------------------------------ 프레임 펼치기(ADR 0057 단계 3 — 설정 kr.frameActivation)
+    /** 한 장면의 결과 — 밤 정기 결정 둘(계좌1·계좌2)과 계좌1의 09:10 장중 판단, 그 요청 셋(부른 순서)과 캐시 블록을 나눈 자리. */
+    private record FrameRun(List<KrClaudeFixtures.Request> requests, List<Integer> splits, FakeFrameGraphStore graphs, Decision night,
+                            Decision night2, Decision intraday, String linked, String scoped, List<Integer> orderCounts) {
+
+        KrClaudeFixtures.Request requestOf(Decision decision) {
+            return requests.stream().filter(r -> r.user().equals(decision.packetText())).findFirst().orElseThrow();
+        }
+
+        int splitOf(Decision decision) {
+            return splits.get(requests.indexOf(requestOf(decision)));
+        }
+
+        JsonNode activation(Decision decision) {
+            return graphs.decisionActivation(decision.id()).orElseThrow();
+        }
+
+        Object rev(Decision decision) {
+            return graphs.frames.get(decision.id())[0];
+        }
+    }
+
+    private static com.macrodash.store.FrameGraphStore.Rev graphRev(int rev, JsonNode body) {
+        return new com.macrodash.store.FrameGraphStore.Rev(rev, 1, body, "hash-" + rev, "", 0, "시험", null, null);
+    }
+
+    /**
+     * 같은 장면을 그 스위치 값으로 처음부터 다시 돌립니다(가짜 저장소·시계·수집본을 새로 만들어 결정 번호와 패킷이 장면마다 같음) — 스위치만 다른 두
+     * 장면의 요청을 글자로 견줄 수 있게. 그래프 판 4: 첫 엔진의 둘째 규칙은 ON_TRIGGER(첫 규칙의 반증 링크로 닿음 → LINKED), 셋째 규칙은 결정 호출에만
+     * 싣는 CORE(장중 판단에서는 첫 규칙의 전제 링크로 닿아 그루터기).
+     */
+    private FrameRun frameRun(String mode, String book, java.util.function.BiConsumer<KrClaudeFixtures.FakeAi, FakeFrameGraphStore> prepare) {
+        setUp();
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        startWithFreeTiming(fake);
+        List<String> rules = FrameGraph.sentences(FrameworkService.interimBody(PaperFixtures.MAPPER)).keySet().stream()
+                .filter(id -> !id.startsWith("P")).toList();
+        String first = rules.get(0);
+        String linked = rules.get(1);
+        String scoped = rules.get(2);
+        tools.jackson.databind.node.ObjectNode graph = FrameGraph.empty(PaperFixtures.MAPPER, 1);
+        tools.jackson.databind.node.ArrayNode nodes = (tools.jackson.databind.node.ArrayNode) graph.get("nodes");
+        nodes.add(FrameGraphTest.node(linked, null, "ON_TRIGGER"));
+        tools.jackson.databind.node.ObjectNode decisionOnly = FrameGraphTest.node(scoped, null, "CORE");
+        decisionOnly.putObject("scope").putArray("markets").add("KR").add("US");
+        ((tools.jackson.databind.node.ObjectNode) decisionOnly.get("scope")).putArray("calls").add("DECISION");
+        nodes.add(decisionOnly);
+        tools.jackson.databind.node.ArrayNode links = (tools.jackson.databind.node.ArrayNode) graph.get("links");
+        links.addObject().put("from", first).put("to", linked).put("type", "FALSIFIER").putNull("note");
+        links.addObject().put("from", first).put("to", scoped).put("type", "PREMISE").putNull("note");
+        FakeFrameGraphStore graphs = new FakeFrameGraphStore();
+        graphs.insertIfAbsent(graphRev(4, graph));
+        claudeService.setFrameGraphStore(graphs);
+        tools.jackson.databind.node.ObjectNode kr = (tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr");
+        if (mode != null) {
+            kr.put("frameActivation", mode);
+        }
+        if (book != null) {
+            kr.put("frameActivationBook", book);
+        }
+        prepare.accept(fake, graphs);
+        int from = fake.requests.size();
+        fake.answer(withCheckpoints(KrClaudeFixtures.decision(15, null,
+                        KrClaudeFixtures.freeOrder("005380", "BUY", 6.0, null, PaperBooks.AT_MINUTE, "13:30")),
+                        "[{\"at\":\"09:10\",\"watch\":[\"005930\"],\"question\":\"시가 갭이 유지되나\"}]"))
+                .answer(KrClaudeFixtures.decision(8, "관망"));
+        sessionData(NEXT, S, everyCodeOn(NEXT));
+        assertThat(runAt("2026-12-01T22:30").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+        watchKrPlans(kst("2026-12-02T09:10:40"), PaperBooks.KR_CLAUDE + " 09:10 1");
+        clock.set(kst("2026-12-02T09:14"));
+        store.dbNow = kst("2026-12-02T09:14");
+        fake.answer(intradayReply("KEEP", null));
+        intradayJob().run();
+        assertThat(fake.requests).as("밤 결정 둘 + 장중 판단 하나").hasSize(from + 3);
+        Decision night = store.decisionFor(PaperBooks.KR_CLAUDE, NEXT, RuleBookService.SCHEDULED).orElseThrow();
+        Decision night2 = store.decisionFor(PaperBooks.KR_CLAUDE2, NEXT, RuleBookService.SCHEDULED).orElseThrow();
+        Decision intraday = store.decisionFor(PaperBooks.KR_CLAUDE, NEXT, RuleBookService.INTRADAY_1).orElseThrow();
+        return new FrameRun(List.copyOf(fake.requests.subList(from, from + 3)), List.copyOf(fake.splits.subList(from, from + 3)), graphs,
+                night, night2, intraday, linked, scoped, List.of(store.ordersByDecision(night.id()).size(),
+                store.ordersByDecision(night2.id()).size(), store.ordersByDecision(intraday.id()).size()));
+    }
+
+    private FrameRun frameRun(String mode, String book) {
+        return frameRun(mode, book, (fake, graphs) -> {
+        });
+    }
+
+    private static void assertSameRequests(FrameRun actual, FrameRun expected) {
+        assertThat(actual.requests()).as("모델·시스템 프롬프트·패킷·스키마·effort·시간 제한").isEqualTo(expected.requests());
+        assertThat(actual.splits()).as("캐시 블록을 나눈 자리").isEqualTo(expected.splits());
+        List<Decision> theirs = List.of(expected.night(), expected.night2(), expected.intraday());
+        List<Decision> ours = List.of(actual.night(), actual.night2(), actual.intraday());
+        for (int i = 0; i < ours.size(); i++) {
+            assertThat(ours.get(i).id()).isEqualTo(theirs.get(i).id());
+            assertThat(ours.get(i).status()).isEqualTo(theirs.get(i).status());
+            assertThat(ours.get(i).packetText()).isEqualTo(theirs.get(i).packetText());
+            assertThat(ours.get(i).response()).isEqualTo(theirs.get(i).response());
+        }
+        assertThat(actual.orderCounts()).as("결정마다 주문 수").isEqualTo(expected.orderCounts()).first().isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("프레임 펼치기 OFF·SHADOW: 꺼진 호출은 그래프 저장소를 부르지 않고 기록도 없다. SHADOW는 OFF와 글자까지 같은 요청(시스템 프롬프트·나눈 자리·"
+            + "패킷·스키마)을 보내고 '켰다면 무엇을 실었을지'만 남긴다 — 정기 결정 둘과 장중 판단 모두, 보낼 때의 그래프 판과 LINKED 노드, 호출 종류")
+    void krFrameActivationShadowSendsTheSameRequestAndOnlyRecords() {
+        FrameRun off = frameRun(null, null);
+        assertThat(off.graphs().currentReads).as("꺼진 호출은 그래프를 읽지 않음").isZero();
+        assertThat(off.graphs().frames).isEmpty();
+        assertThat(off.graphs().refs).isEmpty();
+        FrameRun explicitOff = frameRun("OFF", PaperBooks.KR_CLAUDE);
+        assertThat(explicitOff.graphs().currentReads).as("OFF면 계좌를 골라 두어도 읽지 않음").isZero();
+        assertSameRequests(explicitOff, off);
+
+        for (String[] setting : new String[][] {{"SHADOW", null}, {"SHADOW", PaperBooks.KR_CLAUDE}, {"ON", null}, {"ON", "NONE"}}) {
+            FrameRun shadow = frameRun(setting[0], setting[1]);
+            assertSameRequests(shadow, off);
+            assertThat(shadow.graphs().currentReads).as("호출마다 한 번").isEqualTo(3);
+            for (Decision decision : List.of(shadow.night(), shadow.night2(), shadow.intraday())) {
+                JsonNode activation = shadow.activation(decision);
+                assertThat(activation.get("mode").asString()).as(setting[0] + " " + setting[1]).isEqualTo("SHADOW");
+                assertThat(shadow.rev(decision)).isEqualTo(4);
+                assertThat(shadow.graphs().refs(decision.id())).containsExactly(
+                        new com.macrodash.store.FrameGraphStore.Ref(shadow.linked(), "LINKED", ""));
+                assertThat(activation.get("renderedHash").asString()).as("'켰다면 보냈을 글'의 해시 — 보낸 글과 다름")
+                        .isNotEqualTo(PacketBuilder.sha256(shadow.requestOf(decision).system()));
+                assertThat(activation.get("failed")).isNull();
+            }
+            assertThat(shadow.activation(shadow.night()).get("call").asString()).isEqualTo("DECISION");
+            assertThat(shadow.activation(shadow.night()).get("stubs")).isEmpty();
+            assertThat(shadow.activation(shadow.intraday()).get("call").asString()).isEqualTo("INTRADAY");
+            assertThat(shadow.activation(shadow.intraday()).get("stubs").toString()).isEqualTo("[\"" + shadow.scoped() + "\"]");
+            assertThat(shadow.activation(shadow.night()).get("missing")).as("requires를 적은 노드가 없음").isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("프레임 펼치기 ON: 지정한 계좌의 호출만 지도 모드의 글로 보내고(펼친 규칙·그루터기 절, 그 절 앞에서 캐시 블록을 나눔) 같은 시장의 다른 계좌는 "
+            + "전체 로드 그대로(SHADOW 기록). 패킷·스키마는 OFF와 같고, SHADOW가 적어 둔 해시는 ON이 실제로 보낸 글의 해시와 같다")
+    void krFrameActivationOnSendsTheMapOnlyForTheChosenBook() {
+        FrameRun off = frameRun(null, null);
+        FrameRun shadow = frameRun("SHADOW", null);
+        FrameRun on = frameRun("ON", PaperBooks.KR_CLAUDE);
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(on.requests().get(i).user()).as("패킷은 그대로").isEqualTo(off.requests().get(i).user());
+            assertThat(on.requests().get(i).schema()).as("응답 스키마는 그대로").isEqualTo(off.requests().get(i).schema());
+            assertThat(on.requests().get(i).effort()).isEqualTo(off.requests().get(i).effort());
+        }
+        assertThat(on.requestOf(on.night2())).as("지정하지 않은 계좌2는 전체 로드").isEqualTo(off.requestOf(off.night2()));
+        assertThat(on.splitOf(on.night2())).isEqualTo(off.splitOf(off.night2()));
+        assertThat(on.activation(on.night2()).get("mode").asString()).isEqualTo("SHADOW");
+
+        String night = on.requestOf(on.night()).system();
+        String full = off.requestOf(off.night()).system();
+        assertThat(night).isNotEqualTo(full).contains(FrameActivation.EXPANDED_HEADING + "\n- [" + on.linked() + "] ")
+                .doesNotContain(FrameActivation.STUB_HEADING);
+        assertThat(night.substring(on.splitOf(on.night()))).as("호출마다 달라지는 절 앞에서 나눔").startsWith(FrameActivation.EXPANDED_HEADING);
+        assertThat(night).as("꼬리(하드 규칙 ~ 고정 문단)는 전체 로드와 글자까지 같음")
+                .endsWith(full.substring(FrameworkService.sharedPrefixLength(full)));
+        JsonNode activation = on.activation(on.night());
+        assertThat(activation.get("mode").asString()).isEqualTo("MAP");
+        assertThat(activation.get("renderedHash").asString()).isEqualTo(PacketBuilder.sha256(night))
+                .isEqualTo(shadow.activation(shadow.night()).get("renderedHash").asString());
+        assertThat(on.rev(on.night())).isEqualTo(4);
+        assertThat(on.graphs().refs(on.night().id())).containsExactly(new com.macrodash.store.FrameGraphStore.Ref(on.linked(), "LINKED", ""));
+
+        String intraday = on.requestOf(on.intraday()).system();
+        assertThat(intraday).as("장중 판단은 결정 호출에만 싣는 규칙을 제목 한 줄로").contains(FrameActivation.STUB_HEADING + "\n- [" + on.scoped() + "] 합성 제목 ")
+                .contains(FrameActivation.EXPANDED_HEADING + "\n- [" + on.linked() + "] ").contains("## 장중 판단(고정)");
+        assertThat(night).as("결정 호출은 그 규칙을 전문으로").contains("\n- [" + on.scoped() + "] ").doesNotContain("합성 제목 " + on.scoped());
+        assertThat(on.activation(on.intraday()).get("mode").asString()).isEqualTo("MAP");
+        assertThat(on.activation(on.intraday()).get("renderedHash").asString()).isEqualTo(PacketBuilder.sha256(intraday))
+                .isEqualTo(shadow.activation(shadow.intraday()).get("renderedHash").asString());
+        assertThat(on.night().status()).isEqualTo(off.night().status());
+        assertThat(store.ordersByDecision(on.night().id())).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("프레임 펼치기 — 그래프를 읽지 못하면(예외) 로그만 남기고 전체 로드로 보낸다: 요청은 OFF와 같고 결정·주문은 그대로, 기록은 FULL과 실패 사유. "
+            + "기록 저장이 실패해도(저장소가 false) 결정은 남는다")
+    void krFrameActivationFailureFallsBackToTheFullText() {
+        FrameRun off = frameRun(null, null);
+        for (String book : new String[] {null, PaperBooks.KR_CLAUDE}) {
+            FrameRun failed = frameRun(book == null ? "SHADOW" : "ON", book, (fake, graphs) -> graphs.failReads = true);
+            assertSameRequests(failed, off);
+            for (Decision decision : List.of(failed.night(), failed.night2(), failed.intraday())) {
+                assertThat(failed.activation(decision).toString())
+                        .isEqualTo("{\"mode\":\"FULL\",\"unknownRefs\":[],\"failed\":\"IllegalStateException\"}");
+                assertThat(failed.rev(decision)).isNull();
+                assertThat(failed.graphs().refs(decision.id())).isEmpty();
+            }
+        }
+        FrameRun unsaved = frameRun("ON", PaperBooks.KR_CLAUDE, (fake, graphs) -> graphs.failCitations = true);
+        assertThat(unsaved.night().status()).isEqualTo(off.night().status());
+        assertThat(store.ordersByDecision(unsaved.night().id())).hasSize(1);
+        assertThat(unsaved.graphs().frames).isEmpty();
+        FrameRun noTable = frameRun("ON", PaperBooks.KR_CLAUDE, (fake, graphs) -> graphs.ready = false);
+        assertSameRequests(noTable, off);
+        assertThat(noTable.graphs().frames).as("표가 없는 DB — 전체 로드로 보내고 적지 않음").isEmpty();
+    }
+
+    @Test
+    @DisplayName("프레임 펼치기 — 기록하는 그래프 판은 보낼 때 읽은 판: 호출하는 사이 새 판이 저장돼도 그 결정에는 보낼 때의 판과 그 판으로 고른 노드가 남는다")
+    void krFrameActivationRecordsTheGraphRevReadWhenSending() {
+        FrameRun run = frameRun("SHADOW", null, (fake, graphs) -> fake.duringCall = () ->
+                graphs.insertIfAbsent(graphRev(5, FrameGraph.empty(PaperFixtures.MAPPER, 1))));
+        Decision firstCalled = run.requests().get(0).user().equals(run.night().packetText()) ? run.night() : run.night2();
+        Decision secondCalled = firstCalled == run.night() ? run.night2() : run.night();
+        assertThat(run.rev(firstCalled)).isEqualTo(4);
+        assertThat(run.graphs().refs(firstCalled.id())).extracting(com.macrodash.store.FrameGraphStore.Ref::nodeId).containsExactly(run.linked());
+        assertThat(run.rev(secondCalled)).isEqualTo(5);
+        assertThat(run.graphs().refs(secondCalled.id())).as("빈 그래프 판 — 연결로 실을 것이 없음").isEmpty();
+    }
+
+    @Test
+    @DisplayName("프레임 펼치기 — 같은 글로 다시 보내는 재시도(출발의 API 오류)는 첫 호출이 고른 결과를 그대로 쓴다(그래프를 다시 읽지 않음)")
+    void krFrameActivationRetryReusesTheFirstSelection() {
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        fake.fail("API_ERROR", "overloaded").answer(KrClaudeFixtures.decision(8, null, KrClaudeFixtures.order("005930", "BUY", 8.0, null)));
+        realClaude(fake);
+        FakeFrameGraphStore graphs = new FakeFrameGraphStore();
+        graphs.insertIfAbsent(graphRev(4, FrameGraph.empty(PaperFixtures.MAPPER, 1)));
+        claudeService.setFrameGraphStore(graphs);
+        ((tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr")).put("frameActivation", "ON")
+                .put("frameActivationBook", PaperBooks.KR_CLAUDE);
+        fake.duringCall = () -> graphs.insertIfAbsent(graphRev(5, FrameGraph.empty(PaperFixtures.MAPPER, 1)));
+
+        assertThat(runAt("2026-11-30T22:30").outcome()).isEqualTo(PaperDecisionJob.STARTED);
+
+        assertThat(fake.requests).as("첫 호출 + 재시도").hasSize(2);
+        assertThat(fake.requests.get(1)).isEqualTo(fake.requests.get(0));
+        assertThat(fake.splits.get(1)).isEqualTo(fake.splits.get(0));
+        assertThat(graphs.currentReads).isEqualTo(1);
+        Decision start = store.decisions.values().stream().filter(d -> PaperBooks.KR_CLAUDE.equals(d.bookCode())).findFirst().orElseThrow();
+        assertThat(graphs.frames.get(start.id())[0]).as("첫 호출이 읽은 판").isEqualTo(4);
+        assertThat(graphs.decisionActivation(start.id()).orElseThrow().get("mode").asString()).isEqualTo("MAP");
+        // 빈 그래프의 지도 모드 글에는 지도·펼친 규칙·그루터기 절이 없다(전체 로드와 글자까지 같음 — FrameActivationTest가 프로필마다 견줌).
+        assertThat(fake.requests.get(0).system()).contains("\n## 엔진\n").doesNotContain(FrameActivation.MAP_HEADING)
+                .doesNotContain(FrameActivation.EXPANDED_HEADING).doesNotContain(FrameActivation.STUB_HEADING);
+        assertThat(fake.splits.get(0)).isEqualTo(FrameworkService.sharedPrefixLength(fake.requests.get(0).system()));
+    }
+
     @Test
     @DisplayName("규칙 인용 칸: 인용 기록이 실패해도(저장소가 false) 결정과 주문은 그대로 저장된다 — 인용 때문에 결정을 버리지 않음(ADR 0057 결정 5)")
     void krFrameRefsFailureKeepsTheDecision() {

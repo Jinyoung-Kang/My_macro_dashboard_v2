@@ -88,6 +88,81 @@ public class FrameGraphStore {
         }
     }
 
+    /**
+     * 결정 한 건이 쓴 프레임의 기록 — 준 역할마다 노드 줄을 바꿔 넣고(주지 않은 역할의 줄은 그대로), 결정 행에 그래프 판과 펼치기 기록을 적습니다.
+     * {@link #recordCitations}와 같은 저장점 규칙이고(실패하면 이 기록만 되돌리고 false), 그래프 판은 부른 쪽이 줍니다 — 보낼 때 잡은 판이라
+     * 호출하는 사이 그래프가 저장돼도 그 결정이 본 판이 남습니다.
+     *
+     * @return 적었으면 true, 표가 없거나(V48 전) 적다가 실패했으면 false
+     */
+    public boolean recordFrame(long decisionId, Integer graphRev, Map<String, List<Ref>> byRole, JsonNode activation) {
+        if (!ready()) {
+            return false;
+        }
+        try {
+            nested.executeWithoutResult(status -> {
+                byRole.forEach((role, refs) -> replaceRefs(decisionId, role, refs));
+                setDecisionFrame(decisionId, graphRev, activation);
+            });
+            return true;
+        } catch (RuntimeException e) {
+            log.warn("프레임 기록을 남기지 못했습니다(결정 {} — 결정과 주문은 그대로 저장): {}", decisionId, e.toString());
+            return false;
+        }
+    }
+
+    /** 그 번호의 판(없거나 표가 없으면 empty) — 지난 결정이 본 판으로 다시 계산할 때 읽습니다. */
+    public Optional<Rev> rev(int rev) {
+        if (!ready()) {
+            return Optional.empty();
+        }
+        return jdbc.query("SELECT " + REV_COLUMNS + " FROM paper_frame_graph_revs WHERE rev = ?", revMapper(), rev).stream().findFirst();
+    }
+
+    /**
+     * 펼치기 기록이 있는 결정 한 건(단계 3의 보고가 읽음) — 결정 번호·계좌·그 결정이 본 그래프 판·기록({@code frame_activation})·노드 줄.
+     */
+    public record FrameRecord(long decisionId, String bookCode, Integer graphRev, JsonNode activation, List<Ref> refs) {
+        public FrameRecord {
+            refs = refs == null ? List.of() : List.copyOf(refs);
+        }
+    }
+
+    /**
+     * 펼치기를 계산한 결정(기록의 {@code mode}가 SHADOW·MAP)을 최근 것부터 {@code limit}건 — 결정마다 노드 줄(CITED·TRIGGERED·LINKED)을 함께.
+     * 표가 없으면 빈 목록.
+     */
+    public List<FrameRecord> frameRecords(int limit) {
+        if (!ready()) {
+            return List.of();
+        }
+        record Row(long id, String book, Integer rev, String activation) {
+        }
+        List<Row> rows = jdbc.query("SELECT id, book_code, frame_graph_rev, frame_activation::text AS a FROM paper_decisions "
+                        + "WHERE frame_activation->>'mode' IN ('SHADOW', 'MAP') ORDER BY id DESC LIMIT ?",
+                (rs, n) -> new Row(rs.getLong("id"), rs.getString("book_code"), rs.getObject("frame_graph_rev", Integer.class),
+                        rs.getString("a")), Math.max(1, limit));
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<Ref>> refs = new LinkedHashMap<>();
+        Long[] ids = rows.stream().map(Row::id).toArray(Long[]::new);
+        jdbc.query(con -> {
+            java.sql.PreparedStatement ps = con.prepareStatement("SELECT decision_id, node_id, role, ticker FROM paper_frame_refs "
+                    + "WHERE decision_id = ANY (?) ORDER BY decision_id, node_id, role, ticker");
+            ps.setArray(1, con.createArrayOf("bigint", ids));
+            return ps;
+        }, rs -> {
+            refs.computeIfAbsent(rs.getLong("decision_id"), k -> new ArrayList<>())
+                    .add(new Ref(rs.getString("node_id"), rs.getString("role"), rs.getString("ticker")));
+        });
+        List<FrameRecord> out = new ArrayList<>();
+        for (Row row : rows) {
+            out.add(new FrameRecord(row.id(), row.book(), row.rev(), mapper.readTree(row.activation()), refs.getOrDefault(row.id(), List.of())));
+        }
+        return out;
+    }
+
     /** V48이 적용됐는가 — 표 둘과 결정 표의 열. 아니면 그래프·인용 기능만 꺼진 것으로 봅니다. */
     public boolean ready() {
         return schema.tableExists("paper_frame_graph_revs") && schema.tableExists("paper_frame_refs")

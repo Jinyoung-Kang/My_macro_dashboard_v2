@@ -321,7 +321,19 @@ final class ClaudeDecisionPipeline {
      * {@code frame}은 시스템 프롬프트로 쓴 프레임 판(결정 기록의 framework_version·응답의 framework).
      */
     record Attempt(Packet packet, FrameworkService.Frame frame, AiService.StructuredResult result, String status,
-                   String error, JsonNode parsed, List<String> violations, String model, String effort) {
+                   String error, JsonNode parsed, List<String> violations, String model, String effort,
+                   FrameActivation.Use frameUse) {
+
+        /** 펼치기·인용 스위치가 모두 꺼진 호출({@code frameUse} 없음). */
+        Attempt(Packet packet, FrameworkService.Frame frame, AiService.StructuredResult result, String status,
+                String error, JsonNode parsed, List<String> violations, String model, String effort) {
+            this(packet, frame, result, status, error, parsed, violations, model, effort, null);
+        }
+
+        /** 그 호출이 쓴 프레임(보낼 때 잡은 그래프 판과 고른 결과 — ADR 0057)을 실은 사본. */
+        Attempt withFrameUse(FrameActivation.Use use) {
+            return new Attempt(packet, frame, result, status, error, parsed, violations, model, effort, use);
+        }
 
         boolean succeeded() {
             return status == null;
@@ -473,25 +485,53 @@ final class ClaudeDecisionPipeline {
      */
     Attempt again(Attempt previous, SettingsRow row, ClaudeSettings claude, LocalDate today, boolean scheduled,
                   CallWindow window) {
-        return send(previous.frame(), previous.packet(), row, claude, today, scheduled, window);
+        return send(previous.frame(), previous.packet(), row, claude, today, scheduled, window, previous.frameUse());
     }
 
     /** 만든 패킷으로 호출 한 번 — 시스템 프롬프트(그 판·그 설정 행), 호출 한 번 잡기, (호출 창이면 남은 시간 재기), 부르기, 사용량, 형식 검사. */
     private Attempt send(FrameworkService.Frame frame, Packet packet, SettingsRow row, ClaudeSettings claude,
                          LocalDate today, boolean scheduled, CallWindow window) {
+        return send(frame, packet, row, claude, today, scheduled, window, (FrameActivation.Use) null);
+    }
+
+    /**
+     * {@link #send(FrameworkService.Frame, Packet, SettingsRow, ClaudeSettings, LocalDate, boolean, CallWindow)}와 같되, 같은 패킷·같은 판으로 다시 보내는
+     * 재시도({@link #again})는 앞 호출이 잡은 그래프 판과 고른 결과({@code reuse})를 그대로 씁니다 — 그사이 그래프가 저장돼도 첫 호출과 같은 글.
+     */
+    private Attempt send(FrameworkService.Frame frame, Packet packet, SettingsRow row, ClaudeSettings claude,
+                         LocalDate today, boolean scheduled, CallWindow window, FrameActivation.Use reuse) {
         // 판단 이어받기(ADR 0038) — 그 설정 행에서 켠 결정만 칸이 더 있는 스키마로(시스템 프롬프트의 이어받기 절·패킷의 이어받은 섹션과 같은 행).
         boolean continuity = continuitySchema != null && row != null && Continuity.on(profile, row.body());
         // 규칙 인용 칸(ADR 0057) — 이어받기를 켠 한국 결정 가운데 그 스위치를 켠 것만 두 칸이 더 있는 스키마와 그 절이 붙은 시스템 프롬프트로.
         boolean frameRefs = frameRefsSchema != null && row != null && FrameRefs.on(profile, row.body());
         return send(frame, packet, row, claude, today, scheduled, window,
-                frameRefs ? frameRefsSchema : continuity ? continuitySchema : schema, true);
+                frameRefs ? frameRefsSchema : continuity ? continuitySchema : schema, true, frameRefs, reuse);
     }
 
-    /** {@link #send(FrameworkService.Frame, Packet, SettingsRow, ClaudeSettings, LocalDate, boolean, CallWindow)}를 그 응답 스키마로. */
+    /** {@link #send(FrameworkService.Frame, Packet, SettingsRow, ClaudeSettings, LocalDate, boolean, CallWindow)}를 그 응답 스키마로(장중 확인·장중 판단). */
     private Attempt send(FrameworkService.Frame frame, Packet packet, SettingsRow row, ClaudeSettings claude,
                          LocalDate today, boolean scheduled, CallWindow window, StructuredSchema responseSchema,
                          boolean decisionCall) {
+        return send(frame, packet, row, claude, today, scheduled, window, responseSchema, decisionCall, false, null);
+    }
+
+    /**
+     * 호출 한 번의 본체. {@code citing}은 규칙 인용 칸을 켠 결정 호출인가, {@code reuse}는 같은 글로 다시 보내는 재시도가 물려받은 프레임 기록입니다.
+     *
+     * <p>펼치기(ADR 0057 단계 3): OFF면 지금 그대로이고 그래프 저장소를 부르지 않습니다. SHADOW면 전체 로드 그대로 보내고 '켰다면 무엇을 실었을지'만
+     * 계산해 {@link Attempt#frameUse}에 싣습니다. ON이고 이 계좌가 지정한 계좌면 지도 모드의 글로 보냅니다. 그 계산이 실패하면 로그만 남기고 전체 로드로
+     * 보냅니다 — 펼치기 때문에 결정을 버리지 않습니다.
+     */
+    private Attempt send(FrameworkService.Frame frame, Packet packet, SettingsRow row, ClaudeSettings claude,
+                         LocalDate today, boolean scheduled, CallWindow window, StructuredSchema responseSchema,
+                         boolean decisionCall, boolean citing, FrameActivation.Use reuse) {
         String system = FrameworkService.render(profile, frame.body(), frame.version(), row.body(), decisionCall);
+        int sharedPrefix = FrameworkService.sharedPrefixLength(system);
+        FrameActivation.Use use = frameUse(frame, packet, row, decisionCall, citing, reuse);
+        if (use != null && FrameActivation.MODE_MAP.equals(use.mode()) && use.rendered() != null) {
+            system = use.rendered().text();
+            sharedPrefix = use.rendered().sharedPrefix();
+        }
         // 정기 작업은 상한까지, 수동 호출은 정기 작업 몫을 남긴 문턱까지(2단계 명세 §4-10 — 같은 SQL의 문턱만 다름).
         if (calls.reserve(today, claude.callLimit(scheduled)).isEmpty()) {
             return null;
@@ -509,7 +549,7 @@ final class ClaudeDecisionPipeline {
         AiService.StructuredResult result;
         try {
             // 캐시 블록을 '모든 계좌가 함께 쓰는 앞부분 / 계좌별 꼬리'로 나눠 보냅니다 — 글자는 그대로(FrameworkService.sharedPrefixLength).
-            result = ai.structured(claude.model(), system, FrameworkService.sharedPrefixLength(system), packet.text(),
+            result = ai.structured(claude.model(), system, sharedPrefix, packet.text(),
                     responseSchema.forApi(), claude.effort(), timeout);
         } catch (RuntimeException e) {
             // 요청을 보내기 전에 멈춘 경우(인자 검사 — 코드 오류)라 잡은 호출을 돌려놓고 그대로 던집니다.
@@ -518,7 +558,96 @@ final class ClaudeDecisionPipeline {
         }
         // 키가 없어 보내지 않았으면 잡은 호출을 돌려놓고, 아니면 토큰·추정 비용을 더합니다(기록 실패는 로그만 — 받은 응답을 버리지 않음).
         calls.record(today, claude.model(), result);
-        return classify(packet, frame, result, claude, responseSchema);
+        return classify(packet, frame, result, claude, responseSchema).withFrameUse(use);
+    }
+
+    /**
+     * 이 호출이 쓰는 프레임 — 보낼 때의 그래프 판과(스위치가 SHADOW·ON이면) 고른 결과. 펼치기와 인용이 모두 꺼진 호출은 null이고 그래프 저장소를 부르지
+     * 않습니다(지금 경로 그대로). 읽기나 계산이 실패하면 로그만 남기고, 펼치기를 켠 호출은 실패 사유를 실은 전체 로드 기록을, 인용만 켠 호출은 null을
+     * 돌려줍니다(기록할 때 그 시점의 판을 읽음 — 단계 1의 동작).
+     */
+    private FrameActivation.Use frameUse(FrameworkService.Frame frame, Packet packet, SettingsRow row, boolean decisionCall,
+                                         boolean citing, FrameActivation.Use reuse) {
+        FrameActivation.Mode mode = row == null ? FrameActivation.Mode.OFF : FrameActivation.modeFor(profile, row.body());
+        if (mode == FrameActivation.Mode.OFF && !citing) {
+            return null;
+        }
+        String wanted = mode == FrameActivation.Mode.ON ? FrameActivation.MODE_MAP
+                : mode == FrameActivation.Mode.SHADOW ? FrameActivation.MODE_SHADOW : FrameRefs.MODE_FULL;
+        if (reuse != null && wanted.equals(reuse.mode()) && reuse.failed() == null) {
+            return reuse;
+        }
+        Integer rev = null;
+        try {
+            com.macrodash.store.FrameGraphStore graphs = framework == null ? null : framework.graphStore();
+            if (graphs == null || !graphs.ready()) {
+                return mode == FrameActivation.Mode.OFF ? null
+                        : new FrameActivation.Use(FrameRefs.MODE_FULL, null, null, "그래프 표 없음");
+            }
+            Optional<com.macrodash.store.FrameGraphStore.Rev> current = graphs.current();
+            rev = current.map(com.macrodash.store.FrameGraphStore.Rev::rev).orElse(null);
+            if (mode == FrameActivation.Mode.OFF) {
+                return new FrameActivation.Use(FrameRefs.MODE_FULL, rev, null, null);
+            }
+            FrameworkService.Tail tail = FrameworkService.tail(profile, row.body(), decisionCall);
+            java.util.Set<String> sections = new java.util.LinkedHashSet<>();
+            if (packet != null && packet.body() != null) {
+                sections.addAll(packet.body().propertyNames());
+            }
+            FrameActivation.Rendered rendered = FrameActivation.render(new FrameActivation.Input(frame.body(), frame.version(),
+                    current.map(com.macrodash.store.FrameGraphStore.Rev::body).orElse(null), profile.market().code(),
+                    decisionCall ? FrameActivation.CALL_DECISION : FrameActivation.CALL_INTRADAY, tail.hardRules(), tail.fixedRules(),
+                    sections, java.util.Set.of(), FrameActivation.budget(row.body())));
+            return new FrameActivation.Use(wanted, rev, rendered, null);
+        } catch (RuntimeException e) {
+            log.warn("Claude {} 프레임 펼치기 계산 실패 — 전체 로드로 보냅니다(결정은 그대로): {}", book(), e.toString());
+            return mode == FrameActivation.Mode.OFF ? null
+                    : new FrameActivation.Use(FrameRefs.MODE_FULL, rev, null, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * 결정 행에 그 호출이 쓴 프레임을 남깁니다(ADR 0057) — 응답의 규칙 인용(CITED), 펼치기의 TRIGGERED·LINKED 노드, 그래프 판과 펼치기 기록
+     * ({@code frame_activation}). 결정 저장과 같은 트랜잭션에서 부르지만 저장점 안에서 적어, 이 기록이 실패해도 결정과 주문은 그대로 저장됩니다.
+     * 재시도로 같은 행을 다시 쓰면 앞 시도의 줄을 지우고 다시 적습니다. 두 스위치가 모두 꺼진 호출(인용 칸도 프레임 기록도 없음)과 표가 없는 DB에서는
+     * 아무것도 하지 않습니다.
+     */
+    void recordFrame(long decisionId, Attempt attempt) {
+        recordFrame(framework == null ? null : framework.graphStore(), mapper, decisionId, attempt);
+    }
+
+    /** {@link #recordFrame(long, Attempt)}의 본체. */
+    private static void recordFrame(com.macrodash.store.FrameGraphStore graphs, ObjectMapper mapper, long decisionId, Attempt attempt) {
+        if (graphs == null || attempt == null) {
+            return;
+        }
+        FrameActivation.Use use = attempt.frameUse();
+        FrameRefs.Cited cited = attempt.parsed() == null || attempt.frame() == null ? null
+                : FrameRefs.read(attempt.parsed(), attempt.frame().body());
+        boolean activated = use != null && (use.rendered() != null || use.failed() != null);
+        if (cited == null && !activated) {
+            return;
+        }
+        if (!graphs.ready()) {
+            return;
+        }
+        if (use == null) {
+            // 인용만 켠 결정인데 보낼 때 그래프 판을 읽지 못함 — 지금 판으로 적습니다(단계 1의 동작).
+            graphs.recordCitations(decisionId, FrameRefs.ROLE_CITED, cited.refs(), FrameRefs.activation(mapper, cited));
+            return;
+        }
+        Map<String, List<com.macrodash.store.FrameGraphStore.Ref>> byRole = new LinkedHashMap<>();
+        if (cited != null) {
+            byRole.put(FrameRefs.ROLE_CITED, cited.refs());
+        }
+        if (use.rendered() != null) {
+            byRole.put(FrameActivation.ROLE_TRIGGERED, use.rendered().triggered().stream()
+                    .map(id -> new com.macrodash.store.FrameGraphStore.Ref(id, FrameActivation.ROLE_TRIGGERED, "")).toList());
+            byRole.put(FrameActivation.ROLE_LINKED, use.rendered().linked().stream()
+                    .map(id -> new com.macrodash.store.FrameGraphStore.Ref(id, FrameActivation.ROLE_LINKED, "")).toList());
+        }
+        graphs.recordFrame(decisionId, use.graphRev(), byRole,
+                activated ? FrameActivation.activation(mapper, use, cited) : FrameRefs.activation(mapper, cited));
     }
 
     /** 그 문맥의 패킷 — 미국은 설정 행으로, 한국은 그 실행·관측치·읽은 순간으로({@link MarketContext}). */
@@ -1041,10 +1170,13 @@ final class ClaudeDecisionPipeline {
                 null, mapper.valueToTree(response), attempt.error(), pricesFinal);
         Decision saved = store.atomically(() -> {
             if (retrying != null) {
-                store.updateDecisionRetry(d);
+                if (store.updateDecisionRetry(d)) {
+                    recordFrame(retrying.id(), attempt);
+                }
                 return store.decision(retrying.id()).orElseThrow();
             }
             Optional<Long> id = store.insertDecisionIfAbsent(d);
+            id.ifPresent(inserted -> recordFrame(inserted, attempt));   // 실패한 호출도 어느 글로 보냈는지 남김(ADR 0057 단계 3)
             return id.flatMap(store::decision)
                     .orElseGet(() -> store.decisionFor(book(), asOf, kind).orElseThrow());
         });

@@ -122,30 +122,12 @@ public class ClaudeBookService {
 
     private static final Logger log = LoggerFactory.getLogger(ClaudeBookService.class);
 
-    /** 프레임 그래프의 저장소(ADR 0057) — 결정 응답의 규칙 인용을 적습니다. 시험용 생성자로 만들면 null(적지 않음). */
-    private com.macrodash.store.FrameGraphStore frameGraphs;
+    /** 프레임 서비스 — 그래프 저장소(ADR 0057)는 여기 한 곳에서 받습니다(파이프라인의 펼치기 계산과 결정 행의 기록이 같은 저장소를 봄). */
+    private final FrameworkService framework;
 
-    /** 그래프 저장소를 잇습니다(스프링이 부름 — 생성자 서명을 바꾸지 않으려고 따로 받음). */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    /** 시험이 그래프 저장소를 잇는 자리 — 운영에서는 스프링이 {@link FrameworkService#setGraphStore}로 잇습니다. */
     void setFrameGraphStore(com.macrodash.store.FrameGraphStore frameGraphs) {
-        this.frameGraphs = frameGraphs;
-    }
-
-    /**
-     * 응답의 규칙 인용 칸(ADR 0057 — 스위치를 켠 판의 응답에만 있음)을 그 결정의 기록으로 남깁니다. 결정 저장과 같은 트랜잭션에서 부르지만
-     * 저장점 안에서 적어({@link com.macrodash.store.FrameGraphStore#recordCitations}), 이 기록이 실패해도 결정과 주문은 그대로 저장됩니다 —
-     * 인용 때문에 결정을 버리지 않습니다. 재시도로 같은 행을 다시 쓰면 앞 시도의 인용을 지우고 다시 적습니다. 인용 칸이 없는 응답(끈 판)과
-     * 표가 없는 DB에서는 아무것도 하지 않습니다.
-     */
-    private void recordFrameRefs(long decisionId, ClaudeDecisionPipeline.Attempt attempt) {
-        if (frameGraphs == null || !frameGraphs.ready()) {
-            return;
-        }
-        FrameRefs.Cited cited = FrameRefs.read(attempt.parsed(), attempt.frame().body());
-        if (cited == null) {
-            return;
-        }
-        frameGraphs.recordCitations(decisionId, FrameRefs.ROLE_CITED, cited.refs(), FrameRefs.activation(mapper, cited));
+        framework.setGraphStore(frameGraphs);
     }
 
     /** 시작·미리보기·옛 시그니처의 시장(클래스 설명). */
@@ -403,6 +385,7 @@ public class ClaudeBookService {
                               PaperSettingsService settings, PaperConfig config, ObjectMapper mapper, int timeoutSeconds,
                               Clock clock, Contexts contexts) {
         this.store = store;
+        this.framework = framework;
         this.packets = packets;
         this.reader = reader;
         this.marketData = marketData;
@@ -877,7 +860,7 @@ public class ClaudeBookService {
                     id = inserted.get();
                 }
                 pipeline.insertOrders(id, asOf, plan, paused ? PaperBooks.ORDER_CANCELLED : PaperBooks.ORDER_PENDING);
-                recordFrameRefs(id, attempt);
+                pipeline.recordFrame(id, attempt);
                 if (checkpointPlan != null) {
                     writeCheckpointPlan(checkpointPlan, id);
                 }
@@ -1219,7 +1202,7 @@ public class ClaudeBookService {
                             "같은 거래일 계좌2 결정이 그사이 생겼습니다: " + asOf + " " + kind));
                 }
                 pipeline.insertOrders(id, asOf, plan, paused ? PaperBooks.ORDER_CANCELLED : PaperBooks.ORDER_PENDING);
-                recordFrameRefs(id, attempt);
+                pipeline.recordFrame(id, attempt);
                 if (checkpointPlan != null) {
                     writeCheckpointPlan(checkpointPlan, id);
                 }
@@ -1460,6 +1443,7 @@ public class ClaudeBookService {
                                 RuleBookService.INITIAL).orElseThrow(), List.of());
                     }
                     pipeline.insertOrders(id.get(), prepared.start(), plan, null);
+                    pipeline.recordFrame(id.get(), attempt);
                     List<PaperLedgerService.BackfillLeg> legs = new ArrayList<>();
                     for (Planned p : plan.planned()) {
                         if (p.verdict().accepted()) {
@@ -1690,6 +1674,7 @@ public class ClaudeBookService {
                 long id = store.insertDecisionIfAbsent(row2).orElseThrow(() -> new InvalidRequestException(
                         "한국 Claude 계좌2의 출발 결정이 그사이 생겼습니다"));
                 pipeline.insertOrders(id, start, plan, PaperBooks.ORDER_PENDING);
+                pipeline.recordFrame(id, attempt);
                 store.updateBookStatus(PaperBooks.KR_CLAUDE2, PaperBooks.ACTIVE);
                 store.updateBookStartedOn(PaperBooks.KR_CLAUDE2, start);
                 StartCloseRestart.Result restart = plan.accepted() > 0
@@ -1859,7 +1844,8 @@ public class ClaudeBookService {
         List<PaperStore.Order> orders = pipeline.orderRows(0, session, plan, PaperBooks.ORDER_PENDING);
         log.info("한국 Claude 계좌 출발 계획 {}: {} — 통과 {} · 거절 {}(호출 {}회)", session, plan.status(), plan.accepted(),
                 plan.verdicts().size() - plan.accepted(), calls);
-        return KrStartPipeline.Plan.of(book, decision, orders);
+        // 출발 결정도 그 호출이 쓴 프레임을 남깁니다(ADR 0057 단계 3 — 스위치가 꺼진 호출이면 아무것도 하지 않음).
+        return KrStartPipeline.Plan.of(book, decision, orders).withAfterInsert(id -> pipeline.recordFrame(id, attempt));
     }
 
     /**

@@ -107,9 +107,11 @@ final class KrStartPipeline {
      * @param calls    그 계획이 한 과금 호출의 기록(Claude 몫 — {@code {calls, attempts:[…], isEstimated}}), 호출이 없으면 null. 출발이 미뤄져
      *                 (계획 실패·기한·과금된 계획 뒤 쓰기 오류) 결정 행이 없을 때 미룸 기록에 남깁니다(2단계 명세 §4-10 — 시장별 횟수를 셀 수 있게,
      *                 묶음 E 리뷰)
+     * @param afterInsert 결정 행과 주문을 쓴 뒤 같은 트랜잭션에서 그 결정 번호로 부를 일(없으면 null) — Claude 몫이 그 호출이 쓴 프레임의 기록
+     *                 (ADR 0057)을 남깁니다. 실패해도 결정이 남게 저장점 안에서 적는 일만 넣습니다
      */
     record Plan(String book, Decision decision, List<Order> orders, String note, boolean failed,
-                Map<String, Object> calls) {
+                Map<String, Object> calls, java.util.function.LongConsumer afterInsert) {
 
         Plan {
             orders = orders == null ? List.of() : List.copyOf(orders);
@@ -117,22 +119,27 @@ final class KrStartPipeline {
         }
 
         static Plan of(String book, Decision decision, List<Order> orders) {
-            return new Plan(book, Objects.requireNonNull(decision, "decision"), orders, null, false, null);
+            return new Plan(book, Objects.requireNonNull(decision, "decision"), orders, null, false, null, null);
         }
 
         /** 이 묶음에서는 그 계좌의 출발 계획이 아직 없음 — 그 계좌는 시작 전 그대로(실패가 아님). */
         static Plan notYet(String book, String note) {
-            return new Plan(book, null, List.of(), note, false, null);
+            return new Plan(book, null, List.of(), note, false, null, null);
         }
 
         /** 계획 실패(Claude 상한·오류 등, E2) — 어느 계좌에도 쓰지 않고 출발을 다음 KR 거래일로 미룸. */
         static Plan failed(String book, String note) {
-            return new Plan(book, null, List.of(), note, true, null);
+            return new Plan(book, null, List.of(), note, true, null, null);
         }
 
         /** 같은 계획에 과금 호출 기록을 붙인 것(null이면 그대로). */
         Plan withCalls(Map<String, Object> calls) {
-            return new Plan(book, decision, orders, note, failed, calls);
+            return new Plan(book, decision, orders, note, failed, calls, afterInsert);
+        }
+
+        /** 같은 계획에 '쓴 뒤 할 일'을 붙인 것. */
+        Plan withAfterInsert(java.util.function.LongConsumer afterInsert) {
+            return new Plan(book, decision, orders, note, failed, calls, afterInsert);
         }
 
         boolean planned() {
@@ -445,6 +452,9 @@ final class KrStartPipeline {
                 orderIds.add(store.insertOrder(new Order(0, o.bookCode(), id, o.ticker(), o.side(), o.qty(),
                         o.targetWeightPct(), o.sellFraction(), o.timing(), o.source(), o.status(), o.rejectReason(),
                         o.reason(), d, o.createdAt(), pending ? expires : null, null, o.targetLocal())));
+            }
+            if (plan.afterInsert() != null) {
+                plan.afterInsert().accept(id);
             }
             store.updateBookStatus(book.code(), PaperBooks.ACTIVE);
             store.updateBookStartedOn(book.code(), d);

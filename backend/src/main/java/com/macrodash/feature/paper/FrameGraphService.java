@@ -37,8 +37,6 @@ public class FrameGraphService {
     static final int CHANGELOG_MAX = 10_000;
     /** 코드가 아는 조건 코드 — 펼치기(단계 3)에서 더합니다. 지금은 없어 {@code appliesWhen}은 비어 있어야 합니다. */
     static final Set<String> CONDITION_CODES = Set.of();
-    /** 펼치기 스위치의 설정 키(단계 3에서 생김 — 그 전에는 값이 없어 늘 꺼짐으로 읽힘). */
-    static final List<String> ACTIVATION_KEYS = List.of("frameActivation", "kr.frameActivation");
 
     private final PaperStore store;
     private final FrameGraphStore graphs;
@@ -116,6 +114,133 @@ public class FrameGraphService {
             refs.add(row);
         }
         out.put("textRefs", refs);
+        JsonNode settingsBody = store.settings().map(PaperStore.SettingsRow::body).orElse(null);
+        out.put("boundaryAckRequired", FrameActivation.anyMapBook(settingsBody));
+        out.put("activation", activationView(frame, rev.orElse(null), settingsBody));
+        return out;
+    }
+
+    /** 그림자 기록을 읽는 결정 수(최근 것부터). */
+    static final int SHADOW_RECORDS = 500;
+    /** 미리보기·집계의 계좌 순서 — 미국 둘, 한국 둘. */
+    private static final List<String> CLAUDE_BOOKS = List.of(PaperBooks.CLAUDE, PaperBooks.CLAUDE2, PaperBooks.KR_CLAUDE, PaperBooks.KR_CLAUDE2);
+    private static final Map<String, ClaudeBookProfile> BASE_PROFILES = Map.of(PaperBooks.CLAUDE, ClaudeBookProfile.US_CLAUDE,
+            PaperBooks.CLAUDE2, ClaudeBookProfile.US_CLAUDE2, PaperBooks.KR_CLAUDE, ClaudeBookProfile.KR_CLAUDE,
+            PaperBooks.KR_CLAUDE2, ClaudeBookProfile.KR_CLAUDE2);
+    private static final Map<String, ClaudeBookProfile> FREE_PROFILES = Map.of(PaperBooks.CLAUDE, ClaudeBookProfile.US_CLAUDE_FT,
+            PaperBooks.CLAUDE2, ClaudeBookProfile.US_CLAUDE2_FT, PaperBooks.KR_CLAUDE, ClaudeBookProfile.KR_CLAUDE_FT,
+            PaperBooks.KR_CLAUDE2, ClaudeBookProfile.KR_CLAUDE2_FT);
+
+    /**
+     * 펼치기(ADR 0057 단계 3)의 보고 — 켤지 정하는 자료. 읽기만 하고 어떤 호출도 바꾸지 않습니다.
+     *
+     * <ul>
+     *   <li>{@code markets}: 시장별 스위치 값과 지도 모드로 가는 계좌, {@code budget}: 펼치기 예산</li>
+     *   <li>{@code preview}: 지금 프레임·지금 그래프로 계좌 × 호출 종류마다 전체 로드와 지도 모드의 어림 토큰, 전문·연결·제목만·예산 초과 규칙 수.
+     *       자유 시점 판을 켠 계좌는 그 판의 꼬리로(정기 결정·장중 판단), 끈 계좌는 지금 판의 결정 호출만 봅니다. 조건 코드가 없어 조건으로 실리는
+     *       규칙은 0입니다. 어림 토큰은 글자 수로 센 값이라 실제 사용량보다 낮습니다(명세 §2)</li>
+     *   <li>{@code shadow}: 펼치기를 계산한 최근 결정({@value #SHADOW_RECORDS}건까지)의 집계 — 계좌 × 호출 종류마다 결정 수, 근거 번호를 적은 결정 수,
+     *       적힌 번호 수와 그 가운데 지도 모드였어도 전문으로 실렸을 수(그 결정이 본 그래프 판으로 판정), 전문이 아니었을 번호별 횟수</li>
+     * </ul>
+     */
+    private Map<String, Object> activationView(FrameworkService.Frame frame, FrameGraphStore.Rev rev, JsonNode settingsBody) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Map<String, Object>> markets = new ArrayList<>();
+        for (boolean korea : new boolean[] {false, true}) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("market", korea ? "KR" : "US");
+            row.put("mode", FrameActivation.marketMode(settingsBody, korea).name());
+            row.put("book", FrameActivation.mapBook(settingsBody, korea));
+            markets.add(row);
+        }
+        out.put("markets", markets);
+        int budget = FrameActivation.budget(settingsBody);
+        out.put("budget", budget);
+
+        FreeTimingSettings free = FreeTimingSettings.from(settingsBody);
+        List<Map<String, Object>> preview = new ArrayList<>();
+        for (String book : CLAUDE_BOOKS) {
+            boolean on = free.on(book);
+            ClaudeBookProfile profile = (on ? FREE_PROFILES : BASE_PROFILES).get(book);
+            for (boolean decisionCall : on ? new boolean[] {true, false} : new boolean[] {true}) {
+                String call = decisionCall ? FrameActivation.CALL_DECISION : FrameActivation.CALL_INTRADAY;
+                FrameworkService.Tail tail = FrameworkService.tail(profile, settingsBody, decisionCall);
+                FrameActivation.Rendered r = FrameActivation.render(new FrameActivation.Input(frame.body(), frame.version(),
+                        rev == null ? null : rev.body(), profile.market().code(), call, tail.hardRules(), tail.fixedRules(), null, Set.of(),
+                        budget));
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("book", book);
+                row.put("call", call);
+                row.put("freeTiming", on);
+                row.put("fullTokensEst", FrameworkService.tokensEst(
+                        FrameworkService.render(profile, frame.body(), frame.version(), settingsBody, decisionCall)));
+                row.put("mapTokensEst", r.tokensEst());
+                row.put("core", r.core().size());
+                row.put("triggered", r.triggered().size());
+                row.put("linked", r.linked().size());
+                row.put("stubs", r.stubs().size());
+                row.put("cut", r.cut().size());
+                row.put("outOfScope", r.outOfScope());
+                preview.add(row);
+            }
+        }
+        out.put("preview", preview);
+
+        Map<String, FrameActivation.RecallCount> counts = new LinkedHashMap<>();
+        Map<Integer, JsonNode> bodies = new java.util.HashMap<>();
+        List<FrameGraphStore.FrameRecord> records = graphs.frameRecords(SHADOW_RECORDS);
+        for (FrameGraphStore.FrameRecord record : records) {
+            String call = record.activation() == null || record.activation().get("call") == null ? null
+                    : record.activation().get("call").asString();
+            if (call == null || !CLAUDE_BOOKS.contains(record.bookCode())) {
+                continue;                                    // 계산에 실패해 전체 로드로 보낸 기록 등 — 집계에 넣지 않음
+            }
+            boolean korea = PaperBooks.KR_CLAUDE.equals(record.bookCode()) || PaperBooks.KR_CLAUDE2.equals(record.bookCode());
+            JsonNode graph = record.graphRev() == null ? null
+                    : bodies.computeIfAbsent(record.graphRev(), n -> graphs.rev(n).map(FrameGraphStore.Rev::body).orElse(null));
+            Set<String> cited = new java.util.LinkedHashSet<>();
+            Set<String> expanded = new java.util.HashSet<>();
+            for (FrameGraphStore.Ref ref : record.refs()) {
+                if (FrameRefs.ROLE_CITED.equals(ref.role())) {
+                    cited.add(ref.nodeId());
+                } else {
+                    expanded.add(ref.nodeId());
+                }
+            }
+            counts.computeIfAbsent(record.bookCode() + " " + call, k -> new FrameActivation.RecallCount(record.bookCode(), call))
+                    .add(cited, graph, korea ? "KR" : "US", expanded);
+        }
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (String book : CLAUDE_BOOKS) {
+            for (String call : List.of(FrameActivation.CALL_DECISION, FrameActivation.CALL_INTRADAY)) {
+                FrameActivation.RecallCount count = counts.get(book + " " + call);
+                if (count == null) {
+                    continue;
+                }
+                FrameActivation.Recall recall = count.result();
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("book", recall.book());
+                row.put("call", recall.call());
+                row.put("decisions", recall.decisions());
+                row.put("citingDecisions", recall.citingDecisions());
+                row.put("cited", recall.cited());
+                row.put("covered", recall.covered());
+                List<Map<String, Object>> uncovered = new ArrayList<>();
+                recall.uncovered().forEach((node, n) -> {
+                    Map<String, Object> one = new LinkedHashMap<>();
+                    one.put("node", node);
+                    one.put("count", n);
+                    uncovered.add(one);
+                });
+                row.put("uncovered", uncovered);
+                rows.add(row);
+            }
+        }
+        Map<String, Object> shadow = new LinkedHashMap<>();
+        shadow.put("records", records.size());
+        shadow.put("limit", SHADOW_RECORDS);
+        shadow.put("rows", rows);
+        out.put("shadow", shadow);
         return out;
     }
 
@@ -179,19 +304,12 @@ public class FrameGraphService {
         }
     }
 
-    /** 펼치기를 ON으로 켠 시장이 있는가 — 스위치가 생기기 전(단계 3 전)에는 늘 false. */
+    /**
+     * 지도 모드로 가는 계좌가 있는가 — 스위치가 ON이고 그 시장의 계좌를 지정한 시장이 하나라도 있음({@link FrameActivation#anyMapBook}). ON이어도 지정한
+     * 계좌가 없으면 어느 호출의 입력도 그래프를 읽지 않으므로 해당하지 않습니다.
+     */
     boolean activationOn() {
-        JsonNode body = store.settings().map(PaperStore.SettingsRow::body).orElse(null);
-        if (body == null) {
-            return false;
-        }
-        for (String key : ACTIVATION_KEYS) {
-            JsonNode value = PaperSettingsService.valueAt(body, key);
-            if (value != null && value.isString() && "ON".equals(value.asString())) {
-                return true;
-            }
-        }
-        return false;
+        return FrameActivation.anyMapBook(store.settings().map(PaperStore.SettingsRow::body).orElse(null));
     }
 
     private static Map<String, Object> revView(FrameGraphStore.Rev rev) {

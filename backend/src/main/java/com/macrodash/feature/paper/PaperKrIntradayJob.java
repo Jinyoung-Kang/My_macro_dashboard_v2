@@ -515,6 +515,9 @@ public class PaperKrIntradayJob {
         Decision decision = pipeline.decisionRow(0, asOf, kind, status, row, claudeSettings, attempt, null, response, error, false, 0);
         Optional<Long> inserted = store.insertDecisionIfAbsent(decision);
         long id = inserted.orElseGet(() -> store.decisionFor(code, asOf, kind).map(Decision::id).orElseThrow());
+        if (inserted.isPresent()) {
+            pipeline.recordFrame(id, attempt);   // 프레임 펼치기 기록(ADR 0057 단계 3) — 스위치가 꺼진 호출이면 아무것도 하지 않음
+        }
         if (plan != null && inserted.isPresent()) {
             replies.insertOrders(id, asOf, plan, PaperBooks.ORDER_PENDING);
         }
