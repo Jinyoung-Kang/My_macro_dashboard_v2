@@ -132,8 +132,10 @@ public class ClaudeBookService {
     }
 
     /**
-     * 응답의 규칙 인용 칸(ADR 0057 — 스위치를 켠 판의 응답에만 있음)을 그 결정의 기록으로 남깁니다. 결정 저장과 같은 트랜잭션에서 부릅니다 —
-     * 재시도로 같은 행을 다시 쓰면 앞 시도의 인용을 지우고 다시 적습니다. 인용 칸이 없는 응답(끈 판)과 표가 없는 DB에서는 아무것도 하지 않습니다.
+     * 응답의 규칙 인용 칸(ADR 0057 — 스위치를 켠 판의 응답에만 있음)을 그 결정의 기록으로 남깁니다. 결정 저장과 같은 트랜잭션에서 부르지만
+     * 저장점 안에서 적어({@link com.macrodash.store.FrameGraphStore#recordCitations}), 이 기록이 실패해도 결정과 주문은 그대로 저장됩니다 —
+     * 인용 때문에 결정을 버리지 않습니다. 재시도로 같은 행을 다시 쓰면 앞 시도의 인용을 지우고 다시 적습니다. 인용 칸이 없는 응답(끈 판)과
+     * 표가 없는 DB에서는 아무것도 하지 않습니다.
      */
     private void recordFrameRefs(long decisionId, ClaudeDecisionPipeline.Attempt attempt) {
         if (frameGraphs == null || !frameGraphs.ready()) {
@@ -143,10 +145,9 @@ public class ClaudeBookService {
         if (cited == null) {
             return;
         }
-        frameGraphs.replaceRefs(decisionId, FrameRefs.ROLE_CITED, cited.refs());
-        frameGraphs.setDecisionFrame(decisionId, frameGraphs.current().map(com.macrodash.store.FrameGraphStore.Rev::rev).orElse(null),
-                FrameRefs.activation(mapper, cited));
+        frameGraphs.recordCitations(decisionId, FrameRefs.ROLE_CITED, cited.refs(), FrameRefs.activation(mapper, cited));
     }
+
     /** 시작·미리보기·옛 시그니처의 시장(클래스 설명). */
     private static final PaperMarket US = UsPaperMarket.INSTANCE;
 

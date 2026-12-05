@@ -65,6 +65,19 @@ class FakeFrameGraphStore extends FrameGraphStore {
         return true;
     }
 
+    /** 켜면 인용 기록이 실패한 것처럼(저장점까지 되돌리고 false) — 결정이 남는지 보는 시험용. */
+    boolean failCitations;
+
+    @Override
+    public boolean recordCitations(long decisionId, String role, List<Ref> given, JsonNode activation) {
+        if (!ready || failCitations) {
+            return false;
+        }
+        replaceRefs(decisionId, role, given);
+        setDecisionFrame(decisionId, current().map(Rev::rev).orElse(null), activation);
+        return true;
+    }
+
     @Override
     public void replaceRefs(long decisionId, String role, List<Ref> given) {
         List<Ref> kept = new ArrayList<>(refs.getOrDefault(decisionId, List.of()));

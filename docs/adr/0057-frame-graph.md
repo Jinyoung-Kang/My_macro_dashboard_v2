@@ -35,7 +35,11 @@
 5. **한국 결정의 규칙 인용 칸 — 스위치 `kr.frameRefs`, 기본 꺼짐.** 한국 자유 시점 판에 판단 이어받기(`kr.continuity`)를 켠 계좌에만 듭니다(앞 스위치 없이 켠 값은 무시).
    - 켜면 그 계좌의 **정기·수동 결정 호출**이 응답 스키마 `kr-decision-ft4`(이어받기 판 `ft3` + `frameRefs` — 결정 전체의 근거 번호, `orders[].ruleRefs` — 그 주문의 근거 번호)를 쓰고,
      시스템 프롬프트의 고정 문단에 "## 근거로 쓴 원칙·규칙 번호(고정)" 한 절이 붙습니다. 장중 판단·확인 호출·주간 복기·브리핑과 미국 계좌는 그대로입니다.
-   - 응답이 적은 번호는 `paper_frame_refs`에 역할 CITED로, 결정 행에는 `frame_graph_rev`와 `frame_activation`(`{mode:"FULL", unknownRefs, droppedRefs?}`)을 남깁니다(주문 저장과 한 트랜잭션).
+   - 응답이 적은 번호는 `paper_frame_refs`에 역할 CITED로, 결정 행에는 `frame_graph_rev`와 `frame_activation`(`{mode:"FULL", unknownRefs, droppedRefs?}`)을 남깁니다.
+     주문 저장과 같은 트랜잭션의 **저장점 안에서** 적습니다(`FrameGraphStore.recordCitations`) — 이 기록이 실패해도 결정과 주문은 그대로 저장되고 경고 로그만 남습니다
+     (PostgreSQL은 오류가 난 트랜잭션의 나머지 문장을 거절하므로 저장점 없이 예외만 잡으면 결정까지 되돌려짐). 그래프 판이 아직 한 행도 없으면 `frame_graph_rev`는 null입니다(빈 그래프와 같은 뜻).
+   - **인용 칸은 다음 입력으로 넘어가지 않습니다.** 다음 결정의 이어받기 칸(`entry`·`10b_carried`), 장중 판단 패킷, 주간 복기 입력은 저장된 응답에서 정해 둔 칸만 골라 싣고,
+     주문 행의 사유(`reason`)에도 두 칸은 들지 않습니다(이어받기 칸·장중 칸·주문 사유는 `KrStartTest`의 단언으로, 복기 입력은 `ReviewService`의 코드를 읽어 확인). 결정 상세 화면의 응답 원문에는 그대로 보입니다.
    - **인용 때문에 결정을 버리지 않습니다.** 스키마에는 개수·길이 제한을 두지 않고(검사에 걸리면 결정 전체가 형식 오류가 됨), 코드가 한 결정에 60줄까지만 기록하며, 본문에 없는 번호는
      오류로 치지 않고 `unknownRefs`에 12자까지 잘라 남깁니다.
    - 코드는 기록만 합니다 — 인용은 주문을 내거나 막지 않고, 검증기·장부·하드 규칙은 그대로입니다.
@@ -71,7 +75,7 @@
 - 표와 보기: `V48__paper_frame_graph.sql` — `paper_frame_graph_revs`, `paper_frame_refs`, `paper_decisions.frame_graph_rev`·`frame_activation`, 보기 `paper_frame_nodes_v`·`paper_frame_links_v`·`paper_frame_usage_v`.
   두 표는 백엔드만 씁니다(`test_table_ownership.py`). 표가 없으면(스키마 적용 전) 그래프 기능만 `graphReady:false`로 비고 프레임의 다른 기능은 그대로입니다.
 - 경로 둘은 운영자 전용입니다(`AccessPolicy` — `GET`·`POST /api/paper/framework/graph`).
-- 지키는 시험: `FrameGraphTest`(형식·교차 규칙·문장 안 참조·시험 자원 스키마와의 대조) · `FrameGraphServiceTest` · `FrameGraphStoreDbTest` · `FrameRefsTest` ·
-  `KrStartTest.krFrameRefsAreRequestedAndRecorded` · 고정본 `render-kr-ft-claude2-v0-frame-refs.txt` · 끈 판의 기존 고정본 전부(바이트 그대로) · `test_migrations.py`의 V48 시험 ·
+- 지키는 시험: `FrameGraphTest`(형식·교차 규칙·문장 안 참조·시험 자원 스키마와의 대조) · `FrameGraphServiceTest` · `FrameGraphStoreDbTest`(저장점 — 인용 기록이 실패해도 바깥 트랜잭션이 이어짐) · `FrameRefsTest` ·
+  `KrStartTest.krFrameRefsAreRequestedAndRecorded`·`krFrameRefsFailureKeepsTheDecision` · 고정본 `render-kr-ft-claude2-v0-frame-refs.txt` · 끈 판의 기존 고정본 전부(바이트 그대로) · `test_migrations.py`의 V48 시험 ·
   화면 `paperFrameGraph.test.ts`·`paperFrameworkLayout.test.tsx`.
 - 켠 날·그래프 경계·배포는 ADR 0018 끝 절에 적습니다.
