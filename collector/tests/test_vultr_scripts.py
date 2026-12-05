@@ -2299,6 +2299,31 @@ def test_inventory는_os_release가_없거나_모양이_다르면_그_칸만_비
     assert "os" not in sections["collector"] and sections["collector"]["status"] == "ok", "ID 모양이 다르면 그 구역은 os 줄 없이"
 
 
+# QA-1045: 2026-12-06 CI(문서만 바꾼 커밋)에서 호스트 구역이 '읽지 못함(종료 코드 15)'로 넘어가 위 시험이 실패했다(같은 코드의 앞 실행은 통과).
+# `tailscale version | head -n 1`에서 head가 첫 줄을 읽고 먼저 닫으면 tailscale이 다음 줄을 쓰다 SIGPIPE(141)로 끝나고, pipefail이 그것을 실패로 본다.
+# 진짜 tailscale도 여러 줄을 나눠 쓰므로 서버의 버전 목록(보안 공지·주간 유지보수가 읽음)에서도 드물게 호스트 구역이 통째로 빠질 수 있다.
+# 가짜 tailscale이 첫 줄 뒤에 파이프 용량(64KB)보다 많이 더 쓰게 해 그 경합을 늘 일어나게 한다.
+_FAKE_TAILSCALE_LONG = """#!/usr/bin/env bash
+echo "tailscale $*" >> "$FAKE_LOG.host"
+printf '0.90.1\\n'
+line="$(printf '%1024s' '')"
+for _ in $(seq 1 512); do printf '  %s\\n' "$line"; done
+"""
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1045 — tailscale version | head -n 1이 pipefail 아래에서 SIGPIPE를 실패로 봄(수정 전)")
+def test_inventory는_tailscale이_첫_줄_뒤에_더_써도_호스트_구역을_읽는다(inv, fakes):
+    tools._write_exec(fakes[0] / "tailscale", _FAKE_TAILSCALE_LONG)
+
+    result = _inventory(inv)
+
+    assert result.returncode == 0, result.stderr
+    sent = _sent(inv)
+    assert sent.sections["host"]["status"] == "ok", sent.sections["host"]
+    assert ("host", "runtime", "tailscale", "0.90.1", None) in set(sent.components), "첫 줄만 판 번호로"
+    assert "tailscale version" in _host_calls(fakes)
+
+
 def test_inventory는_서버가_아니면_변경_기록도_넘기지_않는다(inv, fakes):
     root, _ = inv
     (root / ".env").write_text("COMPOSE_FILE=docker-compose.yml\n", encoding="utf-8")
