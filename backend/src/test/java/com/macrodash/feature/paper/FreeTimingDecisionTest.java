@@ -389,6 +389,49 @@ class FreeTimingDecisionTest {
     }
 
     @Test
+    @DisplayName("재실행 대조 도구의 지도 모드 팔도 미국 계좌에서 운영 경로와 같은 요청을 보낸다 — 펼치기를 ON으로 켜고 계좌1을 지정한 정기 결정과 견줌"
+            + "(요청 본문 전체). 돈 드는 재실행에서 미국 지도 모드 요청이 처음 만들어지는 일이 없게")
+    void frameReplayToolSendsTheMapThePipelineSends() {
+        active(PaperBooks.CLAUDE);
+        ((ObjectNode) store.settings.body().get("claude")).put("freeTiming", true);
+        ((ObjectNode) store.settings.body()).put("continuity", true);
+        JsonNode body = FrameworkService.interimBody(MAPPER);
+        List<String> rules = FrameGraph.sentences(body).keySet().stream().filter(id -> !id.startsWith("P")).toList();
+        ObjectNode graph = FrameGraph.empty(MAPPER, 1);
+        ((tools.jackson.databind.node.ArrayNode) graph.get("engineSummaries")).addObject()
+                .put("engine", rules.get(0).substring(0, 2)).put("summary", "합성 엔진 요약");
+        ObjectNode intradayOnly = FrameGraphTest.node(rules.get(1), null, "CORE");
+        intradayOnly.putObject("scope").putArray("markets").add("KR").add("US");
+        ((ObjectNode) intradayOnly.get("scope")).putArray("calls").add("INTRADAY");
+        ((tools.jackson.databind.node.ArrayNode) graph.get("nodes")).add(intradayOnly);
+        ((tools.jackson.databind.node.ArrayNode) graph.get("links")).addObject()
+                .put("from", rules.get(0)).put("to", rules.get(1)).put("type", "PREMISE").putNull("note");
+        FakeFrameGraphStore graphs = new FakeFrameGraphStore();
+        graphs.insertIfAbsent(new com.macrodash.store.FrameGraphStore.Rev(3, 1, graph, "hash-3", "", 0, "시험", null, null));
+        JsonNode settingsOn = store.settings.body().deepCopy();
+        ((ObjectNode) store.settings.body()).put("frameActivation", "ON").put("frameActivationBook", PaperBooks.CLAUDE);
+
+        ClaudeBookService service = service();
+        service.setFrameGraphStore(graphs);
+        answerJson(decision(buy("AAA", 5, "AT_MINUTE", "10:47")));
+        Decision d = service.decide(MON, RuleBookService.SCHEDULED, true);
+        JsonNode sent = requests.get(requests.size() - 1);
+        String system = com.macrodash.Golden.systemText(sent);
+        assertThat(system).as("운영 경로가 지도 모드로 보냄").contains(FrameActivation.MAP_HEADING).contains(FrameActivation.STUB_HEADING);
+
+        AiService ai = new AiService(240, 60, 180);
+        ReflectionTestUtils.setField(ai, "anthropicKey", KEY);
+        ReflectionTestUtils.setField(ai, "anthropicBaseUrl", baseUrl);
+        FrameworkService.Frame frame = new FrameworkService.Frame(d.frameworkVersion(), "ACTIVE", "", body, "", 0, "", null, null);
+        answerJson(decision(buy("AAA", 5, "AT_MINUTE", "10:47")));
+        // 도구에는 스위치를 켜기 전의 설정을 준다 — 팔이 스위치를 정한다.
+        FrameReplay.send(ai, MAPPER, Clock.fixed(NOW, ZoneOffset.UTC), 240, frame, settingsOn, store.settings.version(),
+                new FrameReplay.Case(d.id(), d.bookCode(), d.kind(), d.packetText(), d.packetHash()), new FrameReplay.Arm("후보", graph));
+
+        assertThat(requests.get(requests.size() - 1)).as("요청 본문 전체").isEqualTo(sent);
+    }
+
+    @Test
     @DisplayName("계좌1: claude.freeTiming을 켠 정기 결정은 켠 판(계좌2와 같은 스키마·고정 문단, 투자 성향 절 없음) — 지정 시각 주문이 다음 세션 하루짜리, "
             + "받는 가장 이른 분은 개장 10분 뒤(09:40 ET — 09:39는 MALFORMED). 끈 판 응답 시점(NEXT_OBSERVATION)·시가(NEXT_OPEN — 판 ft-2부터)·종가(NEXT_CLOSE — "
             + "판 ft-3부터, ADR 0050)는 켠 판 스키마가 받지 않음. 기존 장중 확인(종류 CHECKPOINT)은 스위치가 켜져 있어도 끈 판 파이프라인")
