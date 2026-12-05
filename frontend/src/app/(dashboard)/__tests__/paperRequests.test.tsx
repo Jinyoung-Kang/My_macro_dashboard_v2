@@ -438,7 +438,7 @@ describe("모의매매(미국) — 탭마다 열 때 읽는 경로·횟수·간�
     expect(await refreshTimers()).toEqual({ 60_000: [OVERVIEW], 300_000: [endpoints.paper.trackRecord()] });
   });
 
-  it("프레임: 판·제안·설정·메모 두 시장·두 판 비교(지금 판과 바로 앞 판)를 한 번씩 — 주기 갱신 없음", async () => {
+  it("프레임: 판·제안·규칙 인용·설정·메모 두 시장·두 판 비교(지금 판과 바로 앞 판)를 한 번씩 — 주기 갱신 없음", async () => {
     reads[endpoints.paper.framework] = { available: true, current: version(3), versions: [summary(3), summary(2), summary(1)] };
     reads[endpoints.paper.proposals] = { available: true, proposals: [] };
     reads[endpoints.paper.settings] = SETTINGS;
@@ -450,6 +450,7 @@ describe("모의매매(미국) — 탭마다 열 때 읽는 경로·횟수·간�
       [OVERVIEW]: 1,
       [endpoints.paper.framework]: 1,
       [endpoints.paper.proposals]: 1,
+      [endpoints.paper.frameGraph]: 1,
       [endpoints.paper.settings]: 1,
       [US.notes(false)]: 1,
       [KR.notes(false)]: 1,
@@ -717,7 +718,7 @@ describe("모의매매(한국) — 탭마다 열 때 읽는 경로·횟수·간�
     });
   });
 
-  it("프레임: 판·제안·설정·메모 두 시장·지금 판(비교)을 한 번씩(두 시장 공용 화면)", async () => {
+  it("프레임: 판·제안·규칙 인용·설정·메모 두 시장·지금 판(비교)을 한 번씩(두 시장 공용 화면)", async () => {
     reads[endpoints.paper.framework] = { available: true, current: version(1), versions: [summary(1)] };
     reads[endpoints.paper.proposals] = { available: true, proposals: [] };
     reads[endpoints.paper.settings] = SETTINGS;
@@ -730,6 +731,7 @@ describe("모의매매(한국) — 탭마다 열 때 읽는 경로·횟수·간�
       [NAMES]: 1,
       [endpoints.paper.framework]: 1,
       [endpoints.paper.proposals]: 1,
+      [endpoints.paper.frameGraph]: 1,
       [endpoints.paper.settings]: 1,
       [US.notes(false)]: 1,
       [KR.notes(false)]: 1,
