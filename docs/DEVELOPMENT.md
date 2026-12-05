@@ -137,6 +137,20 @@ make smoke ARGS="--no-flows --only /liquidity --block '*/api/liquidity*'"   # �
 | 화면 감사(12px·누름 자리·넘침·대비·알약) | `node scripts/qa/ui-audit.js --base http://127.0.0.1:13002 --widths 390,1024,1440 --out <작업 폴더>` | 의존성 없는 머리 없는 크롬, 로그인 없는 모드 스택에. `--only <경로 일부>`. 작업대 개편 전후 비교 — [화면 감사 기록](qa/2026-11-16-workbench-ui-audit.md) |
 | 화면이 깨지지 않았는지(58개 + 흐름 다섯) | `make smoke` | 위 [브라우저 연기 시험](#브라우저-연기-시험-make-smoke) |
 
+### 프레임 펼치기 재실행 대조 ([ADR 0057](adr/0057-frame-graph.md) 결정 9)
+
+저장된 결정의 패킷을 운영 밖에서 전체 로드와 지도 모드로 다시 보내 견주는 도구입니다. 시험 범위의 코드(`FrameReplay`·`FrameReplayRunner`)라 운영 이미지에 들지 않고, `make test`에서는 돌지 않습니다
+(시스템 속성 `frameReplay.dir`이 있을 때만).
+
+1. **입력 받기(읽기만)**: `python3 scripts/qa/frame-replay-fetch.py --out backups/frame-replay` — 지금 프레임 판·설정 판과 그 판으로 보낸 Claude 결정의 패킷·사용량·응답을 폴더에 적습니다.
+   폴더는 git이 보지 않는 곳이어야 하고(추적되는 자리면 멈춤), 화면에는 건수만 적습니다. 패킷은 결정 행의 해시와 글자가 맞는 것만 씁니다.
+2. **팔 두기**: 그 폴더에 `arms.json`(`[{"name", "file": "arms/<파일>.json", "calls": ["DECISION", "INTRADAY"]}]` — `calls`는 그 팔을 보낼 호출 종류)과 후보 그래프 파일을 손으로 둡니다. 그래프 초안은 저장소에 넣지 않습니다.
+3. **계획 보기(호출 없음 — 기본)**: `cd backend && mvn -o test -Dtest='FrameReplayRunner' -DframeReplay.dir=<폴더> [-DframeReplay.perGroup=N]` —
+   계좌·호출 종류 묶음마다 최근 N건, 팔마다 보낼 건수, 시스템 프롬프트 크기, 어림 비용의 아래·위를 적습니다.
+4. **부르기(비용 발생 — 사용자 승인 뒤에만)**: 위 명령에 `-DframeReplay.paid=call-the-api`를 붙이고 환경변수 `ANTHROPIC_API_KEY`를 준 셸에서 돌립니다. 셋 가운데 하나라도 없으면 부르지 않습니다.
+   **부르기 전에 패킷 수·어림 비용·쓸 키를 보고하고 승인받습니다.** 결과는 그 폴더의 `out/<시각>/`에 남고(저장소 밖), 진행 기록에는 집계 숫자만 옮깁니다.
+   운영과 같은 계정의 키라면 한도를 함께 쓰므로 정기 결정·장중 판단 시각을 피합니다. 연달아 세 번 실패하면 멈춥니다.
+
 ### CI와 같은 판(JDK 21)으로 재기
 
 이 PC의 JDK는 25이고 CI는 Temurin 21입니다(CLAUDE.md '이 환경의 함정'). JDK 판에 따라 다른 컴파일 오류는 한쪽에서만 보입니다(`80db4ae` — 그때 맥 Homebrew JDK 27에서
