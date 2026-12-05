@@ -63,7 +63,6 @@ def test_QA1046_짧은_상한은_붙잡는_페이지에만_준다(caps, capsys):
     assert caps.seen["/spin"] == CAP
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1046: 이어 여는 평소 페이지도 4초 상한으로 불려, 머묾(0.9~3.3초)이 길게 뽑히면 상한에 걸린다")
 def test_QA1046_이어_여는_평소_페이지는_운영_상한으로_연다(caps):
     # 평소 요청의 머묾은 최대 3.3초 — 짧은 상한(4초)과의 틈이 0.7초라 띄우기·이동·닫기가 그보다 길면 걸립니다.
     assert caps.seen["/"] == driver.REQUEST_SECONDS + 10.0
