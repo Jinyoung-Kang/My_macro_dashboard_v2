@@ -117,6 +117,6 @@
   화면 `paperFrameGraph.test.ts`·`paperFrameworkLayout.test.tsx`.
 - 단계 3을 지키는 시험: `FrameActivationTest`(고르기·그루터기·예산·빈 그래프면 전체 로드와 같은 글·기록 모양·재현율) · `KrStartTest`의 `krFrameActivation…` 시험(OFF는 그대로, SHADOW는 보내는 글이 그대로이고 기록만,
   ON은 지정한 계좌만 지도 모드, 실패하면 전체 로드) · `FrameGraphStoreDbTest.frameRecordsReadOnlyShadowAndMapDecisionsNewestFirst` · `FrameGraphServiceTest`(보고와 `boundaryAck`) ·
-  `PaperSettingsServiceTest`(새 키의 기본값·검사) · 끈 판의 기존 고정본 전부(바이트 그대로) · 재실행 도구 `FrameReplayTest`와 `KrStartTest`·`FreeTimingDecisionTest`의 `frameReplayToolSendsWhatThePipelineSends` ·
+  `PaperSettingsServiceTest`(새 키의 기본값·검사) · 끈 판의 기존 고정본 전부(바이트 그대로) · 재실행 도구 `FrameReplayTest`와 `KrStartTest`·`FreeTimingDecisionTest`의 `frameReplayToolSendsWhatThePipelineSends`·`frameReplayToolSendsTheMapThePipelineSends` ·
   받기 스크립트 `test_frame_replay_fetch.py`.
 - 켠 날·그래프 경계·배포는 ADR 0018 끝 절에 적습니다.
