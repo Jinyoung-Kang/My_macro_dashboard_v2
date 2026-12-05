@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { FRAME_GRAPH_CHANGELOG_LIMIT, frameCitationRows, frameGraphDraftCheck, frameGraphOutline, frameGraphRevRows } from "@/lib/paperFrameGraph";
+import {
+  FRAME_GRAPH_CHANGELOG_LIMIT,
+  frameActivationReport,
+  frameCitationRows,
+  frameGraphDraftCheck,
+  frameGraphOutline,
+  frameGraphRevRows,
+} from "@/lib/paperFrameGraph";
 
 describe("프레임 그래프 — 인용 카드의 줄", () => {
   it("인용한 결정이 있는 노드만, 많이 인용된 순으로(같으면 원칙 먼저·엔진과 규칙 번호 순)", () => {
@@ -141,5 +148,97 @@ describe("프레임 그래프 — 판 이력과 편집본 검사", () => {
     expect(frameGraphDraftCheck('{"nodes":[]}', "x").errors[0]).toContain("engineSummaries·topics·links");
     expect(frameGraphDraftCheck(json, "가".repeat(FRAME_GRAPH_CHANGELOG_LIMIT + 1)).canSave).toBe(false);
     expect(frameGraphDraftCheck(json, "가".repeat(FRAME_GRAPH_CHANGELOG_LIMIT)).canSave).toBe(true);
+  });
+});
+
+describe("프레임 그래프 — 조건부 펼치기 보고(ADR 0057 단계 3)", () => {
+  const preview = (over: Record<string, unknown> = {}) => ({
+    book: "kr_claude2", call: "DECISION", freeTiming: true, fullTokensEst: 1200, mapTokensEst: 1350,
+    core: 10, triggered: 2, linked: 1, stubs: 3, cut: 0, outOfScope: 4, ...over,
+  });
+
+  it("보고가 없으면(옛 백엔드) null, 빈 보고는 빈 줄", () => {
+    expect(frameActivationReport(undefined)).toBeNull();
+    expect(frameActivationReport(null)).toBeNull();
+    expect(frameActivationReport("OFF")).toBeNull();
+    expect(frameActivationReport({})).toEqual({
+      markets: [], mapping: false, budget: null, preview: [], shadow: [], shadowRecords: null, shadowLimit: null,
+    });
+  });
+
+  it("시장 줄: 스위치 값의 이름과 그 값이 뜻하는 것 — 켬 + 계좌 없음은 지도 모드가 아님", () => {
+    const report = frameActivationReport({
+      markets: [
+        { market: "US", mode: "OFF", book: "NONE" },
+        { market: "KR", mode: "ON", book: "kr_claude2" },
+      ],
+      budget: 8000,
+    });
+    expect(report?.markets.map((line) => [line.label, line.value])).toEqual([
+      ["미국 펼치기", "끔(OFF)"],
+      ["한국 펼치기", "켬(ON)"],
+    ]);
+    expect(report?.markets[0].note).toContain("그래프를 읽지 않습니다");
+    expect(report?.markets[1].note).toContain("지도 모드로 보내는 계좌: 한국 Claude 계좌2");
+    expect(report?.mapping).toBe(true);
+    expect(report?.budget).toBe(8000);
+
+    const none = frameActivationReport({ markets: [{ market: "KR", mode: "ON", book: "NONE" }, { market: "US", mode: "SHADOW" }, { mode: "ON" }] });
+    expect(none?.mapping).toBe(false);
+    expect(none?.markets).toHaveLength(2);
+    expect(none?.markets[0].note).toContain("지도 모드로 보내는 계좌가 없습니다(NONE)");
+    expect(none?.markets[1].note).toContain("기록합니다");
+    // 모르는 값은 받은 글자 그대로.
+    expect(frameActivationReport({ markets: [{ market: "JP", mode: "HALF", book: "x" }] })?.markets[0]).toMatchObject({ label: "JP 펼치기", value: "HALF" });
+  });
+
+  it("미리보기 줄: 전체 로드 → 지도 모드 어림과 차이의 부호, 규칙 수 — 숫자가 아닌 칸이 있는 줄은 뺌", () => {
+    const report = frameActivationReport({
+      preview: [
+        preview(),
+        preview({ call: "INTRADAY", fullTokensEst: 1200, mapTokensEst: 900 }),
+        preview({ book: "claude", fullTokensEst: 700, mapTokensEst: 700 }),
+        preview({ book: "claude2", mapTokensEst: null }),
+        preview({ book: "kr_claude", cut: "0" }),
+        preview({ book: "kr_claude", fullTokensEst: -1 }),
+        { call: "DECISION" },
+      ],
+    });
+    expect(report?.preview).toEqual([
+      {
+        key: "kr_claude2 DECISION",
+        label: "한국 Claude 계좌2 · 정기 결정",
+        value: "전체 로드 어림 1,200토큰 → 지도 모드 어림 1,350토큰(+150)",
+        note: "늘 싣는 규칙 10 · 조건·연결로 실은 규칙 3 · 제목만 3 · 예산 초과 0 · 범위 밖 4",
+      },
+      expect.objectContaining({ key: "kr_claude2 INTRADAY", value: "전체 로드 어림 1,200토큰 → 지도 모드 어림 900토큰(−300)" }),
+      expect.objectContaining({ key: "claude DECISION", value: "전체 로드 어림 700토큰 → 지도 모드 어림 700토큰(±0)" }),
+    ]);
+  });
+
+  it("그림자 기록 줄: 적힌 번호 가운데 전문이었을 수와 비율, 전문이 아니었을 번호는 여덟 개까지 — 적은 결정이 없으면 비율을 적지 않음", () => {
+    const uncovered = Array.from({ length: 10 }, (_, index) => ({ node: `E1-R${index + 1}`, count: 10 - index }));
+    const report = frameActivationReport({
+      shadow: {
+        records: 12, limit: 500,
+        rows: [
+          { book: "kr_claude2", call: "DECISION", decisions: 5, citingDecisions: 3, cited: 40, covered: 30, uncovered },
+          { book: "kr_claude2", call: "INTRADAY", decisions: 7, citingDecisions: 0, cited: 0, covered: 0, uncovered: [] },
+          { book: "kr_claude", call: "DECISION", decisions: 2, citingDecisions: 1, cited: 3, covered: 3, uncovered: [{ node: "E1-R1", count: 0 }, { count: 2 }] },
+          { book: "claude", call: "DECISION", decisions: 1, citingDecisions: 1, cited: 2, covered: 3, uncovered: [] },
+          { book: "claude2", call: "DECISION", decisions: 1, citingDecisions: 1, cited: null, covered: 0 },
+        ],
+      },
+    });
+    expect(report?.shadowRecords).toBe(12);
+    expect(report?.shadowLimit).toBe(500);
+    expect(report?.shadow.map((line) => line.key)).toEqual(["kr_claude2 DECISION", "kr_claude2 INTRADAY", "kr_claude DECISION"]);
+    expect(report?.shadow[0].value).toBe("결정 5건 · 근거 번호를 적은 결정 3건");
+    expect(report?.shadow[0].note).toBe(
+      "적힌 번호 40개 가운데 지도 모드였어도 전문 30개(75%) — 전문이 아니었을 번호: E1-R1 ×10 · E1-R2 ×9 · E1-R3 ×8 · E1-R4 ×7 · E1-R5 ×6 · E1-R6 ×5 · E1-R7 ×4 · E1-R8 ×3 외 2개",
+    );
+    expect(report?.shadow[1].note).toContain("비율을 셀 수 없습니다");
+    expect(report?.shadow[1].note).not.toContain("%");
+    expect(report?.shadow[2].note).toBe("적힌 번호 3개 가운데 지도 모드였어도 전문 3개(100%)");
   });
 });

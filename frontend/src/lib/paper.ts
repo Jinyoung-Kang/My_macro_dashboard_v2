@@ -419,6 +419,19 @@ const US_INTRADAY_SETTINGS: AccountSettingSpec[] = [
   { key: "intradayEffort", label: "장중 판단 effort(두 시장 공용 — 없으면 effort)" },
 ];
 
+/** 프레임 조건부 펼치기 스위치(frameActivation — ADR 0057 단계 3)의 지금 값 이름표. */
+const US_FRAME_ACTIVATION_LABELS = { OFF: "끔(OFF — 지금 그대로)", SHADOW: "기록만(SHADOW — 지금 그대로 보냄)", ON: "켬(ON — 지정한 계좌만 지도 모드)" };
+
+/** 펼치기를 켰을 때 지도 모드로 보내는 미국 계좌(frameActivationBook)의 이름표. */
+const US_FRAME_ACTIVATION_BOOK_LABELS = { NONE: "없음(NONE)", claude: "Claude 계좌1", claude2: "Claude 계좌2" };
+
+/** 미국 프레임 펼치기 설정 행 — 두 Claude 계좌가 같은 키를 씁니다(예산은 두 시장 공유). */
+const US_FRAME_ACTIVATION_SETTINGS: AccountSettingSpec[] = [
+  { key: "frameActivation", label: "프레임 조건부 펼치기(미국 Claude 계좌의 모든 호출)", labels: US_FRAME_ACTIVATION_LABELS },
+  { key: "frameActivationBook", label: "펼치기를 켰을 때 지도 모드로 보내는 계좌(하나만)", labels: US_FRAME_ACTIVATION_BOOK_LABELS },
+  { key: "frameActivationTokenBudget", label: "펼치기 예산(두 시장 공유 — 조건·연결로 더 싣는 규칙)", unit: "토큰" },
+];
+
 /** 장중 스탑 감시 스위치(stopWatch.mode)의 지금 값 이름표. */
 const US_STOP_WATCH_LABELS = {
   OFF: "끔(OFF — 시간별 관측치 스탑만)",
@@ -567,6 +580,7 @@ export const ACCOUNT_PROFILES: Readonly<Record<string, AccountProfile>> = {
       { key: "reviewErrors", label: "복기 반복 오류를 결정 패킷에(지난 주간 복기가 적은 것 — 자유 시점 판만)" },
       { key: "intradayValues", label: "장중 판단 값 채우기(남긴 조건의 값과 출처 — 이어받기를 켠 계좌만)" },
       { key: "intradaySkipUnchanged", label: "달라진 것이 없으면 고정·보장 장중 판단 건너뛰기(값 채우기를 켠 계좌만)" },
+      ...US_FRAME_ACTIVATION_SETTINGS,
       ...US_INTRADAY_SETTINGS,
       { key: "apiDailyCallCap", label: "하루 호출 상한", unit: "회" },
       { key: "maxWeightStockPct", label: "종목 비중 상한", unit: "%" },
@@ -652,6 +666,7 @@ export const ACCOUNT_PROFILES: Readonly<Record<string, AccountProfile>> = {
       { key: "reviewErrors", label: "복기 반복 오류를 결정 패킷에(지난 주간 복기가 적은 것 — 자유 시점 판만)" },
       { key: "intradayValues", label: "장중 판단 값 채우기(남긴 조건의 값과 출처 — 이어받기를 켠 계좌만)" },
       { key: "intradaySkipUnchanged", label: "달라진 것이 없으면 고정·보장 장중 판단 건너뛰기(값 채우기를 켠 계좌만)" },
+      ...US_FRAME_ACTIVATION_SETTINGS,
       ...US_INTRADAY_SETTINGS,
       { key: "claude2.riskProfile", label: "투자 성향" },
       { key: "model", label: "모델" },
