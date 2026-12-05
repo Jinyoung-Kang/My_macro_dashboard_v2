@@ -1762,6 +1762,47 @@ class KrStartTest {
         assertThat(fake.splits.get(0)).isEqualTo(FrameworkService.sharedPrefixLength(fake.requests.get(0).system()));
     }
 
+    /** 그 결정을 재실행 대조 도구로 다시 보낸 요청과 캐시 블록 자리 — 결정 행의 패킷 글자·해시, 그 장면의 프레임·설정으로. */
+    private Object[] replayed(Decision decision, FrameReplay.Arm arm) {
+        KrClaudeFixtures.FakeAi again = new KrClaudeFixtures.FakeAi();
+        again.fail("API_ERROR", "대조만");
+        FrameworkService.Frame frame = new FrameworkService.Frame(decision.frameworkVersion(), "ACTIVE", "",
+                FrameworkService.interimBody(PaperFixtures.MAPPER), "", 0, "", null, null);
+        FrameReplay.send(again.ai, PaperFixtures.MAPPER, clock, 240, frame, store.settings.body(), store.settings.version(),
+                new FrameReplay.Case(decision.id(), decision.bookCode(), decision.kind(), decision.packetText(), decision.packetHash()), arm);
+        return new Object[] {again.requests.get(0), again.splits.get(0)};
+    }
+
+    private static void assertSameRequest(Object[] replayed, FrameRun run, Decision decision) {
+        KrClaudeFixtures.Request tool = (KrClaudeFixtures.Request) replayed[0];
+        KrClaudeFixtures.Request sent = run.requestOf(decision);
+        assertThat(tool.model()).isEqualTo(sent.model());
+        assertThat(tool.system()).as("시스템 프롬프트 — 글자까지").isEqualTo(sent.system());
+        assertThat(tool.user()).as("패킷 — 글자까지").isEqualTo(sent.user());
+        assertThat(tool.schema()).as("응답 스키마").isEqualTo(sent.schema());
+        assertThat(tool.effort()).isEqualTo(sent.effort());
+        assertThat(replayed[1]).as("캐시 블록을 나눈 자리").isEqualTo(run.splitOf(decision));
+    }
+
+    @Test
+    @DisplayName("재실행 대조 도구(FrameReplay)가 보내는 요청은 운영 경로가 보낸 것과 같다 — 한국 정기 결정(두 계좌)과 장중 판단을, 전체 로드는 스위치를 "
+            + "끈 장면과, 지도 모드는 그 계좌를 켠 장면과 견줌(모델·시스템 프롬프트·캐시 블록 자리·패킷·스키마·effort). 도구가 요청을 따로 조립해 어긋나는 것을 막는다")
+    void frameReplayToolSendsWhatThePipelineSends() {
+        FrameRun off = frameRun(null, null);
+        for (Decision decision : List.of(off.night(), off.night2(), off.intraday())) {
+            assertSameRequest(replayed(decision, FrameReplay.Arm.FULL), off, decision);
+        }
+
+        FrameRun on = frameRun("ON", PaperBooks.KR_CLAUDE);
+        FrameReplay.Arm candidate = new FrameReplay.Arm("후보", on.graphs().current().orElseThrow().body());
+        assertSameRequest(replayed(on.night(), candidate), on, on.night());
+        assertSameRequest(replayed(on.intraday(), candidate), on, on.intraday());
+        assertSameRequest(replayed(on.night2(), FrameReplay.Arm.FULL), on, on.night2());
+        // 켠 장면의 설정(ON·계좌1)으로도 전체 로드 팔은 끈 장면의 글 — 팔이 스위치를 정한다.
+        assertThat(((KrClaudeFixtures.Request) replayed(on.night(), FrameReplay.Arm.FULL)[0]).system())
+                .isEqualTo(off.requestOf(off.night()).system());
+    }
+
     @Test
     @DisplayName("규칙 인용 칸: 인용 기록이 실패해도(저장소가 false) 결정과 주문은 그대로 저장된다 — 인용 때문에 결정을 버리지 않음(ADR 0057 결정 5)")
     void krFrameRefsFailureKeepsTheDecision() {
