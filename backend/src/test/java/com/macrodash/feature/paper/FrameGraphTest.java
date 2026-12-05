@@ -153,6 +153,13 @@ class FrameGraphTest {
         assertThat(errors(g -> linkAt(g, 1).put("to", "E1-R4"))).anyMatch(e -> e.contains("자기 자신"));
         assertThat(errors(g -> ((ArrayNode) g.get("links")).addObject().put("from", "E1-R3").put("to", "E1-R4").put("type", "REFINES")
                 .putNull("note"))).anyMatch(e -> e.contains("REFINES 링크가 순환"));
+        assertThat(errors(g -> {
+            ((ArrayNode) g.get("links")).addObject().put("from", "E1-R1").put("to", "E1-R2").put("type", "PREMISE").putNull("note");
+            ((ArrayNode) g.get("links")).addObject().put("from", "E1-R2").put("to", "E1-R1").put("type", "PREMISE").putNull("note");
+        })).anyMatch(e -> e.contains("PREMISE 링크가 순환"));
+        // 순환은 종류마다 따로 봅니다 — 구체화(E1-R4 → E1-R3)와 반대 방향의 전제(E1-R3 → E1-R4)는 함께 있을 수 있습니다.
+        assertThat(errors(g -> ((ArrayNode) g.get("links")).addObject().put("from", "E1-R3").put("to", "E1-R4").put("type", "PREMISE")
+                .putNull("note"))).isEmpty();
     }
 
     @Test
