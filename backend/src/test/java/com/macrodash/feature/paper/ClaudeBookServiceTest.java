@@ -324,7 +324,7 @@ class ClaudeBookServiceTest {
         JsonNode request = requests.get(0);
         assertThat(request.path("model").asString()).isEqualTo("claude-sonnet-5-5");
         assertThat(request.path("max_tokens").asLong()).isEqualTo(16_000);
-        assertThat(request.path("system").get(0).path("text").asString())
+        assertThat(com.macrodash.Golden.systemText(request))
                 .isEqualTo(FrameworkService.render(FrameworkService.interimBody(MAPPER), 0, store.settings().orElseThrow()
                         .body()))
                 .startsWith("# 투자 OS — v0 (임시 v0 — OS 원문 반영 전)\n" + ClaudePrompts.ROLE)
@@ -414,7 +414,7 @@ class ClaudeBookServiceTest {
                 .isEqualTo("{\"version\":1,\"status\":\"USER\",\"title\":\"사용자 OS v1\"}");
         // FW-5 패킷도 이 결정이 읽은 설정 행(시스템 프롬프트·검증기·기록과 같은 판)으로 만듭니다 — 패킷이 따로 읽지 않게.
         verify(packets).build(eq(MON), eq("SCHEDULED"), eq(false), eq(1), eq(store.settings));
-        String system = requests.get(0).path("system").get(0).path("text").asString();
+        String system = com.macrodash.Golden.systemText(requests.get(0));
         assertThat(system).isEqualTo(FrameworkService.render(body, 1, changed))
                 .startsWith("# 투자 OS — v1 (사용자 OS v1)").contains("종목 비중 ≤ 7%")
                 .doesNotContain("종목 비중 ≤ 10%");
@@ -441,7 +441,7 @@ class ClaudeBookServiceTest {
 
         assertThat(passed).containsExactly(row);
         assertThat(d.settingsVersion()).isEqualTo(row.version());
-        String system = requests.get(0).path("system").get(0).path("text").asString();
+        String system = com.macrodash.Golden.systemText(requests.get(0));
         assertThat(system).contains("종목 비중 ≤ 10%").doesNotContain("종목 비중 ≤ 8%");
         assertThat(store.settings().orElseThrow().version()).as("저장한 설정은 다음 결정부터").isEqualTo(row.version() + 1);
     }
@@ -1052,8 +1052,7 @@ class ClaudeBookServiceTest {
     }
 
     private static String systemText(JsonNode request) {
-        JsonNode system = request.path("system");
-        return system.isArray() ? system.get(0).path("text").asString() : system.asString();
+        return com.macrodash.Golden.systemText(request);
     }
 
     @Test

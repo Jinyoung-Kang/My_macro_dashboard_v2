@@ -194,7 +194,7 @@ class FreeTimingDecisionTest {
 
     private String[] sent() {
         JsonNode request = requests.get(requests.size() - 1);
-        return new String[]{request.path("system").get(0).path("text").asString(),
+        return new String[]{com.macrodash.Golden.systemText(request),
                 request.path("messages").get(0).path("content").asString(),
                 Golden.prettyJson(request.path("output_config").path("format").path("schema"))};
     }

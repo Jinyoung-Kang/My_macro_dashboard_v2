@@ -46,11 +46,11 @@ final class KrClaudeFixtures {
 
         @SuppressWarnings("unchecked")
         FakeAi() {
-            when(ai.structured(anyString(), anyString(), anyString(), any(), anyString(), anyInt()))
+            when(ai.structured(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt()))
                     .thenAnswer(invocation -> {
                         requests.add(new Request(invocation.getArgument(0), invocation.getArgument(1),
-                                invocation.getArgument(2), (Map<String, Object>) invocation.getArgument(3),
-                                invocation.getArgument(4), invocation.getArgument(5)));
+                                invocation.getArgument(3), (Map<String, Object>) invocation.getArgument(4),
+                                invocation.getArgument(5), invocation.getArgument(6)));
                         Runnable hook = duringCall;
                         if (hook != null) {
                             duringCall = null;

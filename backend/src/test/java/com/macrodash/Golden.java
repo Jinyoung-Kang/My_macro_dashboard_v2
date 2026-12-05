@@ -106,7 +106,26 @@ public final class Golden {
         assertMatches(requestGolden, prettyJson(copy));
     }
 
-    /** {@code holder.field}의 글자(문자열이면 그것, 블록 배열이면 첫 블록의 text)를 꺼내고 그 자리를 고정본 이름 표시로 바꿉니다. */
+    /** 뒤 블록의 글자 자리에 두는 표시 — 시스템 프롬프트를 캐시 블록 둘로 나눠 보낸 요청의 둘째 블록부터. */
+    private static final String CONTINUED = "<<이어짐>>";
+
+    /** 요청의 시스템 프롬프트 글자 — 문자열이면 그것, 블록 배열이면 블록들의 text를 차례로 이은 것(모델이 읽는 글). */
+    public static String systemText(JsonNode request) {
+        JsonNode system = request.path("system");
+        if (system.isString()) {
+            return system.asString();
+        }
+        StringBuilder out = new StringBuilder();
+        for (JsonNode block : system) {
+            out.append(block.path("text").asString());
+        }
+        return out.toString();
+    }
+
+    /**
+     * {@code holder.field}의 글자(문자열이면 그것, 블록 배열이면 블록들의 text를 이은 것)를 꺼내고 그 자리를 고정본 이름 표시로 바꿉니다
+     * (둘째 블록부터는 {@code <<이어짐>>}).
+     */
     private static String takeText(ObjectNode holder, String field, String golden) {
         String marker = "<<고정본 " + golden + ">>";
         JsonNode value = holder.get(field);
@@ -116,10 +135,13 @@ public final class Golden {
         }
         if (value != null && value.isArray() && !value.isEmpty() && value.get(0).isObject()
                 && value.get(0).path("text").isString()) {
-            ObjectNode block = (ObjectNode) value.get(0);
-            String text = block.get("text").asString();
-            block.put("text", marker);
-            return text;
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < value.size(); i++) {
+                ObjectNode block = (ObjectNode) value.get(i);
+                text.append(block.path("text").asString());
+                block.put("text", i == 0 ? marker : CONTINUED);
+            }
+            return text.toString();
         }
         fail("요청의 " + field + "에서 글자를 찾지 못했습니다: " + holder);
         return null;

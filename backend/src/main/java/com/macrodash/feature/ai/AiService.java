@@ -1025,6 +1025,21 @@ public class AiService {
     }
 
     /**
+     * {@link #structured(String, String, String, Map, String, int)}와 같은 요청이되, 시스템 프롬프트를 캐시 블록 둘로 나눠 보냅니다 —
+     * 앞 {@code sharedPrefixChars}자(여러 호출이 함께 쓰는 앞부분)와 그 뒤(호출마다 다른 꼬리). 두 블록을 이으면 {@code system}과 같은
+     * 글자라 내용은 바뀌지 않고, 앞부분이 같은 다른 호출(같은 주기에 이어 부르는 같은 시장의 다른 계좌)이 그 블록의 캐시를 읽을 수
+     * 있습니다(블록 하나로 보내면 꼬리가 달라 전체가 다른 캐시 항목이 됨 — 2026-12-05 운영 표본 56건의 캐시 읽기 0). 두 블록 모두
+     * 캐시 표시를 달아 같은 계좌의 재호출은 지금처럼 전체를 읽습니다.
+     *
+     * @param sharedPrefixChars 앞 블록의 글자 수({@code String} 색인). 0 이하이거나 {@code system} 길이 이상이면 블록 하나로 보냅니다
+     */
+    public StructuredResult structured(String model, String system, int sharedPrefixChars, String user,
+                                       Map<String, Object> apiSchema, String effort, int timeoutSeconds) {
+        return structuredCall(model, system, sharedPrefixChars, user, apiSchema, effort, timeoutSeconds,
+                STRUCTURED_MAX_TOKENS, false);
+    }
+
+    /**
      * {@link #structured(String, String, String, Map, String, int)}와 같되 응답 한도를 부르는 쪽이 정합니다 — 기본 한도
      * ({@value #STRUCTURED_MAX_TOKENS})로는 잘릴 수 있는 호출용입니다. 결정 호출은 기본 한도 그대로입니다(실험 조건, C2). 이보다 큰 한도는
      * {@link #structuredStreaming}을 씁니다(주간 복기 — QA-475).
@@ -1038,7 +1053,7 @@ public class AiService {
             throw new IllegalArgumentException("응답 한도는 " + STRUCTURED_MAX_TOKENS + "~" + STRUCTURED_MAX_TOKENS_CEILING
                     + " 토큰이어야 합니다: " + maxTokens);
         }
-        return structuredCall(model, system, user, apiSchema, effort, timeoutSeconds, maxTokens, false);
+        return structuredCall(model, system, 0, user, apiSchema, effort, timeoutSeconds, maxTokens, false);
     }
 
     /**
@@ -1064,12 +1079,28 @@ public class AiService {
             throw new IllegalArgumentException("스트리밍 응답 한도는 " + STRUCTURED_MAX_TOKENS + "~"
                     + STRUCTURED_STREAMING_MAX_TOKENS_CEILING + " 토큰이어야 합니다: " + maxTokens);
         }
-        return structuredCall(model, system, user, apiSchema, effort, timeoutSeconds, maxTokens, true);
+        return structuredCall(model, system, 0, user, apiSchema, effort, timeoutSeconds, maxTokens, true);
+    }
+
+    /**
+     * 시스템 프롬프트의 캐시 블록 목록. {@code sharedPrefixChars}가 글 안쪽(0 초과, 길이 미만)이면 그 자리에서 둘로 나누고 아니면 하나입니다.
+     * 나눈 두 글을 이으면 원래 글과 같습니다(글자를 더하거나 빼지 않음). 블록마다 캐시 표시(ephemeral)를 답니다.
+     */
+    static List<TextBlockParam> systemBlocks(String system, int sharedPrefixChars) {
+        if (sharedPrefixChars <= 0 || sharedPrefixChars >= system.length()) {
+            return List.of(cachedBlock(system));
+        }
+        return List.of(cachedBlock(system.substring(0, sharedPrefixChars)), cachedBlock(system.substring(sharedPrefixChars)));
+    }
+
+    private static TextBlockParam cachedBlock(String text) {
+        return TextBlockParam.builder().text(text).cacheControl(CacheControlEphemeral.builder().build()).build();
     }
 
     /** 구조화 출력 한 번 — 스트리밍이든 아니든 요청·결과 분류는 같습니다({@code stream}은 받는 방식만 가름). 한도 검사는 부른 쪽. */
-    private StructuredResult structuredCall(String model, String system, String user, Map<String, Object> apiSchema,
-                                            String effort, int timeoutSeconds, long maxTokens, boolean stream) {
+    private StructuredResult structuredCall(String model, String system, int sharedPrefixChars, String user,
+                                            Map<String, Object> apiSchema, String effort, int timeoutSeconds,
+                                            long maxTokens, boolean stream) {
         if (model == null || model.isBlank()) {
             throw new IllegalArgumentException("모델 ID가 비었습니다");
         }
@@ -1109,10 +1140,7 @@ public class AiService {
                 .addUserMessage(user);
         if (system != null && !system.isBlank()) {
             // 문자열 system(String)으로는 캐시 표시를 달 수 없어 블록 목록으로 보냅니다.
-            params.systemOfTextBlockParams(List.of(TextBlockParam.builder()
-                    .text(system)
-                    .cacheControl(CacheControlEphemeral.builder().build())
-                    .build()));
+            params.systemOfTextBlockParams(systemBlocks(system, sharedPrefixChars));
         }
 
         long started = System.currentTimeMillis();
