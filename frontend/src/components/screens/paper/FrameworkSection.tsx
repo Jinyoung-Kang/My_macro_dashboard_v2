@@ -160,6 +160,8 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
   const listDecision = useProposalDecision(() => {
     void framework.reload();
     void proposals.reload();
+    // 승인으로 프레임 판이 오르면 그래프도 새 판이 될 수 있습니다(지워진 번호를 뺀 rev) — 옛 rev로 편집을 열어 한 번 거절되지 않게 함께 읽습니다.
+    void graph.reload();
   });
   // 목록이 그려진 뒤에 제안 절로 옮깁니다(판 응답이 늦으면 목록이 아직 없음). jsdom에는 scrollIntoView가 없어 있을 때만 부릅니다.
   // 움직임 줄이기(prefers-reduced-motion)를 켠 사람에게는 부드러운 스크롤 대신 바로 옮깁니다(개요 탭의 계좌 상세와 같음).
@@ -184,6 +186,8 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
   const reloadAll = () => {
     void framework.reload();
     void proposals.reload();
+    // 직접 고치기로 프레임 판이 올라도 그래프 판이 함께 오를 수 있습니다(위 승인과 같은 까닭).
+    void graph.reload();
   };
 
   const items: SectionIndexItem[] = [

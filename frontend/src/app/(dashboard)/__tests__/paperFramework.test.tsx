@@ -294,11 +294,15 @@ describe("프레임 탭 — OS 원문으로 새 판 만들기", () => {
     expect(confirm.textContent).toContain("Claude를 부르지 않습니다(비용 없음)");
     expect(confirm.textContent).toContain("새 판은 기준 판의 상태(임시)를 이어받습니다");
     const frameworkReads = counts["/api/paper/framework"];
+    const graphReads = () => (api.apiGetShared.mock.calls as unknown as [string][]).filter(([path]) => path === "/api/paper/framework/graph").length;
+    const graphReadsBefore = graphReads();
     fireEvent.click(within(inline).getByRole("button", { name: "승인 확인" }));
 
     expect(api.apiPost).toHaveBeenLastCalledWith("/api/paper/framework/proposals/3/approve");
     expect(await within(card).findByText("승인했습니다 — 새 판 v1. 다음 Claude 결정부터 이 판으로 판단합니다.")).toBeTruthy();
     await waitFor(() => expect(counts["/api/paper/framework"]).toBeGreaterThan(frameworkReads));
+    // 판이 오르면 그래프 판도 오를 수 있어(지워진 번호를 뺀 rev) 그래프도 다시 읽습니다 — 옛 rev로 편집을 열지 않게.
+    expect(graphReads()).toBeGreaterThan(graphReadsBefore);
     // 다시 읽은 목록의 상태(승인)로 바뀌고 버튼은 사라집니다.
     await waitFor(() => expect(within(card).getAllByText("승인").length).toBeGreaterThan(0));
     expect(within(card).queryByRole("button", { name: "제안 #3 승인" })).toBeNull();
