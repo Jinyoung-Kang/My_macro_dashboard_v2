@@ -15,6 +15,7 @@ import {
   type TimelineEntry,
 } from "@/components/patterns";
 import { Button, buttonClasses, Callout, ErrorState, inputClasses, Loading, Panel, Select, Tag } from "@/components/ui";
+import { FrameCitationsCard } from "@/components/screens/paper/FrameCitationsCard";
 import { useApi } from "@/hooks/useApi";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useElapsedSeconds } from "@/hooks/useElapsedSeconds";
@@ -192,6 +193,7 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
     { id: FRAME_IDS.request, label: "제안 요청" },
     { id: FRAME_IDS.proposals, label: "제안", count: proposalsReady ? proposalList.length : null, pendingCount: proposals.loading && !proposals.data },
     { id: FRAME_IDS.versions, label: "판 이력", count: versions.length },
+    { id: FRAME_IDS.citations, label: "규칙 인용" },
     { id: FRAME_IDS.compare, label: "두 판 비교" },
     { id: FRAME_IDS.edit, label: "직접 고치기" },
   ];
@@ -259,6 +261,10 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
         <VersionHistoryCard entries={versions} />
       </SectionAnchor>
 
+      <SectionAnchor id={FRAME_IDS.citations} columnFrom="2xl">
+        <FrameCitationsCard totalNodes={frameworkNodeCount(current)} />
+      </SectionAnchor>
+
       <SectionAnchor id={FRAME_IDS.compare} columnFrom="2xl">
         <CompareCard response={framework.data} />
       </SectionAnchor>
@@ -270,12 +276,21 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
   );
 }
 
+/** 지금 판의 원칙·규칙 수(인용 카드의 분모). 판이나 본문이 없으면 null. */
+function frameworkNodeCount(current: PaperFrameworkResponse["current"]): number | null {
+  const body = current?.body;
+  if (!body) return null;
+  const rules = (body.engines ?? []).reduce((sum, engine) => sum + (engine.rules?.length ?? 0), 0);
+  return (body.principles?.length ?? 0) + rules;
+}
+
 /** 목차 칸·닻 id(렌더링 절 닻은 OUTLINE_PREFIX-{차례}). */
 const FRAME_IDS = {
   current: "paper-frame-current",
   request: "paper-frame-request",
   proposals: "paper-frame-proposals",
   versions: "paper-frame-versions",
+  citations: "paper-frame-citations",
   compare: "paper-frame-compare",
   edit: "paper-frame-edit",
 } as const;

@@ -1929,6 +1929,34 @@ export interface PaperFrameworkVersionSummary {
 }
 
 /** GET /api/paper/framework — 지금 판과 판 목록. */
+/** 노드(원칙·규칙) 하나의 사용 집계 — 인용은 응답이 스스로 적은 것이라, 없다고 쓰이지 않았다는 뜻은 아닙니다. */
+export interface PaperFrameNodeUsage {
+  loadedDecisions: number;
+  citedDecisions: number;
+  /** 마지막으로 인용한 거래일(YYYY-MM-DD). 인용이 없으면 null. */
+  lastCitedOn: string | null;
+}
+
+/** GET /api/paper/framework/graph — 프레임 그래프(ADR 0057). `graphReady`가 false면 스키마 V48 전이라 그래프·인용 기능만 꺼진 것입니다. */
+export interface PaperFrameGraphResponse {
+  available: boolean;
+  graphReady?: boolean;
+  frameVersion?: number;
+  current?: {
+    rev: number;
+    baseVersion: number;
+    body: unknown;
+    bodyHash: string;
+    mapRendered: string;
+    mapTokensEst: number;
+    changelog: string;
+    createdAtKst: string | null;
+  } | null;
+  revs?: { rev: number; baseVersion: number; mapTokensEst: number; changelog: string; sourceProposalId: number | null; createdAtKst: string | null }[];
+  usage?: Record<string, PaperFrameNodeUsage>;
+  textRefs?: { from: string; to: string }[];
+}
+
 export interface PaperFrameworkResponse {
   available: boolean;
   message?: string;

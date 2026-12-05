@@ -85,13 +85,46 @@ function stubWide() {
 }
 
 describe("프레임 탭 재배치 — 목차·본문", () => {
-  it("목차: 지금 판(하위 칸 = 두 번 이상 나오는 머리 단계 ##)·제안 요청·제안·판 이력·두 판 비교·직접 고치기, 더 깊은 절(###)은 그 ## 닻 안", async () => {
+  it("규칙 인용 카드(ADR 0057): 인용한 결정이 있는 노드만 많이 인용된 순으로, 그래프 판·문장 안 참조 수 — 표가 없으면 안내만", async () => {
+    reads["/api/paper/framework/graph"] = () =>
+      Promise.resolve({
+        available: true, graphReady: true, frameVersion: 2,
+        current: { rev: 0, baseVersion: 2, body: {}, bodyHash: "h", mapRendered: "", mapTokensEst: 0, changelog: "빈 그래프", createdAtKst: null },
+        revs: [],
+        usage: {
+          "E1-R1": { loadedDecisions: 0, citedDecisions: 2, lastCitedOn: "2026-12-04" },
+          P1: { loadedDecisions: 0, citedDecisions: 5, lastCitedOn: "2026-12-05" },
+          "E2-R1": { loadedDecisions: 3, citedDecisions: 0, lastCitedOn: null },
+        },
+        textRefs: [{ from: "E1-R1", to: "P1" }],
+      });
+    const view = render(<FrameworkSection />);
+    await waitFor(() => expect(document.getElementById("paper-frame-citations")).toBeTruthy());
+    const card = document.getElementById("paper-frame-citations") as HTMLElement;
+    await waitFor(() => expect(within(card).getByText("5건")).toBeTruthy());
+    expect(within(card).getByText("rev 0(프레임 v2 기준)")).toBeTruthy();
+    expect(within(card).getByText("1쌍")).toBeTruthy();
+    expect(within(card).getByText("마지막 인용 2026-12-05")).toBeTruthy();
+    const text = card.textContent ?? "";
+    expect(text.indexOf("P1")).toBeLessThan(text.indexOf("E1-R1"));
+    expect(text).not.toContain("E2-R1");
+    expect(text).toContain("적히지 않은 규칙이 결정에 쓰이지 않았다는 뜻은 아닙니다");
+    view.unmount();
+
+    reads["/api/paper/framework/graph"] = () => Promise.resolve({ available: true, graphReady: false });
+    render(<FrameworkSection />);
+    await waitFor(() => expect(document.getElementById("paper-frame-citations")).toBeTruthy());
+    const empty = document.getElementById("paper-frame-citations") as HTMLElement;
+    await waitFor(() => expect(within(empty).getByText(/그래프·인용 표가 아직 없습니다/)).toBeTruthy());
+  });
+
+  it("목차: 지금 판(하위 칸 = 두 번 이상 나오는 머리 단계 ##)·제안 요청·제안·판 이력·규칙 인용·두 판 비교·직접 고치기, 더 깊은 절(###)은 그 ## 닻 안", async () => {
     render(<FrameworkSection />);
     const nav = await screen.findByRole("navigation", { name: "프레임 목차" });
     const [strip, column] = Array.from(nav.querySelectorAll<HTMLElement>(":scope > ul"));
     await waitFor(() => expect(within(strip).getByRole("link", { name: "제안 (3)" })).toBeTruthy());
     expect(within(strip).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
-      "#paper-frame-current", "#paper-frame-request", "#paper-frame-proposals", "#paper-frame-versions", "#paper-frame-compare", "#paper-frame-edit",
+      "#paper-frame-current", "#paper-frame-request", "#paper-frame-proposals", "#paper-frame-versions", "#paper-frame-citations", "#paper-frame-compare", "#paper-frame-edit",
     ]);
     expect(within(column).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["지금 판", "#paper-frame-current"],
@@ -101,6 +134,7 @@ describe("프레임 탭 재배치 — 목차·본문", () => {
       ["제안 요청", "#paper-frame-request"],
       ["제안 (3)3", "#paper-frame-proposals"],
       ["판 이력 (2)2", "#paper-frame-versions"],
+      ["규칙 인용", "#paper-frame-citations"],
       ["두 판 비교", "#paper-frame-compare"],
       ["직접 고치기", "#paper-frame-edit"],
     ]);
