@@ -46,7 +46,7 @@ import java.util.Set;
  *   <li><b>가격제한폭 밖 변동</b>: 이웃한 두 관측(거래량 0 봉은 건너뜀)의 원시 종가 변화가 ±{@link #PRICE_LIMIT} 밖. 확인된 분할의 그
  *       구간이면 설명된 것이고, 아니면 미처리입니다(정리매매·감자·출처 오류 등).</li>
  *   <li><b>상태 신호</b>(since와 상관없이 그 상태면 매번): 금융위 상장주식수가 ±{@link #LISTED_SHARES_CHANGE} 넘게 바뀜(창 안 비율 변화의
- *       k와 맞으면 설명됨 — 금융위는 하루 늦게 들어옴), 토스·금융위 모두 종목 없음, 최근 {@link #LONG_SUSPENSION_BARS}봉 이상 이어진
+ *       k와 맞으면 설명됨 — 금융위는 하루 늦게 들어옴. ETF는 보지 않음 — 좌수는 설정·환매로 바뀜, QA-1047), 토스·금융위 모두 종목 없음, 최근 {@link #LONG_SUSPENSION_BARS}봉 이상 이어진
  *       거래량 0(긴 거래정지 — 인적분할 변경상장·합병·상장폐지 등. 거래량을 모르는 봉(null)은 세지 않습니다 — 모름은 정지 신호가 아님).
  *       보유의 보류 표시는 한 번 걸면 사람이 풀 때까지 남으므로 같은 신호가 밤마다 다시 나와도 됩니다.</li>
  * </ol>
@@ -300,7 +300,8 @@ public final class KrxCorporateActions {
     }
 
     /**
-     * 종목 하나의 기업행위 판정 — {@code fund}(ETF)면 {@link #FUND_DISTRIBUTION_BAND} 안의 수정 비율 변화를 분배락 조정으로 보고 건너뜁니다(QA-144).
+     * 종목 하나의 기업행위 판정 — {@code fund}(ETF)면 {@link #FUND_DISTRIBUTION_BAND} 안의 수정 비율 변화를 분배락 조정으로 보고 건너뛰고(QA-144),
+     * 금융위 상장좌수 변화도 신호로 보지 않습니다(설정·환매 — QA-1047).
      *
      * @param fund 그 종목이 ETF인가(부르는 쪽의 ETF 목록 — 한국은 설정 현금성 ∪ 벤치마크 종목)
      * @see #assess(LocalDate, LocalDate, int, List, Listing)
@@ -413,10 +414,11 @@ public final class KrxCorporateActions {
             }
         }
 
-        // ④ 금융위 상장주식수(상태) — 창 안 비율 변화의 비율과 맞으면 설명됨
+        // ④ 금융위 상장주식수(상태) — 창 안 비율 변화의 비율과 맞으면 설명됨. ETF의 좌수는 설정·환매로 늘 바뀌므로 신호가 아님(QA-1047 —
+        //    ETF의 분할·병합은 ②의 비율 변화와 ③의 가격 변동으로 걸림)
         ListedShares before = listing.sharesBefore();
         ListedShares after = listing.sharesAfter();
-        if (before != null && after != null) {
+        if (!fund && before != null && after != null) {
             double change = (double) after.shares() / before.shares();
             if (Math.abs(change - 1) >= LISTED_SHARES_CHANGE) {
                 LocalDate splitDate = split ? effective : null;

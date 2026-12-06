@@ -9,7 +9,6 @@ import com.macrodash.analytics.KrxCorporateActions.Listing;
 import com.macrodash.analytics.KrxCorporateActions.Presence;
 import com.macrodash.analytics.KrxCorporateActions.Signal;
 import com.macrodash.analytics.SplitDetector.Ratio;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -320,9 +319,8 @@ class KrxCorporateActionsTest {
 
     // QA-1047: 운영 2026-11-18 밤 — 현금성 ETF 153130의 금융위 상장좌수가 하루에 −10.9%(9,268,000 → 8,258,000) 바뀌자 한국 네 계좌의 그 보유가
     // '미처리 기업행위'로 묶였다(평가 묶음·주문 보류, 푸는 경로 없음 — 12거래일 넘게 이어짐). 가격은 이어졌고(113,225 → 12-03 113,375) 수정 비율도
-    // 그대로였다 — ETF의 좌수는 설정·환매로 늘 바뀌므로 기업행위가 아니다. 수정 전: fund=true여도 UNPROCESSED·LISTED_SHARES.
+    // 그대로였다 — ETF의 좌수는 설정·환매로 늘 바뀌므로 기업행위가 아니다. 수정 전(재현 커밋에서는 @Disabled): fund=true여도 UNPROCESSED·LISTED_SHARES.
     @Test
-    @Disabled("QA-1047 재현 — 수정 전에는 ETF의 좌수 변화(설정·환매)가 미처리 기업행위로 걸림")
     @DisplayName("QA-1047: ETF의 금융위 상장좌수 변화(설정·환매)는 기업행위 신호가 아님 — 같은 변화가 주식이면 그대로 미처리, ETF도 가격제한폭 밖 변동은 그대로 걸림")
     void fundListedSharesAreCreationRedemption() {
         LocalDate nov16 = LocalDate.of(2026, 11, 16);
