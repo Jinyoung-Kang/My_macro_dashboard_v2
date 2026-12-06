@@ -9,6 +9,7 @@ import com.macrodash.analytics.KrxCorporateActions.Listing;
 import com.macrodash.analytics.KrxCorporateActions.Presence;
 import com.macrodash.analytics.KrxCorporateActions.Signal;
 import com.macrodash.analytics.SplitDetector.Ratio;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -315,6 +316,36 @@ class KrxCorporateActionsTest {
         Listing unrelated = Listing.listed(new ListedShares(MAY_03, 128_000_000), new ListedShares(MAY_04, 160_000_000));
         assertThat(KrxCorporateActions.assess(MAY_08, MAY_04, 500, samsung(APR_30, MAY_08), unrelated).signals())
                 .as("×1.25는 50:1과 맞지 않음").containsExactly(Signal.LISTED_SHARES);
+    }
+
+    // QA-1047: 운영 2026-11-18 밤 — 현금성 ETF 153130의 금융위 상장좌수가 하루에 −10.9%(9,268,000 → 8,258,000) 바뀌자 한국 네 계좌의 그 보유가
+    // '미처리 기업행위'로 묶였다(평가 묶음·주문 보류, 푸는 경로 없음 — 12거래일 넘게 이어짐). 가격은 이어졌고(113,225 → 12-03 113,375) 수정 비율도
+    // 그대로였다 — ETF의 좌수는 설정·환매로 늘 바뀌므로 기업행위가 아니다. 수정 전: fund=true여도 UNPROCESSED·LISTED_SHARES.
+    @Test
+    @Disabled("QA-1047 재현 — 수정 전에는 ETF의 좌수 변화(설정·환매)가 미처리 기업행위로 걸림")
+    @DisplayName("QA-1047: ETF의 금융위 상장좌수 변화(설정·환매)는 기업행위 신호가 아님 — 같은 변화가 주식이면 그대로 미처리, ETF도 가격제한폭 밖 변동은 그대로 걸림")
+    void fundListedSharesAreCreationRedemption() {
+        LocalDate nov16 = LocalDate.of(2026, 11, 16);
+        LocalDate nov17 = LocalDate.of(2026, 11, 17);
+        LocalDate nov18 = LocalDate.of(2026, 11, 18);
+        List<DailyBar> quiet = List.of(new DailyBar(nov17, 113_225, 40_000L, 1.0), new DailyBar(nov18, 113_235, 40_000L, 1.0));
+        Listing redeemed = Listing.listed(new ListedShares(nov16, 9_268_000), new ListedShares(nov17, 8_258_000));
+
+        Assessment fund = KrxCorporateActions.assess(nov18, nov17, 264, quiet, redeemed, true);
+        assertThat(fund.kind()).as("ETF 환매 −10.9%").isEqualTo(Kind.NONE);
+        assertThat(fund.signals()).isEmpty();
+
+        Assessment stock = KrxCorporateActions.assess(nov18, nov17, 264, quiet, redeemed, false);
+        assertThat(stock.kind()).as("주식이면 그대로 미처리").isEqualTo(Kind.UNPROCESSED);
+        assertThat(stock.signals()).containsExactly(Signal.LISTED_SHARES);
+        assertThat(stock.details()).containsExactly("금융위 상장주식수 -10.9%(2026-11-16 9,268,000주 → 2026-11-17 8,258,000주)");
+
+        // ETF라도 좌수 변화와 함께 가격이 제한폭 밖으로 뛰면(병합·출처 오류 등) 가격 신호로 걸린다 — 좌수 신호만 빠진다
+        List<DailyBar> jumped = List.of(new DailyBar(nov17, 113_225, 40_000L, 1.0), new DailyBar(nov18, 226_450, 40_000L, 1.0));
+        Assessment merged = KrxCorporateActions.assess(nov18, nov17, 264, jumped,
+                Listing.listed(new ListedShares(nov16, 9_268_000), new ListedShares(nov17, 4_634_000)), true);
+        assertThat(merged.kind()).isEqualTo(Kind.UNPROCESSED);
+        assertThat(merged.signals()).containsExactly(Signal.PRICE_LIMIT);
     }
 
     @Test
