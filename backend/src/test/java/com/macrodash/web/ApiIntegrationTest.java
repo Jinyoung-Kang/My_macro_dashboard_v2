@@ -1430,6 +1430,21 @@ class ApiIntegrationTest {
         assertThat(unknownNote.getStatusCode()).as("메모 market kr").isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM paper_notes", Long.class)).isEqualTo(notesBefore);
 
+        // 미처리 기업행위 보류 풀기(한국만) — 회원은 403, 운영자도 미국·본문 없음·확인 문구가 다르면 400(작업 기록 없음).
+        String release = "/api/paper/corp-holds/release";
+        assertThat(rest.exchange(url(release), HttpMethod.POST, new HttpEntity<>(Map.of("market", "KR", "ticker", "153130",
+                "confirm", "153130"), member), JsonNode.class).getStatusCode()).as("회원 POST " + release)
+                .isEqualTo(HttpStatus.FORBIDDEN);
+        long releaseRunsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM paper_job_runs WHERE job LIKE '%corp-hold.release'",
+                Long.class);
+        for (Map<String, String> body : List.of(Map.of("market", "US", "ticker", "153130", "confirm", "153130"),
+                Map.<String, String>of(), Map.of("market", "KR", "ticker", "153130", "confirm", "005930"))) {
+            assertThat(rest.exchange(url(release), HttpMethod.POST, new HttpEntity<>(body, owner), JsonNode.class)
+                    .getStatusCode()).as("운영자 POST " + release + " " + body).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM paper_job_runs WHERE job LIKE '%corp-hold.release'", Long.class))
+                .isEqualTo(releaseRunsBefore);
+
         JsonNode risk = authorizedExchange("/api/paper/run/risk", HttpMethod.POST).getBody();
         assertThat(authorizedExchange("/api/paper/run/risk?market=US", HttpMethod.POST).getBody())
                 .as("?market=US = 시장 값 없음").isEqualTo(risk);
