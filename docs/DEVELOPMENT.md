@@ -925,7 +925,7 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
 (crontab -l 2>/dev/null; echo '40 6,8 7 12 * /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/remind.sh 2026-12-07-hold-release') | crontab -   # 12-07 15:40(·17:40) KST
 ```
 
-- **지금 예약**(2026-12-07 등록 — 날짜는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절의 켜는 순서(안)입니다. 순서가 밀리면 글 파일 이름과 cron 줄을 함께 고쳐 다시 배포합니다):
+- **지금 예약**(2026-12-07 02:47 KST 배포 `main@6b45d513` 뒤 등록 — cron 여덟 줄, 등록 전 crontab 사본은 서버 `backups/crontab-before-remind-20261207.bak`, cron과 같은 환경(`env -i`)의 시험 전송 한 통 성공. 날짜는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절의 켜는 순서(안)입니다. 순서가 밀리면 글 파일 이름과 cron 줄을 함께 고쳐 다시 배포합니다):
 
 | 보내는 때(KST) | 이름 | 할 일 |
 |---|---|---|
