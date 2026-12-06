@@ -1078,6 +1078,76 @@ class KrLedgerTest {
         }
 
         @Test
+        @DisplayName("QA-1047: 사람이 보류를 풀면 다음 밤 다시 판정 — 운영 모양(since 봉이 저장본 5봉 창보다 여러 주 앞, 금융위 최근 두 기준일의 좌수 변화는 그대로): "
+                + "ETF(153130)는 계좌 종류와 상관없이 다시 걸리지 않고 그 밤 종가로 평가·since를 옮기고 밀린 주문이 체결, 주식은 같은 신호가 남아 있으면 다시 걸림")
+        void releasedHoldIsReassessedNextNight() {
+            LocalDate longAgo = LocalDate.of(2026, 10, 13);   // since 봉 — 보류 동안 옮겨지지 않아 창 밖에 남음(운영은 14거래일)
+            String etfReason = "2026-10-14 기업행위 확인 필요 — 금융위 상장주식수 -10.9%(2026-11-02 9,268,000주 → 2026-11-03 8,258,000주)";
+            List<String> etfBooks = List.of(BOOK, PaperBooks.KR_RULES, PaperBooks.KR_BENCH_MIX);
+            book(BOOK, PaperBooks.KIND_CLAUDE, 50_000_000);
+            book(PaperBooks.KR_RULES, PaperBooks.KIND_RULES, 50_000_000);
+            book(PaperBooks.KR_BENCH_MIX, PaperBooks.KIND_BENCHMARK, 50_000_000);
+            for (String code : etfBooks) {
+                holdingSince(code, "153130", 264, 113_000, longAgo, 113_225, 40_000L);
+                store.holdForCorpAction(code, "153130", etfReason);
+            }
+            holdingSince(BOOK, "005930", 10, 70_000, D, 70_000, 1_000_000L);
+            store.holdForCorpAction(BOOK, "005930",
+                    "2026-11-02 기업행위 확인 필요 — 금융위 상장주식수 +25.0%(2026-11-02 1,000,000주 → 2026-11-03 1,250,000주)");
+            long buy = buy("153130", 10);
+            fsc("153130", D1, fscDay(longAgo, 113_225, 40_000, 9_268_000L), fscDay(D, 113_225, 40_000, 9_268_000L),
+                    fscDay(D1, 113_230, 40_000, 8_258_000L));
+            fsc("005930", D1, fscDay(D, 70_000, 1_000_000, 1_000_000L), fscDay(D1, 70_500, 1_000_000, 1_250_000L));
+
+            // 보류가 걸린 채의 밤 — 묶인 평가 그대로, 주문 보류
+            KrFixtures.Payload heldNight = new KrFixtures.Payload(D2);
+            heldNight.code("153130", kst("2026-11-04T21:57")).bar(D, 113_220, 113_225, 40_000).bar(D1, 113_225, 113_230, 40_000)
+                    .bar(D2, 113_235, 113_240, 40_000).minute("OK", "09:01", 113_235, 5_000);
+            heldNight.code("005930", kst("2026-11-04T21:57")).bar(D, 70_000, 70_000, 1_000_000).bar(D1, 70_200, 70_500, 1_000_000)
+                    .bar(D2, 70_600, 71_000, 1_000_000).minute("OK", "09:01", 70_600, 5_000);
+            Outcome held = process(heldNight, kst("2026-11-04T22:01"));
+            assertThat(held.errors()).isEmpty();
+            for (String code : etfBooks) {
+                assertThat(position(code, "153130").lastPrice()).as(code + " 묶인 평가 그대로").isEqualTo(113_000);
+                assertThat(position(code, "153130").fillRefDate()).as(code + " since 그대로").isEqualTo(longAgo);
+            }
+            assertThat(store.orders.get(buy).status()).isEqualTo(PaperBooks.ORDER_PENDING);
+
+            // 사람이 풂(PaperAdminService.releaseCorpHold가 부르는 저장소 호출) — 표시만 지움
+            for (String code : etfBooks) {
+                assertThat(store.releaseCorpActionHold(code, "153130")).isTrue();
+            }
+            assertThat(store.releaseCorpActionHold(BOOK, "005930")).isTrue();
+            assertThat(position(BOOK, "153130").lastPrice()).as("푸는 순간에는 평가가 바뀌지 않음").isEqualTo(113_000);
+
+            // 다음 밤 — 저장본은 최근 5봉(since 봉은 창 밖), 금융위 최근 두 기준일의 좌수 변화는 그대로 남아 있음
+            KrFixtures.Payload nextNight = new KrFixtures.Payload(thu);
+            nextNight.code("153130", kst("2026-11-05T21:57")).bar(LocalDate.of(2026, 10, 30), 113_210, 113_215, 40_000)
+                    .bar(D, 113_220, 113_225, 40_000).bar(D1, 113_225, 113_230, 40_000).bar(D2, 113_235, 113_240, 40_000)
+                    .bar(thu, 113_245, 113_250, 40_000).minute("OK", "09:01", 113_245, 5_000);
+            nextNight.code("005930", kst("2026-11-05T21:57")).bar(D1, 70_200, 70_500, 1_000_000).bar(D2, 70_600, 71_000, 1_000_000)
+                    .bar(thu, 71_100, 71_500, 1_000_000).minute("OK", "09:01", 71_100, 5_000);
+            Outcome after = process(nextNight, kst("2026-11-05T22:01"));
+
+            assertThat(after.errors()).isEmpty();
+            for (String code : etfBooks) {
+                Position etf = position(code, "153130");
+                assertThat(etf.lastPrice()).as(code + " 그 밤 종가로 다시 평가").isEqualTo(113_250);
+                assertThat(etf.fillRefDate()).as(code + " since 봉을 그 밤의 마지막 관측으로").isEqualTo(thu);
+                assertThat(etf.fillRefClose()).as(code).isEqualTo(113_250);
+            }
+            assertThat(store.corpActionHolds(PaperBooks.KR_RULES)).isEmpty();
+            assertThat(store.corpActionHolds(PaperBooks.KR_BENCH_MIX)).isEmpty();
+            assertThat(store.corpActionHolds(BOOK)).as("ETF는 다시 걸리지 않고, 주식은 같은 신호로 다시 걸림").singleElement()
+                    .satisfies(hold -> {
+                        assertThat(hold.ticker()).isEqualTo("005930");
+                        assertThat(hold.reason()).startsWith("2026-11-05 기업행위 확인 필요 — ").contains("금융위 상장주식수 +25.0%");
+                    });
+            assertThat(store.orders.get(buy).status()).as("밀린 주문이 체결").isEqualTo(PaperBooks.ORDER_FILLED);
+            assertThat(position(BOOK, "153130").qty()).isEqualTo(274);
+        }
+
+        @Test
         @DisplayName("정지 4봉 + 재상장 봉(P가 5봉 창 밖) — 보유 쪽 since 봉(원시 종가·거래량, 결정 d12)을 이어 붙여 분할 확인, since 거래량을 모르면(V15 전 보유) 미처리")
         void fourBarSuspensionResolvedThroughTheSinceBar() {
             book(BOOK, PaperBooks.KIND_CLAUDE, 0);

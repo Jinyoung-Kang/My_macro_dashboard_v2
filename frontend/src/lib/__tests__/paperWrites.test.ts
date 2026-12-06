@@ -2,10 +2,11 @@
  * 모의매매 쓰기 지킴 — 작업대 개편 P6(부분 재배치)이 머리 '동작'·목록-검사로 단추를 옮겨도 쓰기(POST·DELETE)의 경로·본문과 확인 단계가 그대로인지
  * 소스(TypeScript AST)로 봅니다(계획 §4-1 P2). 개편 전 코드에서 통과시켜 두고, 개편 커밋들이 이 파일을 고치지 않고 통과해야 합니다.
  *
- * - 쓰기 23곳(P6 때 22곳 + 프레임 그래프 수동 편집 — ADR 0057 단계 2에서 더한 새 쓰기): `components/screens/paper/` 아래 .tsx(시험 제외)의 `apiPost(…)`·`apiDelete(…)` 호출 인자 글을 공백을 정규화해 고정 목록과 대조합니다
+ * - 쓰기 24곳(P6 때 22곳 + 프레임 그래프 수동 편집 — ADR 0057 단계 2에서 더한 새 쓰기 + 한국 미처리 기업행위 보류 풀기 — QA-1047 뒤에 더한 새 쓰기): `components/screens/paper/` 아래 .tsx(시험 제외)의 `apiPost(…)`·`apiDelete(…)` 호출 인자 글을 공백을 정규화해 고정 목록과 대조합니다
  *   (여러 벌 목록 — 파일이 바뀌어도 글이 같으면 통과). 지역 이름 `paths`는 그 파일의 `const paths = …` 글로 풀어 어느 시장 경로인지까지 봅니다.
- * - 확인 창(ConfirmDialog): 셋(계좌 초기화·한국 출발·규칙 계좌 영향 설정 저장)의 제목·설명·확인 단추 글·톤·입력 글자·확인 동작. 계좌 초기화는
- *   `requireText={code}`·`tone="danger"`이고 친 글자를 그대로 보냅니다(서버가 다시 봄). 설명 안 className은 겉모양이라 빼고 봅니다.
+ * - 확인 창(ConfirmDialog): 넷(계좌 초기화·기업행위 보류 풀기·한국 출발·규칙 계좌 영향 설정 저장)의 제목·설명·확인 단추 글·톤·입력 글자·확인 동작. 계좌 초기화는
+ *   `requireText={code}`·`tone="danger"`이고 친 글자를 그대로 보냅니다(서버가 다시 봄). 기업행위 보류 풀기는 종목 코드(`requireText={releaseTarget?.ticker}`)를
+ *   쳐야 하고 친 글자를 그대로 보냅니다. 설명 안 className은 겉모양이라 빼고 봅니다.
  * - 화면 안 확인 상자의 글: 확인 글 상수·함수(CLAUDE_COST_NOTE·REVIEW_COST_NOTE·APPROVE_COST_NOTE·settingsConfirmText·noteArchiveConfirm)를 쓰는 자리의 글.
  * - 실제 계좌·ISA·실제 매매 모듈(`screens/realtrade`·`screens/isa`·`screens/brokerage`)은 이 시험 밖입니다(그 모듈의 시험·경계 시험이 지킴).
  */
@@ -79,7 +80,7 @@ function writeCalls(): { file: string; text: string }[] {
   return out;
 }
 
-/** 쓰기 23곳의 글 — 정렬한 여러 벌 목록(같은 글이 여러 곳이면 그 수만큼). */
+/** 쓰기 24곳의 글 — 정렬한 여러 벌 목록(같은 글이 여러 곳이면 그 수만큼). */
 const WRITES = [
   // 시작 카드 다섯 — Claude 계좌1 미리보기·시작, 계좌2 출발, 한국 초기화·출발
   'apiPost(endpoints.paper.runInitialDecision, {book, preview: true})',
@@ -91,9 +92,10 @@ const WRITES = [
   'apiPost(endpoints.paper.market(market).init)',
   'apiPost(endpoints.paper.market(market).runRisk)',
   'apiPost(endpoints.paper.runInitialDecision, {book})',
-  // 보유·체결 둘 — 일시정지/재개·계좌 초기화(친 글자 그대로)
+  // 보유·체결 셋 — 일시정지/재개·계좌 초기화(친 글자 그대로)·한국 미처리 기업행위 보류 풀기(친 글자 그대로, 시장은 KR 고정)
   'apiPost(endpoints.paper.bookStatus(bookCode), {status})',
   'apiPost(endpoints.paper.bookReset(bookCode), {confirm})',
+  'apiPost(endpoints.paper.corpHoldRelease, {market: "KR", ticker, confirm})',
   // 결정 로그 — 지금 결정 실행(한국은 ?market=KR)
   'apiPost(korea ? endpoints.paper.market("KR").runDecision : endpoints.paper.runDecision, {book})',
   // 장중 판단 요청
@@ -184,22 +186,35 @@ function confirmUses(): Record<string, string[]> {
 }
 
 describe("모의매매 쓰기 지킴", () => {
-  it("쓰기 23곳 — apiPost·apiDelete의 경로·본문 글이 고정 목록과 같다(파일과 상관없이)", () => {
+  it("쓰기 24곳 — apiPost·apiDelete의 경로·본문 글이 고정 목록과 같다(파일과 상관없이)", () => {
     const calls = writeCalls();
-    expect(calls).toHaveLength(23);
+    expect(calls).toHaveLength(24);
     expect(calls.map((call) => call.text).sort()).toEqual(WRITES);
   });
 
-  it("확인 창 셋 — 계좌 초기화는 계좌 코드를 그대로 쳐야 하고(requireText={code}) 위험 톤, 친 글자를 그대로 보냄", () => {
+  it("확인 창 넷 — 계좌 초기화는 계좌 코드를 그대로 쳐야 하고(requireText={code}) 위험 톤, 보류 풀기는 종목 코드를 쳐야 하고, 둘 다 친 글자를 그대로 보냄", () => {
     const dialogs = confirmDialogs();
-    expect(dialogs).toHaveLength(3);
-    const reset = dialogs.filter((dialog) => dialog.props.requireText !== null);
+    expect(dialogs).toHaveLength(4);
+    // 글자를 쳐야 하는 확인 창은 둘뿐입니다 — 계좌 초기화와 기업행위 보류 풀기.
+    expect(dialogs.filter((dialog) => dialog.props.requireText !== null)).toHaveLength(2);
+    const reset = dialogs.filter((dialog) => dialog.props.requireText === "{code}");
     expect(reset).toHaveLength(1);
     expect(reset[0].props.requireText).toBe("{code}");
     expect(reset[0].props.tone).toBe('"danger"');
     expect(reset[0].props.onConfirm).toBe("{(typed) => void runReset(typed)}");
     expect(reset[0].props.title).toBe("{`${book?.label ?? code} 초기화`}");
     expect(reset[0].props.confirmLabel).toBe('{reset.busy ? "초기화 중…" : "초기화 확인"}');
+
+    const release = dialogs.filter((dialog) => dialog.props.requireText === "{releaseTarget?.ticker}");
+    expect(release).toHaveLength(1);
+    expect(release[0].file).toBe("HoldingsSection.tsx");
+    expect(release[0].props.tone).toBeNull();
+    expect(release[0].props.onConfirm).toBe("{(typed) => void runRelease(typed)}");
+    expect(release[0].props.title).toBe('{releaseTarget ? `${nameOf(releaseTarget.ticker)} 기업행위 보류 풀기` : "기업행위 보류 풀기"}');
+    expect(release[0].props.confirmLabel).toBe('{release.busy ? "푸는 중…" : "보류 풀기 확인"}');
+    // 설명 — 보류 사유(서버 글 그대로)와 고정 안내 네 줄(KR_CORP_HOLD_RELEASE_NOTES — 글은 화면 시험 paperKrHoldings가 봄).
+    expect(release[0].props.description).toContain("{releaseTarget.reason}");
+    expect(release[0].props.description).toContain("KR_CORP_HOLD_RELEASE_NOTES.map");
 
     const others = dialogs.filter((dialog) => dialog.props.requireText === null).map((dialog) => dialog.props);
     expect(others).toEqual(

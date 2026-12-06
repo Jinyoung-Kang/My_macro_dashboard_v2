@@ -23,6 +23,7 @@ import { formatMoney, type PaperMarketCode } from "./paperMarket";
 import type {
   PaperBookSummary,
   PaperConfirmationTotal,
+  PaperCorpHoldReleaseResult,
   PaperDecisionDetail,
   PaperDecisionSummary,
   PaperExposureReference,
@@ -717,6 +718,43 @@ export function krNotStartedNote(): string {
 export const KR_RESET_NOTE =
   "한국 계좌에는 사후 체결이 없습니다 — 이 계좌만 지우면 현금만 든 '시작 전'으로 남고 다시 출발하지 않습니다(한 계좌만 늦게 출발하는 길 없음). "
   + "네 계좌를 모두 지우면 다음 KR 거래일 결정 창에서 네 계좌가 함께 다시 출발합니다.";
+
+/** 보유 한 줄의 미처리 기업행위 보류 사유 — 없으면(빈 글·칸 없음 포함) null. '보류 풀기' 단추는 사유가 있는 줄에만 답니다. */
+export function krCorpHoldReason(position: Pick<PaperPosition, "corpActionHold">): string | null {
+  return textOf(position.corpActionHold);
+}
+
+/**
+ * '보류 풀기' 확인 창에 적는 네 가지 — 풀리는 범위(그 종목을 든 한국 계좌 전부), 푼 뒤 일어나는 일(다음 리스크 점검의 다시 판정 — 표시만 지우므로 신호가 남아 있으면 다시 걸림), 실제 계좌·ISA로 번지는 길,
+ * 누르기 좋은 때. 보류 사유는 확인 창이 서버 글 그대로 따로 보입니다.
+ */
+export const KR_CORP_HOLD_RELEASE_NOTES: readonly string[] = [
+  "이 종목을 든 한국 계좌 전부의 보류가 함께 풀립니다(이 계좌만 풀 수는 없음).",
+  "풀면 다음 리스크 점검이 그 보유를 다시 판정합니다 — 같은 신호가 남아 있으면 다시 걸리고, 없으면 그 밤 종가로 다시 평가하고 그 종목 주문이 다시 나갑니다.",
+  "규칙 계좌가 그 종목 주문을 내면 실제 계좌·ISA 지시가 그 목표를 따릅니다.",
+  "장 마감 뒤 ~ 그날 밤 리스크 점검 전에 누르기를 권합니다(늦어도 다음 정기 결정 전).",
+];
+
+/**
+ * '보류 풀기' 결과 한 줄 — 푼 계좌 수와 이름(계좌 목록에 없는 코드는 코드 그대로). 수는 응답의 `released` 줄 수이고, 그 칸이 없으면 수를 적지 않습니다
+ * (짓지 않음). 푼 계좌가 없다는 응답(서버는 보통 400으로 막음)은 경고로 그대로 말합니다. `name`은 종목 이름(모르면 코드).
+ */
+export function krCorpHoldReleaseView(
+  result: PaperCorpHoldReleaseResult,
+  books: readonly Pick<PaperBookSummary, "code" | "label">[],
+  name?: string | null,
+): { tone: "warn" | "info"; text: string } {
+  const ticker = textOf(result.ticker) ?? EMPTY;
+  const subject = name && name !== ticker ? `${name}(${ticker})` : ticker;
+  if (!Array.isArray(result.released)) return { tone: "info", text: `${subject} 기업행위 보류를 풀었습니다.` };
+  if (result.released.length === 0) return { tone: "warn", text: `${subject} 기업행위 보류를 푼 계좌가 없습니다.` };
+  const labels = result.released.map((entry) => books.find((book) => book.code === entry.book)?.label ?? entry.book);
+  return {
+    tone: "info",
+    text: `${subject} 기업행위 보류를 한국 계좌 ${result.released.length}개에서 풀었습니다(${labels.join(" · ")}) — `
+      + "다음 리스크 점검이 그 보유를 다시 판정합니다(같은 신호가 남아 있으면 다시 걸림).",
+  };
+}
 
 // ---------------------------------------------------------------- 결정 로그(2단계 명세 §4-6·§4-9·§4-16 F2 — 여섯 게이트·기한 지남·출발)
 

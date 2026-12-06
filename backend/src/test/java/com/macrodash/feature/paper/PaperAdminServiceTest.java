@@ -618,4 +618,73 @@ class PaperAdminServiceTest {
         assertThat(store.fills).hasSize(usFills);
         assertThat(store.books.get("bench_spy").status()).isEqualTo(PaperBooks.ACTIVE);
     }
+
+    // ------------------------------------------------------------------ 미처리 기업행위 보류 풀기(QA-1047)
+    private static final String HOLD_REASON =
+            "2026-11-18 기업행위 확인 필요 — 금융위 상장주식수 -10.9%(2026-11-16 9,268,000주 → 2026-11-17 8,258,000주)";
+
+    private void krBookHolding(String code, String ticker, boolean held) {
+        store.books.put(code, new Book(code, PaperBooks.KIND_BENCHMARK, "시험용 한국 계좌 " + code, 100_000_000, FRI,
+                PaperBooks.ACTIVE, FRI_CLOSE, Book.MARKET_KR, Book.CURRENCY_KRW));
+        store.states.put(code, new BookState(code, 1_000, 100_000_000, 99_999_000, 99.99, null, null, null, null));
+        store.upsertPosition(new Position(code, ticker, 264, 113_000, FRI, FRI_CLOSE, 113_225, null, 113_225.0, FRI_CLOSE,
+                false, FRI, 113_225, null));
+        if (held) {
+            assertThat(store.holdForCorpAction(code, ticker, HOLD_REASON)).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("QA-1047 보류 풀기: 그 종목에 보류가 걸린 한국 계좌 전부를 한 번에 풀고 작업 기록(kr.corp-hold.release)에 계좌·사유를 남긴다 — 수량·평가·다른 종목의 보류·미국 계좌는 그대로")
+    void releaseCorpHoldReleasesEveryKrBookHoldingIt() {
+        krBookHolding("kr_rules", "153130", true);
+        krBookHolding("kr_claude", "153130", true);
+        krBookHolding("kr_bench_k200", "153130", false);
+        store.upsertPosition(new Position("kr_claude", "005930", 10, 70_000, FRI, FRI_CLOSE, 70_000, null, 70_000.0, FRI_CLOSE,
+                false, FRI, 70_000, null));
+        store.holdForCorpAction("kr_claude", "005930", "2026-11-20 기업행위 확인 필요 — 시험용 다른 종목");
+        Position before = store.positions.get("kr_rules").get("153130");
+
+        PaperAdminService.CorpHoldRelease result = admin(AFTER_START).releaseCorpHold("KR", "153130", "153130");
+
+        assertThat(result.market()).isEqualTo("KR");
+        assertThat(result.ticker()).isEqualTo("153130");
+        assertThat(result.released()).extracting(PaperAdminService.ReleasedHold::book).containsExactly("kr_claude", "kr_rules");
+        assertThat(result.released()).allSatisfy(r -> assertThat(r.reason()).isEqualTo(HOLD_REASON));
+        assertThat(store.corpActionHolds("kr_rules")).isEmpty();
+        assertThat(store.corpActionHolds("kr_claude")).as("다른 종목의 보류는 그대로").singleElement()
+                .satisfies(hold -> assertThat(hold.ticker()).isEqualTo("005930"));
+        assertThat(store.positions.get("kr_rules").get("153130")).as("표시만 풂 — 수량·평가는 그대로").isEqualTo(before);
+        assertThat(store.jobRuns).singleElement().satisfies(run -> {
+            assertThat(run.job()).isEqualTo("kr.corp-hold.release");
+            assertThat(run.outcome()).isEqualTo("OK");
+            assertThat(run.detail().path("manual").asBoolean()).isTrue();
+            assertThat(run.detail().path("ticker").asString()).isEqualTo("153130");
+            assertThat(run.detail().path("released")).hasSize(2);
+            assertThat(run.detail().path("released").get(1).path("book").asString()).isEqualTo("kr_rules");
+            assertThat(run.detail().path("released").get(1).path("reason").asString()).isEqualTo(HOLD_REASON);
+        });
+    }
+
+    @Test
+    @DisplayName("QA-1047 보류 풀기의 거절: 시장이 KR이 아님·종목 없음·확인 문구가 종목 코드와 다름·그 종목에 걸린 보류 없음 — 아무것도 풀지 않고 작업 기록도 없음")
+    void releaseCorpHoldRejections() {
+        krBookHolding("kr_rules", "153130", true);
+        PaperAdminService admin = admin(AFTER_START);
+
+        assertThatThrownBy(() -> admin.releaseCorpHold(null, "153130", "153130")).isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("market");
+        assertThatThrownBy(() -> admin.releaseCorpHold("US", "153130", "153130")).isInstanceOf(InvalidRequestException.class);
+        assertThatThrownBy(() -> admin.releaseCorpHold("KR", " ", " ")).isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("종목 코드");
+        assertThatThrownBy(() -> admin.releaseCorpHold("KR", "153130", null)).isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("확인 문구");
+        assertThatThrownBy(() -> admin.releaseCorpHold("KR", "153130", "15313")).isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("확인 문구");
+        assertThatThrownBy(() -> admin.releaseCorpHold("KR", "005930", "005930")).isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("보류가 없습니다");
+
+        assertThat(store.corpActionHolds("kr_rules")).hasSize(1);
+        assertThat(store.jobRuns).isEmpty();
+    }
 }

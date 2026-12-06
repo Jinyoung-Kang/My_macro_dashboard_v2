@@ -29,6 +29,8 @@ import {
   krConfirmationCautions,
   krConfirmationCells,
   krConfirmationTotalText,
+  krCorpHoldReason,
+  krCorpHoldReleaseView,
   krCostText,
   krFillBadges,
   krNavProvisionalReason,
@@ -299,6 +301,26 @@ describe("보유·체결(F2 — 세 배지·확정 조정·실효 비용·스탑
     expect(krPositionPriceTitle(position({ corpActionHold: "2026-11-03 상장주식수 변동 — 확인 필요", lastPriceAtKst: "2026-11-04 22:05 KST" })))
       .toBe("묶인 평가 — 금융위 확정 종가(없으면 마지막 평가 가격) · 2026-11-04 22:05 기록(장부가 묶은 때이거나 그 가격을 받은 때)");
     expect(krPositionPriceTitle(position({ lastPriceAtKst: null }))).toBeUndefined();
+  });
+
+  it("보류 풀기 — 사유가 있는 줄만(빈 글·칸 없음은 없음), 결과는 응답의 푼 계좌 줄 수와 이름(모르는 코드는 그대로) — 칸이 없으면 수를 짓지 않음", () => {
+    expect(krCorpHoldReason(position({ corpActionHold: "2026-11-03 상장주식수 변동 — 확인 필요" }))).toBe("2026-11-03 상장주식수 변동 — 확인 필요");
+    expect(krCorpHoldReason(position())).toBeNull();
+    expect(krCorpHoldReason(position({ corpActionHold: "" }))).toBeNull();
+    expect(krCorpHoldReason({})).toBeNull();
+
+    const books = [{ code: "kr_rules", label: "한국 규칙 계좌" }, { code: "kr_claude", label: "한국 Claude 계좌" }];
+    const result = (released?: { book: string; reason: string | null }[] | null) => ({ ok: true, market: "KR", ticker: "153130", released });
+    expect(krCorpHoldReleaseView(result([{ book: "kr_rules", reason: "사유" }, { book: "kr_new", reason: null }]), books, "KODEX 단기채권")).toEqual({
+      tone: "info",
+      text: "KODEX 단기채권(153130) 기업행위 보류를 한국 계좌 2개에서 풀었습니다(한국 규칙 계좌 · kr_new) — "
+        + "다음 리스크 점검이 그 보유를 다시 판정합니다(같은 신호가 남아 있으면 다시 걸림).",
+    });
+    // 이름을 모르면(코드 그대로) 코드만 한 번.
+    expect(krCorpHoldReleaseView(result([{ book: "kr_claude", reason: "사유" }]), books, "153130").text)
+      .toContain("153130 기업행위 보류를 한국 계좌 1개에서 풀었습니다(한국 Claude 계좌)");
+    expect(krCorpHoldReleaseView(result(undefined), books)).toEqual({ tone: "info", text: "153130 기업행위 보류를 풀었습니다." });
+    expect(krCorpHoldReleaseView(result([]), books)).toEqual({ tone: "warn", text: "153130 기업행위 보류를 푼 계좌가 없습니다." });
   });
 
   it("묶인 평가의 출처(heldValuation — §9 F3) — 금융위 확정 종가·마지막 평가 가격·평단을 가려 적고, 칸이 없으면 예전 문구", () => {

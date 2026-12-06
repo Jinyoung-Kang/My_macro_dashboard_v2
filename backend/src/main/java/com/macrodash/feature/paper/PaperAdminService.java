@@ -103,6 +103,17 @@ public class PaperAdminService {
     public record ResetResult(String code, boolean backfilled, String skippedReason) {
     }
 
+    /** 미처리 기업행위 보류를 푼 결과 — 시장, 종목, 풀린 계좌와 그 계좌에 걸려 있던 사유(계좌 코드 순). */
+    public record CorpHoldRelease(String market, String ticker, List<ReleasedHold> released) {
+        public CorpHoldRelease {
+            released = List.copyOf(released);
+        }
+    }
+
+    /** 보류가 풀린 계좌 하나 — 계좌 코드와 걸려 있던 사유(머리 = 걸린 날). */
+    public record ReleasedHold(String book, String reason) {
+    }
+
     private final PaperStore store;
     private final PaperMarketData marketData;
     private final StoreReader reader;
@@ -509,6 +520,62 @@ public class PaperAdminService {
             Optional<String> reason = backfill(cleared, definition.get(), current);
             return new ResetResult(code, reason.isEmpty(), reason.orElse(null));
         }));
+    }
+
+    /** 보류 풀기의 작업 기록 이름(시장 접두어 뒤 — 한국 {@code kr.corp-hold.release}). */
+    static final String JOB_CORP_HOLD_RELEASE = "corp-hold.release";
+
+    /**
+     * 사람이 확인한 '미처리 기업행위' 보류를 풉니다(2단계 명세 §4-2 K32가 '사례가 생기면 따로 정한다'로 남긴 정리 기능 — QA-1047, 2026-12-07 사용자
+     * 결정). 그 시장에서 그 종목에 보류가 걸린 계좌 전부를 한 번에 풀고(같은 사건이 그 종목을 든 계좌마다 걸리므로), 풀린 계좌와 걸려 있던 사유를
+     * 작업 기록({@link #JOB_CORP_HOLD_RELEASE})에 남깁니다. 확인 문구로 종목 코드를 그대로 받아야 합니다.
+     *
+     * <p>푸는 것은 표시뿐입니다 — 수량·평단·현금·주문은 건드리지 않습니다. 다음 장부 처리(리스크 점검)가 그 보유를 다시 판정해(같은 신호가 아직
+     * 있으면 다시 걸림) 이번 관측치의 종가로 평가하고, 그 종목 주문이 다시 나갑니다. 보류 동안의 순자산 줄은 묶인 평가 그대로 남습니다.
+     * 장부 처리와 겹치지 않게 {@link PaperLedgerService#exclusively}로 줄을 섭니다.
+     *
+     * @param market  시장 코드 — 보류는 한국 장부에만 있으므로 {@code KR}만
+     * @param ticker  종목 코드
+     * @param confirm 확인 문구 = 종목 코드
+     * @throws InvalidRequestException 시장이 KR이 아님, 종목이 비었음, 확인 문구가 종목 코드와 다름, 그 종목에 걸린 보류가 없음
+     */
+    public CorpHoldRelease releaseCorpHold(String market, String ticker, String confirm) {
+        requireReady();
+        String marketCode = Params.oneOf("market", market, List.of(Book.MARKET_KR));
+        PaperMarket requested = markets.of(marketCode).orElseThrow(() -> new InvalidRequestException(
+                "이 서버는 한국 모의 매매를 돌리지 않습니다(market " + marketCode + ")."));
+        if (ticker == null || ticker.isBlank()) {
+            throw new InvalidRequestException("보류를 풀 종목 코드(ticker)가 없습니다.");
+        }
+        String code = ticker.strip();
+        if (confirm == null || !confirm.equals(code)) {
+            throw new InvalidRequestException("보류를 풀려면 확인 문구로 종목 코드(" + Params.echo(code) + ")를 그대로 입력하세요.");
+        }
+        Instant started = clock.instant();
+        List<ReleasedHold> released = ledger.exclusively(() -> store.atomically(() -> {
+            List<ReleasedHold> out = new ArrayList<>();
+            for (Book book : store.books(marketCode)) {
+                for (PaperStore.CorpActionHold hold : store.corpActionHolds(book.code())) {
+                    if (hold.ticker().equals(code) && store.releaseCorpActionHold(book.code(), code)) {
+                        out.add(new ReleasedHold(book.code(), hold.reason()));
+                    }
+                }
+            }
+            return out;
+        }));
+        if (released.isEmpty()) {
+            throw new InvalidRequestException("그 종목(" + Params.echo(code) + ")에 걸린 미처리 기업행위 보류가 없습니다.");
+        }
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("manual", true);
+        detail.put("market", marketCode);
+        detail.put("ticker", code);
+        List<Map<String, Object>> rows = new ArrayList<>();
+        released.forEach(r -> rows.add(Map.of("book", r.book(), "reason", r.reason())));
+        detail.put("released", rows);
+        store.recordJobRun(requested.jobName(JOB_CORP_HOLD_RELEASE), started, clock.instant(), "OK", mapper.valueToTree(detail));
+        log.info("미처리 기업행위 보류 풂 — {} {}: 계좌 {}개", marketCode, code, released.size());
+        return new CorpHoldRelease(marketCode, code, released);
     }
 
     /**

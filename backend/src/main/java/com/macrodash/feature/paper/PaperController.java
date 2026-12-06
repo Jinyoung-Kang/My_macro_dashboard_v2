@@ -26,6 +26,7 @@ import java.util.Map;
  *  POST /api/paper/init?market=US                 네 책 만들기 + 벤치마크 사후 체결(멱등 — 한국은 출발일 검사 뒤 네 계좌 '시작 전'만)
  *  POST /api/paper/books/{code}/status            {"status":"ACTIVE"|"PAUSED"}
  *  POST /api/paper/books/{code}/reset             {"confirm":"<code>"}
+ *  POST /api/paper/corp-holds/release            {"market":"KR","ticker","confirm":"<ticker>"} 미처리 기업행위 보류 풀기(그 종목을 든 한국 계좌 전부 — QA-1047)
  *  POST /api/paper/run/risk?market=US            리스크 점검 한 번(설정과 상관없이 — 그 시장 장부 실패 기억을 지우고, 시장 US·KR, 없으면 US)
  *  POST /api/paper/admin/cost-backfill            {"market":"US","confirm":"비용 소급"} 미국 체결 비용의 과거 소급(ADR 0030 — 두 번 돌려도 한 번)
  *  GET  /api/paper/track-record?asOf=             13F 트랙레코드·순위·선정·수집 진행률(없으면 가장 최근 계산)
@@ -63,6 +64,10 @@ public class PaperController {
 
     /** 출발일 종가로 다시 출발 — 확인 문구와 한국 가격 출처(없으면 금융위). */
     public record RestartRequest(String confirm, String priceSource) {
+    }
+
+    /** 미처리 기업행위 보류 풀기 — 시장(KR만)·종목 코드·확인 문구(= 종목 코드). */
+    public record CorpHoldReleaseRequest(String market, String ticker, String confirm) {
     }
 
     /** 수동 재계산의 기준일(yyyy-MM-dd). 없으면 마지막 완료 세션. */
@@ -194,6 +199,27 @@ public class PaperController {
         out.put("skipped", skipped);
         out.put("cash", result.cash());
         out.put("nav", result.nav());
+        return out;
+    }
+
+    /**
+     * 사람이 확인한 '미처리 기업행위' 보류를 풉니다({@link PaperAdminService#releaseCorpHold} — 2단계 명세 §4-2 K32, QA-1047). 본문
+     * {@code {"market":"KR","ticker":"153130","confirm":"153130"}} — 그 종목에 보류가 걸린 한국 계좌 전부를 풉니다.
+     */
+    @PostMapping("/corp-holds/release")
+    public Map<String, Object> releaseCorpHold(@RequestBody(required = false) CorpHoldReleaseRequest body) {
+        if (!query.ready()) {
+            return notReady();
+        }
+        PaperAdminService.CorpHoldRelease result = admin.releaseCorpHold(body == null ? null : body.market(),
+                body == null ? null : body.ticker(), body == null ? null : body.confirm());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("market", result.market());
+        out.put("ticker", result.ticker());
+        List<Map<String, Object>> released = new ArrayList<>();
+        result.released().forEach(r -> released.add(Map.of("book", r.book(), "reason", r.reason())));
+        out.put("released", released);
         return out;
     }
 

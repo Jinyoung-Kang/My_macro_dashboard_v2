@@ -713,6 +713,44 @@ class KrRuleBookServiceTest {
                         org.assertj.core.api.InstanceOfAssertFactories.STRING).startsWith("000660 매도 신호");
     }
 
+    /** 153130 6,100만 원 + 현금 3,900만 원(순자산 1억) — 운영에서 보류가 이어지던 때의 모양(현금 약 39%). */
+    private void parkedWithSpareCash() {
+        holding("153130", 610, 100_000);
+        store.upsertState(new BookState(PaperBooks.KR_RULES, 39_000_000, NAV, 61_000_000, 61.0, null, null, S, null));
+    }
+
+    @Test
+    @DisplayName("QA-1047: 153130이 미처리 기업행위로 묶여 있는 동안 매일 결정은 남는 현금 39%를 현금으로 둠(주문 없음, 사유는 notes)")
+    void parkingIsWithheldWhileTheCashLikeFundIsOnCorpHold() {
+        parkedWithSpareCash();
+        store.holdForCorpAction(PaperBooks.KR_RULES, "153130", "2026-10-29 기업행위 확인 필요 — 금융위 상장주식수 -10.9%");
+
+        Decision held = decideAt(FRI, "22:30");
+
+        assertThat(held.kind()).isEqualTo(RuleBookService.SCHEDULED);
+        assertThat(ordersOf(held)).isEmpty();
+        assertThat(held.response().path("notes")).extracting(JsonNode::asString)
+                .anySatisfy(note -> assertThat(note).startsWith("153130 체결할 수 없음(미처리 기업행위 보유(")
+                        .contains("남는 현금 39.00%를 현금으로 둡니다"));
+    }
+
+    @Test
+    @DisplayName("QA-1047: 사람이 그 보류를 푼 뒤의 매일 결정은 남는 현금을 153130에 넣는 park_cash 주문을 냄 — 39% − 여유 0.5%p = 38.5%, 목표 99.5%")
+    void parkingResumesAfterTheCorpHoldIsReleased() {
+        parkedWithSpareCash();
+        store.holdForCorpAction(PaperBooks.KR_RULES, "153130", "2026-10-29 기업행위 확인 필요 — 금융위 상장주식수 -10.9%");
+        assertThat(store.releaseCorpActionHold(PaperBooks.KR_RULES, "153130")).isTrue();
+
+        Decision after = decideAt(FRI, "22:30");
+
+        assertThat(after.kind()).isEqualTo(RuleBookService.SCHEDULED);
+        assertThat(ordersOf(after)).extracting(Order::ticker, Order::side, Order::targetWeightPct)
+                .containsExactly(tuple("153130", "BUY", 38.5));
+        JsonNode reason = ordersOf(after).get(0).reason();
+        assertThat(reason.path("rule").asString()).isEqualTo(KrRuleBookService.RULE_PARK_DAILY);
+        assertThat(reason.path("targetWeightPct").asDouble()).isEqualTo(99.5);
+    }
+
     @Test
     @DisplayName("매일 결정(SCHEDULED)도 지금 체결할 수 없는 매도 대금은 남는 현금 어림에서 뺌(사용자 결정 u4 ⑤) — 거래정지 보유의 새 매도 신호·거래정지 종목의 앞선 날 대기 매도는 빼고, 체결할 수 있는 대기 매도의 대금은 셈: 153130 park_cash 2.9934%(손계산), 매도 주문은 그대로")
     void dailyDecisionLeavesOutUnfillableSellProceedsAndCountsFillableOnes() {

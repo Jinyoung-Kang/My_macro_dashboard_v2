@@ -1197,6 +1197,15 @@ export interface PaperBookResetResult {
   skippedReason: string | null;
 }
 
+/** POST /api/paper/corp-holds/release — 그 종목의 미처리 기업행위 보류를 한국 계좌 전부에서 푼 결과. */
+export interface PaperCorpHoldReleaseResult {
+  ok: boolean;
+  market: string;
+  ticker: string;
+  /** 보류를 푼 계좌마다 한 줄 — 계좌 코드와 풀기 전의 보류 사유. */
+  released?: { book: string; reason: string | null }[] | null;
+}
+
 /** 리스크 작업 한 번의 결과(PaperLedgerService.Outcome). */
 export interface PaperRiskOutcome {
   /**

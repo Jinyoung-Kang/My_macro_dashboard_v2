@@ -3,7 +3,7 @@
 import { type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LiveIntervalSelect } from "@/components/LiveIntervalSelect";
 import { type Column, DataTable, Empty, type InspectorContext, InspectorFrame, InspectorTrigger, KpiStrip, ReadingGuide } from "@/components/patterns";
-import { Callout, ErrorState, Freshness, Loading, Panel, Tag } from "@/components/ui";
+import { Button, Callout, ErrorState, Freshness, Loading, Panel, Tag } from "@/components/ui";
 import type { ActionBarItem } from "@/components/ui/ActionBar";
 import { PanelRightIcon } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -49,10 +49,13 @@ import {
   usFillCosts,
 } from "@/lib/paper";
 import {
+  KR_CORP_HOLD_RELEASE_NOTES,
   KR_RESET_NOTE,
   krConfirmationCautions,
   krConfirmationCells,
   krConfirmationTotalText,
+  krCorpHoldReason,
+  krCorpHoldReleaseView,
   krCostText,
   krFillBadges,
   krNavRows,
@@ -77,6 +80,7 @@ import type {
   PaperBookResetResult,
   PaperBookStatusResult,
   PaperBookSummary,
+  PaperCorpHoldReleaseResult,
   PaperExecutionOrder,
   PaperExecutionResponse,
   PaperFill,
@@ -465,18 +469,19 @@ function timedFillColumns(audit: ReadonlyMap<number, PaperExecutionOrder>): Colu
 const won = (value: number | null | undefined) => formatMoney(value, "KR");
 const wonPrice = (value: number | null | undefined) => formatSharePrice(value, "KR");
 
+/** 한국 보유 표의 종목 칸 — 종목(시세 창 단추)·배지, 그 뒤에 줄 동작(`action` — 보류가 있는 줄의 '보류 풀기')이 있으면 그것. */
+function krTickerCell(row: PaperPosition, action?: ReactNode): ReactNode {
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      <span className="font-semibold text-text"><TickerQuickView market="KR" code={row.ticker} /></span>
+      <PaperBadges bare badges={krPositionBadges(row)} />
+      {action}
+    </span>
+  );
+}
+
 const KR_POSITION_COLUMNS: readonly Column<PaperPosition>[] = [
-  {
-    key: "ticker",
-    header: "종목",
-    sortValue: (row) => row.ticker,
-    cell: (row) => (
-      <span className="flex flex-wrap items-center gap-1">
-        <span className="font-semibold text-text"><TickerQuickView market="KR" code={row.ticker} /></span>
-        <PaperBadges bare badges={krPositionBadges(row)} />
-      </span>
-    ),
-  },
+  { key: "ticker", header: "종목", sortValue: (row) => row.ticker, cell: (row) => krTickerCell(row) },
   { key: "qty", header: "수량(주)", align: "right", sortValue: (row) => row.qty, cell: (row) => formatNumber(row.qty, 0) },
   { key: "avgCost", header: "평단(원)", align: "right", cell: (row) => wonPrice(row.avgCost) },
   {
@@ -506,6 +511,35 @@ const KR_POSITION_COLUMNS: readonly Column<PaperPosition>[] = [
   // 보유 기간은 낱말 사이에서만 줄바꿈(break-keep — 한 글자씩 접지 않음), 최소 폭은 날짜 한 줄.
   { key: "held", header: "보유 기간", className: "min-w-[8rem] break-keep", cell: (row) => <span className="text-xs">{heldText(row, "KR")}</span> },
 ];
+
+/** '보류 풀기' 확인 창이 붙드는 대상 — 누른 때의 종목과 보류 사유(그 뒤 보유를 다시 읽어도 확인하는 글이 바뀌지 않게). */
+interface HoldReleaseTarget {
+  ticker: string;
+  reason: string;
+}
+
+/**
+ * 한국 보유 표의 종목 칸에 '보류 풀기' 단추를 답니다 — 미처리 기업행위 보류가 있는 줄만(배지 뒤, 작은 단추). 누르면 확인 창만 엽니다(서버는 확인 뒤에 부름).
+ */
+function withHoldRelease(base: readonly Column<PaperPosition>[], onOpen: (target: HoldReleaseTarget) => void): Column<PaperPosition>[] {
+  return base.map((column) => (column.key !== "ticker" ? column : {
+    ...column,
+    cell: (row: PaperPosition) => {
+      const reason = krCorpHoldReason(row);
+      return krTickerCell(row, reason === null ? null : <HoldReleaseButton target={{ ticker: row.ticker, reason }} onOpen={onOpen} />);
+    },
+  }));
+}
+
+/** 보류 줄의 '보류 풀기' 단추 — 이름은 종목을 함께 읽습니다('{종목} 보류 풀기' — 보류 줄이 여럿이어도 가려 들리게). */
+function HoldReleaseButton({ target, onOpen }: { target: HoldReleaseTarget; onOpen: (target: HoldReleaseTarget) => void }) {
+  const nameOf = useTickerName();
+  return (
+    <Button size="sm" ariaLabel={`${nameOf(target.ticker)} 보류 풀기`} onClick={() => onOpen(target)}>
+      보류 풀기
+    </Button>
+  );
+}
 
 /** 한국 스탑 칸 — 가격 한 줄과 거리('거리 8.7%') 작은 한 줄. 현금성('적용 안 함')·값 없음은 글 그대로. */
 function krStopCell(row: PaperPosition): ReactNode {
@@ -695,7 +729,8 @@ const NAV_ROWS = 20;
 
 /**
  * 보유·체결 탭 — 책 하나를 골라 보유·재진입 금지·주문·체결을 봅니다(표는 DataTable — 모르는 칸은 "—"). 일시정지/재개와 책 초기화
- * (확인 창에서 계좌 코드를 그대로 입력)도 여기서.
+ * (확인 창에서 계좌 코드를 그대로 입력)도 여기서. 한국 보유 줄의 미처리 기업행위 보류는 그 줄의 '보류 풀기'(확인 창에서 종목 코드를 그대로 입력 —
+ * 그 종목을 든 한국 계좌 전부에서 한 번에 풂)로 풉니다.
  *
  * 책 목록은 개요 응답에서 받습니다(PaperScreen). 책을 바꾸면 useApi가 이전 책의 표를 바로 비워, 새 책 제목 아래 옛 책의
  * 숫자가 잠깐 보이지 않습니다. 버튼이 성공하면 이 탭의 표와 개요(onChanged)를 함께 다시 읽습니다.
@@ -737,8 +772,10 @@ export function HoldingsSection({
     [positions.data, market],
   );
   const realtime = useLivePrices(liveItems, liveSeconds, Boolean(positions.data?.available));
+  // 한국만 — 미처리 기업행위 보류 풀기의 확인 창 대상(누른 줄의 종목·사유). null이면 창이 닫혀 있습니다.
+  const [releaseTarget, setReleaseTarget] = useState<HoldReleaseTarget | null>(null);
   const positionColumns = useMemo(
-    () => withLiveColumn(korea ? KR_POSITION_COLUMNS : POSITION_COLUMNS, realtime.prices, market),
+    () => withLiveColumn(korea ? withHoldRelease(KR_POSITION_COLUMNS, setReleaseTarget) : POSITION_COLUMNS, realtime.prices, market),
     [korea, realtime.prices, market],
   );
   const orders = useApi<PaperOrdersResponse>(code ? endpoints.paper.orders(code, RECENT_LIMIT) : null, 60_000);
@@ -758,6 +795,12 @@ export function HoldingsSection({
   const reset = useAsyncAction(
     (bookCode: string, confirm: string) => apiPost<PaperBookResetResult>(endpoints.paper.bookReset(bookCode), { confirm }),
     "계좌를 초기화하지 못했습니다.",
+  );
+  // 미처리 기업행위 보류 풀기(한국만) — 그 종목을 든 한국 계좌 전부에서 한 번에. confirm은 사람이 친 종목 코드 그대로(서버가 다시 봄).
+  const release = useAsyncAction(
+    (ticker: string, confirm: string) =>
+      apiPost<PaperCorpHoldReleaseResult>(endpoints.paper.corpHoldRelease, { market: "KR", ticker, confirm }),
+    "기업행위 보류를 풀지 못했습니다.",
   );
   // 계좌 초기화 확인 창. 입력 글자는 창 안에 있어 창을 닫으면 비워집니다(다시 열면 처음부터 — 계좌 코드를 다시 쳐야 함).
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -831,6 +874,18 @@ export function HoldingsSection({
     setConfirmingReset(false);
     if (ok) reloadAll();
   };
+  const runRelease = async (typed: string) => {
+    if (!releaseTarget) return;
+    // confirm은 친 글자 그대로(계좌 초기화와 같은 규칙 — 화면이 종목 코드를 대신 채워 보내지 않음). 성공·실패 모두 창을 닫고, 실패 사유(서버 400 문구)는
+    // '계좌' 패널의 알림 영역에 남습니다. 성공하면 보유·주문·체결·순자산 기록·개요를 다시 읽습니다(보류 배지·잠정 줄이 바뀜).
+    const ok = await release.run(releaseTarget.ticker, typed);
+    setReleaseTarget(null);
+    if (ok) reloadAll();
+  };
+  // 보류 풀기 결과 — 한국 계좌 전부에 걸친 일이라 다른 한국 계좌로 바꿔 봐도 남깁니다(계좌 이름을 글에 적음).
+  const releaseResult = korea && release.result
+    ? krCorpHoldReleaseView(release.result, books, nameOf(release.result.ticker))
+    : null;
 
   const meta = marketMeta(market);
   const signedPercent = (value: number) => `${formatSignedMinus(value, 2).text}%`;
@@ -892,6 +947,8 @@ export function HoldingsSection({
           {toggleResult && <Callout tone="neutral">{statusResultText(toggleResult)}</Callout>}
           {reset.error && <Callout tone="warn">{reset.error}</Callout>}
           {resetResult && <Callout tone={resetResult.tone}>{resetResult.text}</Callout>}
+          {release.error && <Callout tone="warn">{release.error}</Callout>}
+          {releaseResult && <Callout tone={releaseResult.tone}>{releaseResult.text}</Callout>}
         </div>
         {summary && book && (
           <div className="flex flex-col gap-2">
@@ -1033,6 +1090,30 @@ export function HoldingsSection({
               {realtime.error && <span className="text-warn"> · {realtime.error}</span>}
             </p>
           </>
+        )}
+        {/* 보유 줄의 '보류 풀기'가 여는 확인 창(한국만) — 종목 코드를 그대로 쳐야 확인이 열리고 서버도 confirm을 다시 봅니다. 결과·오류는 위 '계좌' 패널의 알림 영역에. */}
+        {korea && (
+          <ConfirmDialog
+            open={releaseTarget !== null}
+            onOpenChange={(open) => { if (!open) setReleaseTarget(null); }}
+            title={releaseTarget ? `${nameOf(releaseTarget.ticker)} 기업행위 보류 풀기` : "기업행위 보류 풀기"}
+            description={releaseTarget && (
+              <>
+                <p>
+                  이 종목(<code>{releaseTarget.ticker}</code>)의 미처리 기업행위 보류를 풉니다. 아래 사유를 확인한 뒤에 푸세요.
+                </p>
+                <p className="mt-2 text-xs font-semibold text-text">보류 사유(서버 글 그대로)</p>
+                <p className="break-keep text-text">{releaseTarget.reason}</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {KR_CORP_HOLD_RELEASE_NOTES.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+              </>
+            )}
+            confirmLabel={release.busy ? "푸는 중…" : "보류 풀기 확인"}
+            busy={release.busy}
+            requireText={releaseTarget?.ticker}
+            onConfirm={(typed) => void runRelease(typed)}
+          />
         )}
       </Panel>
 

@@ -8,6 +8,8 @@
  *  - 자료: 원 단위 정수 칸, 세 배지('기업행위 확인 필요'·'가격 없음'·'금융위 확정 미보정(ETF)'), 확정 행의 확정가·차이·현금 차이,
  *    실효 비용 bp, 확정 조정 합계, 스탑 근거(확정값으로 낮춘 최고가·stopBasisNote), 잠정 사유(작업 기록 메모), 확정 조정 '주의',
  *    리셋 확인 창의 한국 문구(사후 체결 없음 — 한 계좌만이면 다시 출발하지 않음), 장중 감시 STOP의 체결 시점 칸('그날 종가'·'장중 시장가(감지 직후 첫 분)')
+ *  - 기업행위 보류 풀기: 보류가 있는 줄에만 '보류 풀기'(미국 줄에는 없음), 확인 창(사유 그대로·안내 네 줄·종목 코드 입력), 본문 {market, ticker, confirm},
+ *    성공하면 푼 계좌 수와 다시 읽기, 서버 400 문구는 경고
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -428,6 +430,139 @@ describe("자료", () => {
     expect(within(dialog).getByText(/한국 계좌에는 사후 체결이 없습니다 — 이 계좌만 지우면/)).toBeTruthy();
     expect(within(dialog).getByText(/네 계좌를 모두 지우면 다음 KR 거래일 결정 창에서/)).toBeTruthy();
     expect(within(dialog).queryByText(/출발일 종가로 다시 사후 체결/)).toBeNull();
+  });
+});
+
+// 미처리 기업행위 보류 풀기(POST /api/paper/corp-holds/release) — 보류가 있는 한국 보유 줄의 '보류 풀기' → 확인 창(종목 코드 입력) → 그 종목을 든 한국 계좌
+// 전부의 보류를 한 번에 풂. 예전에는 보류를 풀 길이 화면에 없었습니다.
+describe("기업행위 보류 풀기", () => {
+  const HOLD_REASON = "2026-11-03 상장주식수 변동(분할·병합 추정) — 확인 필요";
+  const RELEASED = {
+    ok: true, market: "KR", ticker: "000660",
+    released: [{ book: "kr_rules", reason: HOLD_REASON }, { book: "kr_claude", reason: HOLD_REASON }],
+  };
+  const NO_HOLD = { ...POSITIONS, positions: POSITIONS.positions.map((row) => ({ ...row, corpActionHold: null })) };
+
+  beforeEach(() => {
+    reads["/api/paper/overview?market=KR"] = () => Promise.resolve(overview(BOOKS));
+    reads["/api/paper/books/kr_rules/positions"] = () => Promise.resolve(POSITIONS);
+    reads["/api/paper/books/kr_rules/orders"] = () => Promise.resolve(ORDERS);
+    reads["/api/paper/books/kr_rules/fills"] = () => Promise.resolve(FILLS);
+    reads["/api/paper/books/kr_rules/nav"] = () => Promise.resolve(NAV);
+    reads["/api/paper/status?market=KR"] = () => Promise.resolve(STATUS);
+  });
+
+  const openDialog = async () => {
+    render(<PaperPage market="KR" initialTab="holdings" />);
+    const table = await screen.findByRole("table", { name: "보유" });
+    fireEvent.click(within(rowOf(table, "000660")).getByRole("button", { name: "000660 보류 풀기" }));
+    return screen.getByRole("dialog", { name: "000660 기업행위 보류 풀기" });
+  };
+
+  it("단추는 보류가 있는 줄에만 — 이름은 종목과 함께('{종목} 보류 풀기'), 배지는 그대로", async () => {
+    render(<PaperPage market="KR" initialTab="holdings" />);
+    const table = await screen.findByRole("table", { name: "보유" });
+    const held = rowOf(table, "000660");
+    expect(within(held).getByRole("button", { name: "000660 보류 풀기" }).textContent).toBe("보류 풀기");
+    expect(within(held).getByText("기업행위 확인 필요")).toBeTruthy();
+    expect(within(rowOf(table, "005930")).queryByRole("button", { name: /보류 풀기/ })).toBeNull();
+    expect(within(rowOf(table, "035420")).queryByRole("button", { name: /보류 풀기/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /보류 풀기/ }).length).toBe(1);
+    // 누르기 전에는 서버를 부르지 않습니다.
+    expect(api.apiPost).not.toHaveBeenCalled();
+  });
+
+  it("미국 계좌의 보유 줄에는 보류 칸이 실려 와도 단추가 없다", async () => {
+    window.history.replaceState(null, "", "/paper/us/holdings");
+    const usBook = book("rules", { kind: "RULES", label: "규칙 계좌", benchmark: null });
+    reads["/api/paper/overview"] = () => Promise.resolve({ ...overview([usBook]), market: "US", currency: "USD" });
+    reads["/api/paper/books/rules/positions"] = () => Promise.resolve({
+      available: true, book: usBook, cash: 500, lockouts: [], positions: [position("NVDA", { corpActionHold: HOLD_REASON })],
+    });
+    reads["/api/paper/books/rules/orders"] = () => Promise.resolve({ available: true, orders: [] });
+    reads["/api/paper/books/rules/fills"] = () => Promise.resolve({ available: true, fills: [] });
+    render(<PaperPage initialTab="holdings" />);
+    const table = await screen.findByRole("table", { name: "보유" });
+    expect(rowOf(table, "NVDA")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /보류 풀기/ })).toBeNull();
+  });
+
+  it("확인 창 — 보류 사유를 서버 글 그대로 보이고, 풀리는 범위·푼 뒤 일·실제 계좌와 ISA·누를 때를 말한다", async () => {
+    const dialog = await openDialog();
+    expect(within(dialog).getByText(HOLD_REASON)).toBeTruthy();
+    expect(within(dialog).getByText(/이 종목을 든 한국 계좌 전부의 보류가 함께 풀립니다/)).toBeTruthy();
+    expect(within(dialog).getByText(/풀면 다음 리스크 점검이 그 보유를 다시 판정합니다 — 같은 신호가 남아 있으면 다시 걸리고, 없으면 그 밤 종가로 다시 평가하고 그 종목 주문이 다시 나갑니다/)).toBeTruthy();
+    expect(within(dialog).getByText(/규칙 계좌가 그 종목 주문을 내면 실제 계좌·ISA 지시가 그 목표를 따릅니다/)).toBeTruthy();
+    expect(within(dialog).getByText(/장 마감 뒤 ~ 그날 밤 리스크 점검 전에 누르기를 권합니다\(늦어도 다음 정기 결정 전\)/)).toBeTruthy();
+    // 취소하면 쓰기 없이 닫힙니다.
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(api.apiPost).not.toHaveBeenCalled();
+  });
+
+  it("종목 코드를 정확히 쳐야 눌리고, 친 글자를 confirm으로 보낸다 — 끝나면 창을 닫고 푼 계좌 수를 알리며 보유·개요를 다시 읽는다", async () => {
+    let finish: (value: unknown) => void = () => {};
+    api.apiPost.mockImplementation(() => new Promise((resolve) => {
+      finish = resolve;
+    }));
+    let positionReads = 0;
+    let released = false;
+    reads["/api/paper/books/kr_rules/positions"] = () => {
+      positionReads += 1;
+      return Promise.resolve(released ? NO_HOLD : POSITIONS);
+    };
+    const dialog = await openDialog();
+    const confirm = within(dialog).getByRole("button", { name: "보류 풀기 확인" }) as HTMLButtonElement;
+    const input = within(dialog).getByRole("textbox", { name: /확인하려면 다음 글자를 그대로 입력하세요: 000660/ });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "00066" } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "000660" } });
+    expect(confirm.disabled).toBe(false);
+    expect(api.apiPost).not.toHaveBeenCalled();
+    const readsBefore = positionReads;
+    const overviewBefore = requested().filter((path) => path === "/api/paper/overview?market=KR").length;
+
+    fireEvent.click(confirm);
+    expect(api.apiPost).toHaveBeenCalledTimes(1);
+    expect(api.apiPost).toHaveBeenCalledWith("/api/paper/corp-holds/release", { market: "KR", ticker: "000660", confirm: "000660" });
+    // 처리 중에는 창이 남아 있고 다시 누를 수 없습니다.
+    expect((within(screen.getByRole("dialog")).getByRole("button", { name: "푸는 중…" }) as HTMLButtonElement).disabled).toBe(true);
+
+    released = true;
+    finish(RELEASED);
+    const done = await screen.findByText(/000660 기업행위 보류를 한국 계좌 2개에서 풀었습니다\(한국 규칙 계좌 · 한국 Claude 계좌\)/);
+    expect(done.closest("[role='status']")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // 보유와 개요를 다시 읽어 보류 배지·단추가 사라집니다.
+    await waitFor(() => expect(positionReads).toBeGreaterThan(readsBefore));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /보류 풀기/ })).toBeNull());
+    expect(screen.queryByText("기업행위 확인 필요")).toBeNull();
+    expect(requested().filter((path) => path === "/api/paper/overview?market=KR").length).toBeGreaterThan(overviewBefore);
+  });
+
+  it("서버가 거절하면(400) 창을 닫고 서버 문구를 경고로 — 단추는 남고 다시 읽지 않는다", async () => {
+    const message = "confirm이 종목 코드와 다릅니다(000660).";
+    api.apiPost.mockRejectedValue(new Error(message));
+    let positionReads = 0;
+    reads["/api/paper/books/kr_rules/positions"] = () => {
+      positionReads += 1;
+      return Promise.resolve(POSITIONS);
+    };
+    const dialog = await openDialog();
+    const readsBefore = positionReads;
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "000660" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "보류 풀기 확인" }));
+
+    const warning = await screen.findByText(message);
+    expect(warning.className).toContain("text-warn");
+    expect(warning.closest("[role='status']")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("button", { name: "000660 보류 풀기" })).toBeTruthy();
+    expect(positionReads).toBe(readsBefore);
+    // 다시 열면 입력은 비어 있습니다.
+    fireEvent.click(screen.getByRole("button", { name: "000660 보류 풀기" }));
+    expect((within(screen.getByRole("dialog")).getByRole("textbox") as HTMLInputElement).value).toBe("");
   });
 });
 

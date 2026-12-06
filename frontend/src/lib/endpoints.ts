@@ -336,6 +336,11 @@ export const endpoints = {
     execution: (code: string, limit: number) => withQuery(`/api/paper/books/${segment(code)}/execution`, { limit }),
     bookStatus: (code: string) => `/api/paper/books/${segment(code)}/status`,
     bookReset: (code: string) => `/api/paper/books/${segment(code)}/reset`,
+    /**
+     * 미처리 기업행위 보류 풀기(한국만) — POST 본문 `{market:"KR", ticker, confirm}`(confirm은 종목 코드 그대로, 다르면 400). 그 종목을 든 한국 계좌
+     * 전부의 보류를 한 번에 풉니다.
+     */
+    corpHoldRelease: "/api/paper/corp-holds/release",
     /** 책 하나의 결정 기록(최근 순). book은 rules · claude. */
     decisions: (book: string, limit: number) => withQuery("/api/paper/decisions", { book, limit }),
     /** 결정 한 건의 전체 기록(선정·신호·주문·게이트 참고). */
