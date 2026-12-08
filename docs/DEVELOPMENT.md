@@ -933,7 +933,7 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
 (crontab -l 2>/dev/null; echo '40 6,8 7 12 * /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/remind.sh 2026-12-07-hold-release') | crontab -   # 12-07 15:40(·17:40) KST
 ```
 
-- **지금 예약**(2026-12-07 02:47 KST 배포 `main@6b45d513` 뒤 등록 — cron 여덟 줄, 등록 전 crontab 사본은 서버 `backups/crontab-before-remind-20261207.bak`, cron과 같은 환경(`env -i`)의 시험 전송 한 통 성공. '이미 했는지' 확인은 2026-12-08 17:42 KST 배포 `main@20ae6f69`부터 — 같은 환경의 `--check`로 남은 다섯 이름이 모두 '아직'으로 읽힘. 날짜는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절의 켜는 순서(안)입니다. 순서가 밀리면 글 파일 이름과 cron 줄을 함께 고쳐 다시 배포합니다):
+- **지금 예약**(2026-12-07 02:47 KST 배포 `main@6b45d513` 뒤 등록 — cron 여덟 줄, 등록 전 crontab 사본은 서버 `backups/crontab-before-remind-20261207.bak`, cron과 같은 환경(`env -i`)의 시험 전송 한 통 성공. '이미 했는지' 확인은 2026-12-08 17:42 KST 배포 `main@20ae6f69`부터 — 같은 환경의 `--check`로 남은 다섯 이름이 모두 '아직'으로 읽힘. 날짜는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절의 켜는 순서(안)입니다. 순서가 밀리면 글 파일 이름과 cron 줄을 함께 고쳐 다시 배포합니다. 12-10 프레임 v20 알림은 2026-12-09에 더한 아홉째 줄입니다 — 글은 `main`에 있고 서버 배포와 cron 줄 등록은 그 뒤 배포 창에):
 
 | 보내는 때(KST) | 이름 | 할 일 | 이미 했는지(`.done`) |
 |---|---|---|---|
@@ -941,6 +941,7 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
 | 12-08(화) 15:40 | `2026-12-08-hold-release` | 같은 일의 마지막 날(이미 풀었으면 무시) | 없음(지남 — 12-07에 풀었는데도 감) |
 | 12-08(화) 16:00 | `2026-12-08-us-review-errors` | 미국 `reviewErrors`(22:45 결정 전) | 없음(지남 — 12-08 17:02 저장) |
 | 12-09(수) 16:00 | `2026-12-09-kr-intraday-values` | 한국 `kr.intradayValues`(12-10 07:00 결정 전) | `kr.intradayValues` = true |
+| 12-10(목) 15:40 | `2026-12-10-frame-v20` | 프레임 v20 저장(Claude Code 세션에 "프레임 v20 저장해" — 22:45 미국 결정 전, 2026-12-09 사용자 지시로 더함) | 없음(조건은 설정 키만 봄 — 프레임 판은 가리지 못함) |
 | 12-14(월) 16:00 | `2026-12-14-us-intraday-values` | 미국 `intradayValues`(22:45 결정 전) | `intradayValues` = true |
 | 12-16(수) 16:00 | `2026-12-16-kr-frame-refs` | 한국 `kr.frameRefs`(사용자가 화면에서 — 12-17 07:00 결정 전) | `kr.frameRefs` = true |
 | 12-17(목) 16:00 | `2026-12-17-us-shadow` | 미국 펼치기 SHADOW(사용자가 화면에서 — 22:45 결정 전) | `frameActivation` = SHADOW 또는 ON |
