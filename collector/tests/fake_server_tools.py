@@ -24,6 +24,8 @@ _GIT_ENV = {
 # postgres 안의 pg_dump는 끝 표시가 있는 덤프를 내고(FAKE_PG_DUMP_RC가 0이 아니면 실패), `exec -T postgres true`(떠 있는지 보기)는
 # FAKE_PG_DOWN이 있으면 실패합니다. 그 밖의 exec(스키마 적용 등)는 FAKE_EXEC_RC로 끝나고, 실패하는 스키마 적용(init_schema)은
 # 원인 한 줄(FAKE_EXEC_ERROR)을 stderr에 씁니다(QA-373 — 스크립트가 그 원인을 버리지 않는지 봄).
+# 읽기 전용 세션의 psql(할 일 알림 remind.sh가 모의 설정 값 하나를 읽는 길)은 받은 질의를 <기록>.psql-in에 남기고 FAKE_SETTING_OUT을 한 줄로
+# 냅니다(없으면 아무것도 내지 않음 — 읽지 못한 것과 같음). FAKE_SETTING_RC가 0이 아니면 그 값으로 실패합니다.
 _FAKE_DOCKER = """#!/usr/bin/env bash
 args="$*"
 echo "${args//$'\\n'/ } | COMPOSE_FILE=${COMPOSE_FILE:-} APP_VERSION=${APP_VERSION:-}" >> "$FAKE_LOG"
@@ -33,6 +35,11 @@ case " $* " in
         printf '%s\\n' 'COPY public.t (a) FROM stdin;' '\\.' '-- PostgreSQL database dump complete'
         exit 0 ;;
     *" exec -T postgres true "*) [ -z "${FAKE_PG_DOWN:-}" ]; exit $? ;;
+    *default_transaction_read_only=on*)
+        cat >> "${FAKE_LOG%.log}.psql-in"
+        [ "${FAKE_SETTING_RC:-0}" = 0 ] || exit "$FAKE_SETTING_RC"
+        [ -z "${FAKE_SETTING_OUT+x}" ] || printf '%s\\n' "$FAKE_SETTING_OUT"
+        exit 0 ;;
     *" exec "*)
         if [ "${FAKE_EXEC_RC:-0}" != 0 ]; then
             case "$*" in *init_schema*) echo "${FAKE_EXEC_ERROR:-psycopg.errors.DuplicateTable: relation \"fake_table\" already exists}" >&2 ;; esac
