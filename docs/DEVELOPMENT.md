@@ -577,7 +577,7 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
 | 미국 정규장(장중 감시·고정 장중 판단) | 09:30~16:00 ET — KST로 23:30~06:00(서머타임 22:30~05:00). 조기 폐장일(독립기념일 전날·추수감사절 다음 날·12-24)은 13:00 ET 마감 | `backend/…/analytics/UsMarketCalendar.java`(휴장일·`closeTime`) |
 | 정기 결정·장중 판단 고정 시각·마감 브리핑 | 설정 `decisionTimeKst`·`decisionBeforeOpenMinutes`·`intradayFixed`·`briefing.afterCloseMinutes`(한국은 `kr.`) | [ADR 0039](adr/0039-fixed-intraday-preopen-briefing.md), 화면의 모의 매매 설정 |
 | 주간 복기 | 일요일 21:00(미국)·22:00(한국) KST | `backend/…/feature/paper/PaperReviewJob.java` |
-| 서버 cron | 백업 매일 08:00·일 23:00 · 재부팅 점검(디스크 점검 포함) 16:10 · 버전 목록 16:20·07:20 · 백업 복원 확인 토 09:30 · 주간 유지보수 토 17:30(KST) · 할 일 알림(예약한 날만 — 글만 보냄) | 아래 '백업'·'재부팅 뒤 확인'·'디스크'·'버전 목록'·'백업 복원 확인'·'주간 유지보수'·'할 일 알림' |
+| 서버 cron | 백업 매일 08:00·일 23:00 · 재부팅 점검(디스크 점검 포함) 16:10 · 버전 목록 16:20·07:20 · 백업 복원 확인 토 09:30 · 주간 유지보수 토 17:30(KST) · 할 일 알림(예약한 날만 — 글만 보냄, 이미 한 일은 건너뜀) | 아래 '백업'·'재부팅 뒤 확인'·'디스크'·'버전 목록'·'백업 복원 확인'·'주간 유지보수'·'할 일 알림' |
 
 ```bash
 git clone git@github-v2:Jinyoung-Kang/My_macro_dashboard_v2.git ~/My_macro_dashboard_v2   # 서버(ubuntu), 처음 한 번 — 폴더 이름 고정
@@ -911,13 +911,21 @@ cron 등록(서버 ubuntu — 서버 시간대는 UTC, 08:30 UTC = 토 17:30 KST
 ### 할 일 알림 (cron, 예약한 날만 — 2026-12-07)
 
 사람이 화면에서 해야 하는 일(켜는 설정 저장·보류 풀기)을 그날 운영 텔레그램 봇으로 한 통 알립니다. **서버가 그 일을 대신 하지 않습니다** — `scripts/vultr/remind.sh`는
-글을 보낼 뿐 백엔드·DB를 부르지 않습니다(설정 저장을 서버가 예약해 두면 '저장 직전에 다시 확인'이 사라져서 알림으로 정함 — 2026-12-07 사용자 결정).
+글을 보낼 뿐 백엔드를 부르지 않고 DB에 쓰지 않습니다(설정 저장을 서버가 예약해 두면 '저장 직전에 다시 확인'이 사라져서 알림으로 정함 — 2026-12-07 사용자 결정).
+**이미 한 일은 알리지 않습니다**(2026-12-08 사용자 지시 — 12-07에 푼 보류의 알림이 12-08에 또 갔음): 보내기 직전에 모의 설정 값 하나를 읽기만 해서 견줍니다(아래 '이미 했는지').
 
 - **글**: `scripts/vultr/reminders/<yyyy-MM-dd>-<이름>.txt` — 머리 날짜가 보내는 KST 날짜입니다. 글마다 무엇을·**언제까지**·**하는 법**(화면 길과 차례)을 적고,
   주소·tailnet 이름·비밀값·실제 계좌 자료는 넣지 않습니다(`tests/test_remind_script.py`가 꼴을 봄). 한 통은 3,900자까지.
 - **보내기**: `remind.sh <이름>`은 오늘(KST)이 그 이름의 날짜일 때만 보내고(해까지 대조 — cron 줄이 이듬해에 돌아도 보내지 않음), 같은 이름은 한 번만 보냅니다
   (보낸 기록 `backups/.remind-sent`). cron 줄을 두 시각에 걸어 두면 첫 번째가 못 보냈을 때만 두 번째가 보냅니다. 결과는 `journalctl -t my-macro-remind`.
-- **미리 보기·시험**: `bash scripts/vultr/remind.sh --print <이름>`(보내지 않음) · `--test <이름>`('[시험 전송]' 머리를 붙여 지금 한 통, 보낸 기록 없음).
+- **이미 했는지**: 글 옆에 같은 이름의 `<이름>.done`을 두면 보내기 직전에 그 조건을 봅니다. 조건은 한 줄, 한 가지 꼴뿐입니다 —
+  `setting <설정 키(점 경로)> <끝난 값>[|<끝난 값>…]`(예 `setting kr.intradayValues true` · `setting frameActivation SHADOW|ON`).
+  모의 설정 한 행(`paper_settings.body`)의 그 키를 postgres 컨테이너의 psql로 한 번 읽습니다(읽기 전용 세션의 SELECT 한 줄 — 배포 가드 `realtrade-guard.sh`와 같은 길, 키가 없으면 '아직').
+  값이 끝난 값 가운데 하나면 보내지 않고 syslog에 `이미 되어 있음 — 보내지 않음`만 남깁니다(보낸 기록은 남기지 않아 다음 시각에 다시 봄).
+  **읽지 못했거나(postgres가 꺼짐 등) 조건의 꼴이 틀리면 그대로 보냅니다** — 알림이 빠지는 쪽보다 한 통 더 가는 쪽입니다(syslog에 경고).
+  `.done`이 없는 글은 확인 없이 보냅니다(설정 값으로 가릴 수 없는 일 — 보류 풀기 같은 것). 조건 파일의 꼴·키 이름은 `tests/test_remind_script.py`가 봅니다.
+- **미리 보기·시험**: `bash scripts/vultr/remind.sh --print <이름>`(보내지 않음) · `--test <이름>`('[시험 전송]' 머리를 붙여 지금 한 통, 보낸 기록 없음 — 조건을 보지 않음) ·
+  `--check <이름>`(보내지 않고 '이미 했는지' 결과만 한 줄 — 끝남·아직·확인하지 못함·조건 없음).
 - **예약 넣기**(서버 시간대는 UTC — KST에서 9시간을 뺌. 글 파일이 서버에 있어야 하므로 배포한 뒤에):
 
 ```bash
@@ -927,18 +935,18 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
 
 - **지금 예약**(2026-12-07 02:47 KST 배포 `main@6b45d513` 뒤 등록 — cron 여덟 줄, 등록 전 crontab 사본은 서버 `backups/crontab-before-remind-20261207.bak`, cron과 같은 환경(`env -i`)의 시험 전송 한 통 성공. 날짜는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절의 켜는 순서(안)입니다. 순서가 밀리면 글 파일 이름과 cron 줄을 함께 고쳐 다시 배포합니다):
 
-| 보내는 때(KST) | 이름 | 할 일 |
-|---|---|---|
-| 12-07(월) 15:40 | `2026-12-07-hold-release` | 153130 기업행위 보류 풀기(오늘 풀지 정함 — 21:00 전) |
-| 12-08(화) 15:40 | `2026-12-08-hold-release` | 같은 일의 마지막 날(이미 풀었으면 무시) |
-| 12-08(화) 16:00 | `2026-12-08-us-review-errors` | 미국 `reviewErrors`(22:45 결정 전) |
-| 12-09(수) 16:00 | `2026-12-09-kr-intraday-values` | 한국 `kr.intradayValues`(12-10 07:00 결정 전) |
-| 12-14(월) 16:00 | `2026-12-14-us-intraday-values` | 미국 `intradayValues`(22:45 결정 전) |
-| 12-16(수) 16:00 | `2026-12-16-kr-frame-refs` | 한국 `kr.frameRefs`(사용자가 화면에서 — 12-17 07:00 결정 전) |
-| 12-17(목) 16:00 | `2026-12-17-us-shadow` | 미국 펼치기 SHADOW(사용자가 화면에서 — 22:45 결정 전) |
-| 12-18(금) 16:00 | `2026-12-18-kr-shadow` | 한국 펼치기 SHADOW(사용자가 화면에서 — 12-21 07:00 결정 전) |
+| 보내는 때(KST) | 이름 | 할 일 | 이미 했는지(`.done`) |
+|---|---|---|---|
+| 12-07(월) 15:40 | `2026-12-07-hold-release` | 153130 기업행위 보류 풀기(오늘 풀지 정함 — 21:00 전) | 없음(지남) |
+| 12-08(화) 15:40 | `2026-12-08-hold-release` | 같은 일의 마지막 날(이미 풀었으면 무시) | 없음(지남 — 12-07에 풀었는데도 감) |
+| 12-08(화) 16:00 | `2026-12-08-us-review-errors` | 미국 `reviewErrors`(22:45 결정 전) | 없음(지남 — 12-08 17:02 저장) |
+| 12-09(수) 16:00 | `2026-12-09-kr-intraday-values` | 한국 `kr.intradayValues`(12-10 07:00 결정 전) | `kr.intradayValues` = true |
+| 12-14(월) 16:00 | `2026-12-14-us-intraday-values` | 미국 `intradayValues`(22:45 결정 전) | `intradayValues` = true |
+| 12-16(수) 16:00 | `2026-12-16-kr-frame-refs` | 한국 `kr.frameRefs`(사용자가 화면에서 — 12-17 07:00 결정 전) | `kr.frameRefs` = true |
+| 12-17(목) 16:00 | `2026-12-17-us-shadow` | 미국 펼치기 SHADOW(사용자가 화면에서 — 22:45 결정 전) | `frameActivation` = SHADOW 또는 ON |
+| 12-18(금) 16:00 | `2026-12-18-kr-shadow` | 한국 펼치기 SHADOW(사용자가 화면에서 — 12-21 07:00 결정 전) | `kr.frameActivation` = SHADOW 또는 ON |
 
-- **정리**: 마지막 알림이 지나면 cron 줄을 지우고(`crontab -l | grep -v 'scripts/vultr/remind.sh' | crontab -`) 지난 글 파일도 저장소에서 지웁니다.
+- **정리**: 마지막 알림이 지나면 cron 줄을 지우고(`crontab -l | grep -v 'scripts/vultr/remind.sh' | crontab -`) 지난 글 파일(과 `.done`)도 저장소에서 지웁니다.
   남겨 둬도 다시 보내지는 않습니다(해 대조).
 
 ### 버전 목록 (보안 공지 — [ADR 0046](adr/0046-security-notices.md))
