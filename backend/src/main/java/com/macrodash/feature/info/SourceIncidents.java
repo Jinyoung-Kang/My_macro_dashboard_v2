@@ -26,6 +26,11 @@ public final class SourceIncidents {
     private SourceIncidents() {
     }
 
+    /** 차단 사건에 함께 보이는 거부 이력의 창 — 이 기간에 그 출처가 거부로 끝난 실행 수를 셉니다(지금 사건 포함). */
+    public static final Duration REJECTION_WINDOW = Duration.ofDays(30);
+    /** 그 창의 거부가 이만큼이면 '되풀이되는 차단'으로 보고 알림의 할 일을 원인 확인으로 바꿉니다. */
+    public static final int REPEAT_REJECTIONS = 3;
+
     /** 한 번도 받지 못한 출처의 회차 — 처음 성공하면 그 시각으로 바뀝니다. */
     static final String EPISODE_NEVER = "never";
 

@@ -46,6 +46,8 @@ export type InfoIncident = {
   since: string | null;
   /** 사건의 회차(그 출처의 마지막 성공 시각, 없으면 "never") — 회복했다가 다시 끊기면 바뀝니다. 이 칸이 없는 옛 응답도 받습니다. */
   episode?: string | null;
+  /** 차단 사건만 — 최근 30일에 이 출처가 거부로 끝난 실행 수(지금 사건 포함). 읽지 못했거나 차단이 아니면 null. 이 칸이 없는 옛 응답도 받습니다. */
+  recentRejections?: number | null;
 };
 
 export type InfoSourceRow = {
@@ -463,6 +465,12 @@ export function statusTone(row: Pick<InfoSourceRow, "status" | "incident">): Inf
  * 안내 띠를 닫을 때 기억하는 키 — `키@회차`(QA-408). 키(태스크|종류)만 기억하면 회복했다가 같은 종류로 다시 끊긴 사건도 닫힌 채로 남습니다.
  * 회차가 없는 응답이면 키 그대로입니다.
  */
+/** 차단 사건의 거부 이력 한 줄 — 횟수를 모르면 null(0회라고 쓰지 않습니다). */
+export function rejectionHistory(incident: Pick<InfoIncident, "recentRejections"> | null | undefined): string | null {
+  const count = incident?.recentRejections;
+  return typeof count === "number" && count > 0 ? `최근 30일 거부 ${count.toLocaleString("ko-KR")}회` : null;
+}
+
 export function incidentDismissKey(incident: Pick<InfoIncident, "key" | "episode">): string {
   return incident.episode ? `${incident.key}@${incident.episode}` : incident.key;
 }

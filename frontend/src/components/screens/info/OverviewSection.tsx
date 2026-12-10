@@ -13,6 +13,7 @@ import {
   type MechanismResponse,
   itemTime,
   itemTitles,
+  rejectionHistory,
   tabTone,
   toneSummary,
 } from "@/lib/info";
@@ -95,6 +96,7 @@ export function OverviewSection() {
                   <StatusText tone={incident.kind === "blocked" || incident.kind === "format" ? "danger" : "warn"}>
                     <span className="font-semibold">{incident.label}</span> · {incident.kindLabel}
                     {incident.reason ? <span className="text-text-2"> — {incident.reason}</span> : null}
+                    {rejectionHistory(incident) ? <span className="text-text-2"> · {rejectionHistory(incident)}</span> : null}
                   </StatusText>
                 </li>
               ))}

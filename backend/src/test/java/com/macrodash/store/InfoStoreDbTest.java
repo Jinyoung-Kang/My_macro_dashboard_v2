@@ -48,6 +48,7 @@ class InfoStoreDbTest {
         jdbc.update("DELETE FROM info_items WHERE source LIKE 'test-%'");
         jdbc.update("DELETE FROM fetch_source_state WHERE task LIKE 'test-%'");
         jdbc.update("DELETE FROM source_alerts WHERE task LIKE 'test-%'");
+        jdbc.update("DELETE FROM collector_task_runs WHERE task LIKE 'test-%'");
         jdbc.update("DELETE FROM info_translations WHERE model = 'test-model'");
         jdbc.update("DELETE FROM observations WHERE dataset IN ('search_feed_headline', 'news_headline') AND entity LIKE 'test-%'");
     }
@@ -294,5 +295,25 @@ class InfoStoreDbTest {
         assertThat(translations.models(List.of(id, "missing"))).containsExactly(java.util.Map.entry(id, "test-model"));
         assertThat(translations.models(List.of())).isEmpty();
         assertThat(translations.charsSince(Instant.now().minusSeconds(3600)) - before).isEqualTo(title.length());
+    }
+
+    private void taskRun(String task, String status, Instant startedAt, String detail) {
+        jdbc.update("INSERT INTO collector_task_runs (task, speed, status, started_at, duration_ms, detail) VALUES (?, 'polite', ?, ?, 10, ?)",
+                task, status, Timestamp.from(startedAt), detail);
+    }
+
+    @Test
+    @DisplayName("거부 이력 — 그 태스크가 창 안에서 '거부됨'으로 끝난 실행만 센다(다른 실패·창 밖·다른 태스크는 빼고)")
+    void rejectionsCountOnlyRejectedRunsInWindow() {
+        Instant since = NOW.minus(Duration.ofDays(30));
+        taskRun("test-blog", "error", NOW.minus(Duration.ofHours(2)), "거부됨: 출처가 요청을 거부 · 거부됨 — example.org HTTP 403(계층 browser)");
+        taskRun("test-blog", "error", NOW.minus(Duration.ofDays(4)), "거부됨: example.org(HTTP 429)가 요청을 거부 · 수집 결과 없음");
+        taskRun("test-blog", "error", NOW.minus(Duration.ofDays(31)), "거부됨: 출처가 요청을 거부 · 창 밖");
+        taskRun("test-blog", "error", NOW.minus(Duration.ofDays(1)), "FetchFailed: example.org HTTP 503");
+        taskRun("test-blog", "ok", NOW.minus(Duration.ofDays(1)), "피드 10건 · 지난번에는 거부됨: 이라는 글이 본문에 있어도 정상 실행");
+        taskRun("test-other", "error", NOW.minus(Duration.ofHours(3)), "거부됨: 출처가 요청을 거부 · 다른 태스크");
+
+        assertThat(info.rejections("test-blog", since)).isEqualTo(2);
+        assertThat(info.rejections("test-none", since)).isZero();
     }
 }

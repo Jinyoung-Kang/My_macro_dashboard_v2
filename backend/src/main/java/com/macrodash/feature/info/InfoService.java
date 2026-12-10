@@ -249,7 +249,7 @@ public class InfoService {
         List<SourceIncidents.Incident> incidents = SourceIncidents.build(List.copyOf(states.values()), now);
         out.put("available", true);
         out.put("recorded", !states.isEmpty());
-        out.put("incidents", incidents.stream().map(InfoService::incidentJson).toList());
+        out.put("incidents", incidents.stream().map(incident -> incidentJson(incident, now)).toList());
         return out;
     }
 
@@ -324,7 +324,7 @@ public class InfoService {
             InfoStore.SourceCount count = counts.get(source.key());
             row.put("items", count == null ? null : count.items());
             SourceIncidents.Incident incident = incidents.get(source.task());
-            row.put("incident", incident == null ? null : incidentJson(incident));
+            row.put("incident", incident == null ? null : incidentJson(incident, now));
             row.put("tone", tone(source, run, state, incident));
             rows.add(row);
         }
@@ -342,7 +342,7 @@ public class InfoService {
             return entry;
         }).toList());
         out.put("sources", rows);
-        out.put("incidents", incidents.values().stream().map(InfoService::incidentJson).toList());
+        out.put("incidents", incidents.values().stream().map(incident -> incidentJson(incident, now)).toList());
         return out;
     }
 
@@ -480,6 +480,25 @@ public class InfoService {
     private Map<String, InfoStore.SourceState> states() {
         return store.states().stream()
                 .collect(Collectors.toMap(InfoStore.SourceState::task, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+    }
+
+    /**
+     * 사건 하나의 응답 모양 — 차단 사건에는 최근 30일의 거부 횟수({@code recentRejections}, 지금 사건 포함)를 붙입니다. 차단이 아니거나
+     * 읽지 못하면 null입니다(0으로 채우지 않음).
+     */
+    private Map<String, Object> incidentJson(SourceIncidents.Incident incident, Instant now) {
+        Map<String, Object> out = incidentJson(incident);
+        Integer recent = null;
+        if ("blocked".equals(incident.kind())) {
+            try {
+                int count = store.rejections(incident.task(), now.minus(SourceIncidents.REJECTION_WINDOW));
+                recent = count > 0 ? count : null;
+            } catch (RuntimeException e) {
+                recent = null;
+            }
+        }
+        out.put("recentRejections", recent);
+        return out;
     }
 
     static Map<String, Object> incidentJson(SourceIncidents.Incident incident) {

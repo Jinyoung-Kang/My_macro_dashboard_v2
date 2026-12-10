@@ -30,7 +30,9 @@ import java.util.stream.Collectors;
  *       조용히 닫고, 아직 실패 중이면 열린 채 둡니다. 회복 글은 보낸 뒤에 기록해 보내지 못하면 다음 주기에 다시 보냅니다.</li>
  *   <li><b>읽기만</b>: 수집기 표({@code fetch_source_state})는 읽기만 하고 수집을 일으키지 않습니다(ADR 0008).</li>
  *   <li><b>켜짐</b>: 텔레그램 값이 둘 다 있을 때만(서버). 모의 매매 정기 작업({@code PAPER_ENABLED})과 무관합니다.</li>
- *   <li>글에는 출처 이름·종류·사유 한 줄만 싣습니다(주소·본문 없음).</li>
+ *   <li>글에는 출처 이름·종류·사유 한 줄만 싣습니다(주소·본문 없음). 차단 사건에는 최근 {@link SourceIncidents#REJECTION_WINDOW 30일}의
+ *       거부 횟수를 한 줄 더 싣고(2026-12-10 — 수집기 실행 기록을 읽기만), {@link SourceIncidents#REPEAT_REJECTIONS}회 이상이면 할 일을
+ *       '원인 확인'으로 바꿉니다. 횟수를 읽지 못하면 그 줄을 싣지 않습니다(0으로 채우지 않음).</li>
  * </ul>
  */
 @Service
@@ -90,7 +92,7 @@ public class SourceAlertJob {
             } else if (known.notifiedAt() != null) {
                 continue;
             }
-            String error = telegram.send(downText(incident));
+            String error = telegram.send(downText(incident, rejections(incident, now)));
             if (error != null) {
                 log.warn("수집 출처 끊김 알림을 보내지 못함 — 다음 주기에 다시: {}", error);
                 return sent;
@@ -134,14 +136,41 @@ public class SourceAlertJob {
         return sent;
     }
 
-    /** 끊김 알림 글(텔레그램 HTML 서식). */
+    /** 차단 사건의 최근 거부 횟수(지금 사건 포함) — 차단이 아니거나 읽지 못하면 0(글에 싣지 않음). 알림을 막지 않습니다. */
+    private int rejections(SourceIncidents.Incident incident, Instant now) {
+        if (!"blocked".equals(incident.kind())) {
+            return 0;
+        }
+        try {
+            return info.rejections(incident.task(), now.minus(SourceIncidents.REJECTION_WINDOW));
+        } catch (RuntimeException e) {
+            log.warn("수집 출처의 거부 이력을 읽지 못함 — 이력 없이 알립니다: {}", e.toString());
+            return 0;
+        }
+    }
+
+    /** 끊김 알림 글 — 거부 이력 없이. */
     static String downText(SourceIncidents.Incident incident) {
+        return downText(incident, 0);
+    }
+
+    /**
+     * 끊김 알림 글(텔레그램 HTML 서식).
+     *
+     * @param rejections 최근 {@link SourceIncidents#REJECTION_WINDOW 30일}에 이 출처가 거부로 끝난 실행 수(지금 사건 포함) — 0이면 줄을 싣지 않습니다
+     */
+    static String downText(SourceIncidents.Incident incident, int rejections) {
         StringBuilder out = new StringBuilder();
         out.append(PaperTelegram.bold("수집 끊김")).append("\n\n");
         out.append(PaperTelegram.bold("출처")).append(' ').append(PaperTelegram.esc(incident.label())).append('\n');
         out.append(PaperTelegram.bold("종류")).append(' ').append(PaperTelegram.esc(incident.kindLabel())).append('\n');
         if (incident.reason() != null && !incident.reason().isBlank()) {
             out.append(PaperTelegram.bold("사유")).append(' ').append(PaperTelegram.esc(incident.reason())).append('\n');
+        }
+        if (rejections > 0) {
+            out.append(PaperTelegram.bold("이력")).append(' ')
+                    .append(PaperTelegram.esc("최근 " + SourceIncidents.REJECTION_WINDOW.toDays() + "일 동안 거부 " + rejections + "회(이번 포함)"))
+                    .append('\n');
         }
         String next = switch (incident.kind()) {
             case "blocked" -> incident.reason() != null && incident.reason().contains(GIVE_UP_MARK)
@@ -152,7 +181,7 @@ public class SourceAlertJob {
             default -> "마지막 성공이 오래됐습니다. 상태 화면의 그 태스크 기록을 보세요.";
         };
         out.append('\n').append(PaperTelegram.esc(next + " 직전 저장본은 그대로이고, 화면: 정보 수집 > 출처 상태."));
-        out.append("\n\n").append(PaperTelegram.bold("실행")).append(' ').append(PaperTelegram.esc(action(incident)));
+        out.append("\n\n").append(PaperTelegram.bold("실행")).append(' ').append(PaperTelegram.esc(action(incident, rejections)));
         return out.toString();
     }
 
@@ -161,10 +190,17 @@ public class SourceAlertJob {
      * 스스로 풀리는 경우는 '할 일 없음'과 언제 맡길지를 적습니다.
      */
     static String action(SourceIncidents.Incident incident) {
+        return action(incident, 0);
+    }
+
+    /** @param rejections 최근 30일의 거부 횟수(지금 사건 포함, 모르면 0) — 되풀이되는 차단이면 기다리지 말고 원인을 보게 합니다 */
+    static String action(SourceIncidents.Incident incident, int rejections) {
         String label = incident.label();
         return switch (incident.kind()) {
             case "blocked" -> incident.reason() != null && incident.reason().contains(GIVE_UP_MARK)
                     ? "Claude Code에 \"" + label + " 수집 포기 풀어 줘\"라고 하면 됩니다(절차: docs/DATA_SOURCES.md '닫힘·포기를 푸는 방법'). 막힌 원인이 그대로면 다시 막힐 수 있습니다."
+                    : rejections >= SourceIncidents.REPEAT_REJECTIONS
+                    ? "스스로 다시 시도합니다. 다만 되풀이되는 차단이라 Claude Code에 \"" + label + " 수집 차단 확인해 줘\"라고 하면 원인을 봅니다."
                     : "할 일 없음 — 스스로 다시 시도합니다. 하루 넘게 이어지면 Claude Code에 \"" + label + " 수집 차단 확인해 줘\".";
             case "format" -> "Claude Code에 \"" + label + " 수집 형식 바뀜 고쳐 줘\"라고 하면 됩니다(수집기 파서를 고쳐 배포).";
             case "failed" -> "할 일 없음 — 스스로 다시 시도합니다. 하루 넘게 이어지면 Claude Code에 \"" + label + " 수집 실패 확인해 줘\".";

@@ -244,4 +244,53 @@ class SourceAlertJobTest {
         assumeTrue(Files.exists(state), "collector/app/fetch/state.py를 찾을 수 없습니다");
         assertThat(Files.readString(state)).contains("회 거부로 " + SourceAlertJob.GIVE_UP_MARK);
     }
+
+    @Test
+    @DisplayName("차단 알림에는 최근 30일의 거부 횟수를 싣고, 되풀이되면 할 일을 원인 확인으로 바꾼다")
+    void blockedCarriesRejectionHistory() {
+        state("info_blog_wolfstreet", "blocked", 1, "wolfstreet.com HTTP 403(계층 browser) · 2026-11-11 19:40:00 KST까지 이 출처 호출을 멈춤");
+        when(info.rejections("info_blog_wolfstreet", NOW.minus(Duration.ofDays(30)))).thenReturn(6);
+
+        assertThat(job().run()).isEqualTo(1);
+
+        assertThat(sent.get(0)).contains("*이력*", "최근 30일 동안 거부 6회", "이번 포함", "되풀이되는 차단", "Wolf Street 수집 차단 확인해 줘")
+                .doesNotContain("할 일 없음");
+    }
+
+    @Test
+    @DisplayName("거부가 문턱 아래면 이력만 싣고 할 일은 그대로, 이력을 읽지 못하면 줄 없이 알린다")
+    void fewRejectionsKeepTheUsualAction() {
+        state("info_blog_wolfstreet", "blocked", 1, "wolfstreet.com HTTP 403(계층 browser) · 2026-11-11 19:40:00 KST까지 이 출처 호출을 멈춤");
+        when(info.rejections(anyString(), any())).thenReturn(SourceIncidents.REPEAT_REJECTIONS - 1);
+        job().run();
+        assertThat(sent.get(0)).contains("최근 30일 동안 거부 2회", "할 일 없음").doesNotContain("되풀이되는");
+
+        state("info_blog_klement", "blocked", 1, "klementoninvesting.substack.com HTTP 403(계층 browser) · 2026-11-11 19:40:00 KST까지 이 출처 호출을 멈춤");
+        when(info.rejections(anyString(), any())).thenThrow(new IllegalStateException("표를 읽지 못함"));
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent.get(1)).contains("수집 끊김", "할 일 없음").doesNotContain("*이력*", "거부 0회");
+    }
+
+    @Test
+    @DisplayName("차단이 아닌 사건은 거부 이력을 읽지 않는다")
+    void otherKindsDoNotReadHistory() {
+        state("info_naver_flows", "format", 2, "trend.KOSPI: 네이버 매매동향 응답 모양이 다름(content 없음)");
+        when(info.rejections(anyString(), any())).thenReturn(9);
+
+        job().run();
+
+        assertThat(sent.get(0)).doesNotContain("*이력*");
+        org.mockito.Mockito.verify(info, org.mockito.Mockito.never()).rejections(anyString(), any());
+    }
+
+    @Test
+    @DisplayName("거부 실행을 세는 앞머리는 수집기가 실행 기록에 적는 글과 같다")
+    void rejectedPrefixMatchesCollector() throws IOException {
+        Path http = Path.of("../collector/app/http.py");
+        Path runner = Path.of("../collector/app/tasks/runner.py");
+        assumeTrue(Files.exists(http) && Files.exists(runner), "collector/app의 http.py·tasks/runner.py를 찾을 수 없습니다");
+        assertThat(Files.readString(http)).contains("REJECTED_MARK = \"거부됨\"");
+        assertThat(Files.readString(runner)).contains("REJECTED_PREFIX = f\"{http.REJECTED_MARK}: \"");
+        assertThat(InfoStore.REJECTED_PREFIX).isEqualTo("거부됨: ");
+    }
 }

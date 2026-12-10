@@ -6,7 +6,7 @@ import { Pager } from "@/components/Pager";
 import { type Column, DataTable, InspectorFrame, InspectorTrigger, type InspectorContext, PropertyList, type PropertyItem } from "@/components/patterns";
 import { LINK_CLASSES, Tag } from "@/components/ui";
 import { StatusText } from "@/components/ui/icons";
-import { type CatalogSource, PAGE_SIZE, accessLabel, catalogStatusText, pageSlice, speedLabel } from "@/lib/info";
+import { type CatalogSource, PAGE_SIZE, accessLabel, catalogStatusText, pageSlice, rejectionHistory, speedLabel } from "@/lib/info";
 
 /** 모르는 실행 시각·받은 글의 사유 — catalog가 그 출처의 기록을 주지 않음(수집기 실행 기록·차단 통과 상태·글 표에 그 출처가 없음). */
 const NO_RECORD = "기록 없음";
@@ -144,6 +144,7 @@ function SourceDetail({ source }: { source: CatalogSource }) {
     { label: "수집 태스크", value: source.task, mono: true },
     { label: "마지막 성공", value: source.lastOkAt, emptyReason: NO_RECORD },
     ...(source.incident ? [{ label: "끊김 시작", value: source.incident.since, emptyReason: NO_RECORD }] : []),
+    ...(rejectionHistory(source.incident) ? [{ label: "거부 이력", value: rejectionHistory(source.incident) }] : []),
     { label: "마지막 실행", value: source.lastRunAt, emptyReason: NO_RECORD },
     { label: "다음 실행", value: source.nextDueAt, emptyReason: NO_RECORD },
     { label: "받은 글", value: source.items === null ? null : `${source.items.toLocaleString("ko-KR")}편`, emptyReason: NO_RECORD },

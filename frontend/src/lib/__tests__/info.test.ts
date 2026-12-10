@@ -25,6 +25,7 @@ import {
   rankingBasis,
   readerOfHeadline,
   readerOfItem,
+  rejectionHistory,
   rewindPage,
   scoreText,
   searchLabel,
@@ -64,6 +65,14 @@ describe("안내 띠", () => {
     // 회차가 없는 응답(옛 서버)은 키 그대로 닫고 거릅니다.
     expect(incidentDismissKey(incident("a", "Wolf Street"))).toBe("a|blocked");
     expect(incidentDismissKey({ key: "a|blocked", episode: null })).toBe("a|blocked");
+  });
+
+  it("차단 사건의 거부 이력 — 횟수를 알 때만 한 줄, 모르면 쓰지 않는다(0회라고 채우지 않음)", () => {
+    expect(rejectionHistory({ recentRejections: 6 })).toBe("최근 30일 거부 6회");
+    expect(rejectionHistory({ recentRejections: null })).toBeNull();
+    expect(rejectionHistory({ recentRejections: 0 })).toBeNull();
+    expect(rejectionHistory(incident("a", "Wolf Street"))).toBeNull();     // 이 칸이 없는 옛 응답
+    expect(rejectionHistory(null)).toBeNull();
   });
 
   it("한 줄에 셋까지 이름을 적고 나머지는 '외 N곳'", () => {

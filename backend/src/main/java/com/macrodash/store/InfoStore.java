@@ -43,6 +43,9 @@ public class InfoStore {
     public record SourceCount(String source, int items, Instant latest) {
     }
 
+    /** 수집기가 출처 거부로 끝난 실행의 상세 글 앞머리(collector/app/tasks/runner.py REJECTED_PREFIX — 시험이 그 파일과 대조합니다). */
+    public static final String REJECTED_PREFIX = "거부됨: ";
+
     private static final String LIST_COLUMNS = "id, source, kind, url, title, title_ko, author, published_at, first_seen_at, "
             + "summary, body_status, fetch_tier, meta";
 
@@ -215,6 +218,20 @@ public class InfoStore {
         return jdbc.query("SELECT source, COUNT(*) AS n, MAX(COALESCE(published_at, first_seen_at)) AS latest "
                         + "FROM info_items GROUP BY source ORDER BY source",
                 (rs, rowNum) -> new SourceCount(rs.getString("source"), rs.getInt("n"), instant(rs, "latest")));
+    }
+
+    /**
+     * 그 태스크가 {@code since} 뒤에 출처 거부로 끝난 실행 수 — 수집기 실행 기록({@code collector_task_runs})을 읽기만 합니다(ADR 0008).
+     * 끊김 알림과 화면이 '되풀이되는 차단인가'를 보이는 데 씁니다. 표가 없으면 0입니다.
+     */
+    public int rejections(String task, Instant since) {
+        if (!schema.tableExists("collector_task_runs")) {
+            return 0;
+        }
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM collector_task_runs "
+                        + "WHERE task = ? AND started_at >= ? AND status = 'error' AND detail LIKE ?",
+                Integer.class, task, Timestamp.from(since), REJECTED_PREFIX + "%");
+        return count == null ? 0 : count;
     }
 
     /** polite 태스크마다의 마지막 판정(태스크 이름순). */
