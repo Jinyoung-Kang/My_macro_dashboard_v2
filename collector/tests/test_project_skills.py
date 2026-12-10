@@ -15,7 +15,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / ".claude" / "skills"
-EXPECTED = {"vultr-deploy", "qa-measure", "deliver-main"}
+EXPECTED = {"vultr-deploy", "qa-measure", "deliver-main", "fetch-block-check"}
 
 
 def _front_matter(path: Path) -> dict:
@@ -27,7 +27,7 @@ def _front_matter(path: Path) -> dict:
     return data
 
 
-def test_스킬_셋이_있다():
+def test_스킬_넷이_있다():
     assert {p.name for p in SKILLS.iterdir() if p.is_dir()} == EXPECTED
 
 
