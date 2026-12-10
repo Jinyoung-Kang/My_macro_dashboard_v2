@@ -71,16 +71,20 @@ def note_rejected(host: str, why: str) -> Closed:
     """
     모든 계층에서 거부 — 연속 거부를 하나 올리고 그만큼 물러납니다. ``policy.GIVE_UP_LEVEL``에 닿으면 포기로 닫습니다.
 
+    기억한 계층(last_good_tier)도 잊습니다(ADR 0026 덧붙임 2026-12-10) — 물러남이 끝난 다음 시도는 아래 계층부터 보통 순서로 다시 갑니다.
+    위 계층으로 한 번 올라간 출처가 그 계층에서 막혔을 때, 그 뒤로 아래 계층을 영영 써 보지 않는 것을 막습니다. 거부 직후에 다른 계층으로
+    곧바로 다시 보내지는 않습니다(닫힌 동안은 어느 계층으로도 나가지 않음).
+
     :param why: 거부 근거 한 줄("HTTP 403", "Cloudflare 챌린지") — 주소·응답 본문은 싣지 않습니다
     """
     row = store.fetch_host(host)
     level = int(row["fail_level"] if row else 0) + 1
     if level >= policy.GIVE_UP_LEVEL:
-        store.save_fetch_host(host, fail_level=level, given_up=True, blocked_until=None, blocked_reason=why)
+        store.save_fetch_host(host, fail_level=level, given_up=True, blocked_until=None, blocked_reason=why, last_good_tier=None)
         return Closed(host, why, None, True)
     low, high = policy.BACKOFF_MINUTES[min(level, len(policy.BACKOFF_MINUTES)) - 1]
     until = _utcnow() + timedelta(minutes=_rng.uniform(low, high))
-    store.save_fetch_host(host, fail_level=level, blocked_until=until, blocked_reason=why)
+    store.save_fetch_host(host, fail_level=level, blocked_until=until, blocked_reason=why, last_good_tier=None)
     return Closed(host, why, until, False)
 
 

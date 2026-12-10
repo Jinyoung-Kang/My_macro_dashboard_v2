@@ -6,6 +6,7 @@ tests/test_fetch_ladder.py
   1. 판정 — 2xx이고 기대한 모양이면 통과. 403·429·차단 페이지 표지·'JSON 대신 HTML'은 거부. 404·5xx·전송 실패는 그 실행만 실패(물러나지 않음).
   2. 거부되면 한 번만 위 계층으로 올라가고, 통과한 계층을 기억해 다음에는 그 계층부터 시작합니다. 올라갈 곳이 없으면 물러납니다 —
      1회 30~60분, 2회 3~6시간, 3회 이상 12~24시간, 연속 5회면 포기(운영자가 풀 때까지). 닫힌 동안은 네트워크에 나가지 않습니다.
+     물러날 때는 기억한 계층을 잊어 다음 시도가 아래 계층부터 다시 갑니다(ADR 0026 덧붙임 2026-12-10).
   3. 사람 확인은 풀지 않고 12~24시간 닫습니다(연속 거부는 올리지 않음).
   4. 닫힘은 이 계층의 표에만 있습니다 — 공용 세션의 5분 호스트 래치를 닫지 않아, 같은 호스트의 기존 수집이 그대로 나갑니다.
   5. 호스트별 하루 예산(KST 날짜)을 넘기지 않고, 같은 호스트의 요청 사이에는 4~16초(가끔 20~46초)의 불규칙한 지연을 둡니다. 첫 요청은
@@ -247,6 +248,37 @@ def test_물러남은_거부가_쌓일수록_길어지고_다섯_번이면_포�
     with pytest.raises(ladder.FetchRejected, match="포기"):
         ladder.fetch(f"{local.server.base}/page")
     assert len(local.server.hits) == 5, "포기한 출처는 시간이 지나도 다시 시도하지 않습니다"
+
+
+def test_모든_계층에서_거부되면_기억한_계층을_잊고_다음_시도는_아래_계층부터(local, monkeypatch):
+    local.server.routes["/page"] = [(403, HTML, b"<html>Forbidden</html>"), (200, HTML, PAGE)]
+    calls = _with_browser(monkeypatch, [_browser_page(), _browser_page(body=b"<html>Forbidden</html>", status=403)])
+    ladder.fetch(f"{local.server.base}/page")                              # 계층 1 거부 → 계층 2 통과 → 계층 2를 기억
+    assert state.last_good_tier(HOST) == policy.TIER_BROWSER
+
+    with pytest.raises(ladder.FetchRejected) as caught:                    # 기억한 계층 2에서 거부 — 물러남
+        ladder.fetch(f"{local.server.base}/page")
+
+    assert caught.value.why == "HTTP 403(계층 browser)"
+    assert local.server.hits == ["/page"] and len(calls) == 2, "거부 직후에 아래 계층으로 곧바로 다시 보내지 않습니다"
+    assert state.last_good_tier(HOST) is None
+
+    local.clock["t"] = caught.value.closed.until + timedelta(seconds=1)   # 닫힘이 풀린 뒤
+    got = ladder.fetch(f"{local.server.base}/page")
+
+    assert got.tier == policy.TIER_IMPERSONATE, "풀린 다음 시도는 아래 계층부터 보통 순서로 갑니다"
+    assert local.server.hits == ["/page", "/page"] and len(calls) == 2
+    assert state.last_good_tier(HOST) == policy.TIER_IMPERSONATE
+
+
+def test_거부가_없으면_기억한_계층은_그대로다(local, monkeypatch):
+    local.server.routes["/page"] = [(403, HTML, b"<html>Forbidden</html>")]
+    calls = _with_browser(monkeypatch, [_browser_page()])
+    for _ in range(3):
+        ladder.fetch(f"{local.server.base}/page")
+
+    assert local.server.hits == ["/page"] and len(calls) == 3, "막힌 적 없는 출처는 아래 계층을 다시 두드리지 않습니다"
+    assert state.last_good_tier(HOST) == policy.TIER_BROWSER
 
 
 def test_통과하면_연속_거부가_0으로_돌아간다(local):
