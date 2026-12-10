@@ -67,7 +67,7 @@ def note_success(host: str, tier: str) -> None:
     store.save_fetch_host(host, last_good_tier=tier, fail_level=0, blocked_until=None, blocked_reason=None)
 
 
-def note_rejected(host: str, why: str) -> Closed:
+def note_rejected(host: str, why: str, *, retry_after: float | None = None) -> Closed:
     """
     모든 계층에서 거부 — 연속 거부를 하나 올리고 그만큼 물러납니다. ``policy.GIVE_UP_LEVEL``에 닿으면 포기로 닫습니다.
 
@@ -76,6 +76,8 @@ def note_rejected(host: str, why: str) -> Closed:
     곧바로 다시 보내지는 않습니다(닫힌 동안은 어느 계층으로도 나가지 않음).
 
     :param why: 거부 근거 한 줄("HTTP 403", "Cloudflare 챌린지") — 주소·응답 본문은 싣지 않습니다
+    :param retry_after: 출처가 ``Retry-After``로 알려 준 대기(초). 뽑은 물러남보다 길면 그만큼 기다립니다(``policy.RETRY_AFTER_MAX_MINUTES``까지).
+        물러남을 줄이지는 않습니다
     """
     row = store.fetch_host(host)
     level = int(row["fail_level"] if row else 0) + 1
@@ -83,7 +85,10 @@ def note_rejected(host: str, why: str) -> Closed:
         store.save_fetch_host(host, fail_level=level, given_up=True, blocked_until=None, blocked_reason=why, last_good_tier=None)
         return Closed(host, why, None, True)
     low, high = policy.BACKOFF_MINUTES[min(level, len(policy.BACKOFF_MINUTES)) - 1]
-    until = _utcnow() + timedelta(minutes=_rng.uniform(low, high))
+    minutes = _rng.uniform(low, high)
+    if retry_after is not None and retry_after > 0:
+        minutes = max(minutes, min(retry_after / 60.0, policy.RETRY_AFTER_MAX_MINUTES))
+    until = _utcnow() + timedelta(minutes=minutes)
     store.save_fetch_host(host, fail_level=level, blocked_until=until, blocked_reason=why, last_good_tier=None)
     return Closed(host, why, until, False)
 

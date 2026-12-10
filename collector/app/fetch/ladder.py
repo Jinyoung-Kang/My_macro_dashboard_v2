@@ -7,7 +7,8 @@ app/fetch/ladder.py
     계층에서 한 번 거부당하고 올라가지 않게).
   - 거부: 403·429, 차단 서비스의 챌린지 머리글·차단 페이지 표지, JSON을 기대했는데 HTML → 위 계층이 있으면 지연 뒤 한 번 올라가고,
     없으면 물러납니다(:func:`app.fetch.state.note_rejected` — 연속으로 쌓이면 포기). 물러날 때는 기억한 계층을 잊어, 닫힘이 풀린 다음
-    시도가 아래 계층부터 다시 갑니다(ADR 0026 덧붙임 2026-12-10).
+    시도가 아래 계층부터 다시 갑니다(ADR 0026 덧붙임 2026-12-10). 거부한 답에 ``Retry-After``가 있고 뽑은 물러남보다 길면 그만큼
+    (하루까지) 기다립니다 — 계층 2의 답에는 머리글이 실리지 않아 계층 1의 답에서만 읽습니다.
   - 사람 확인: 계층 2가 사람 입력을 요구받았다고 알려 줌 → 풀지 않고 길게 닫습니다.
   - 그 밖(404·5xx·시간 초과·전송 실패): 그 실행만 실패 — 출처의 거부가 아니라 물러나지 않습니다.
 
@@ -212,6 +213,7 @@ def _fetch_hop(url: str, *, expect: str, method: str, headers, params, data) -> 
         raise FetchRejected(shut, sent=False)
 
     blocked_why: str | None = None
+    asked_wait: float | None = None      # 거부한 답의 Retry-After(초) 가운데 가장 긴 것 — 계층 2의 답에는 머리글이 없어 계층 1에서만 옵니다
     for attempt, tier in enumerate(_usable_tiers(rules, host)[:2]):       # 첫 계층 + 한 번 올라가기
         try:
             pacing.pace(host, rules.gap)
@@ -259,10 +261,13 @@ def _fetch_hop(url: str, *, expect: str, method: str, headers, params, data) -> 
             logger.warning("출처가 사람 확인을 요구: %s", shut.message())
             raise FetchRejected(shut)
         blocked_why = f"{why}(계층 {tier})"
+        wait = http.retry_after_seconds(reply.headers.get("retry-after"))
+        if wait is not None:
+            asked_wait = wait if asked_wait is None else max(asked_wait, wait)
 
     if blocked_why is None:
         raise FetchFailed(f"{host}에 쓸 수 있는 계층이 없음")
-    shut = state.note_rejected(host, blocked_why)
+    shut = state.note_rejected(host, blocked_why, retry_after=asked_wait)
     logger.warning("출처 거부: %s", shut.message())
     raise FetchRejected(shut)
 

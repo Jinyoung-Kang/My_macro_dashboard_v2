@@ -6,7 +6,8 @@ tests/test_fetch_ladder.py
   1. 판정 — 2xx이고 기대한 모양이면 통과. 403·429·차단 페이지 표지·'JSON 대신 HTML'은 거부. 404·5xx·전송 실패는 그 실행만 실패(물러나지 않음).
   2. 거부되면 한 번만 위 계층으로 올라가고, 통과한 계층을 기억해 다음에는 그 계층부터 시작합니다. 올라갈 곳이 없으면 물러납니다 —
      1회 30~60분, 2회 3~6시간, 3회 이상 12~24시간, 연속 5회면 포기(운영자가 풀 때까지). 닫힌 동안은 네트워크에 나가지 않습니다.
-     물러날 때는 기억한 계층을 잊어 다음 시도가 아래 계층부터 다시 갑니다(ADR 0026 덧붙임 2026-12-10).
+     물러날 때는 기억한 계층을 잊어 다음 시도가 아래 계층부터 다시 가고(ADR 0026 덧붙임 2026-12-10), 거부한 답의 Retry-After가 뽑은
+     물러남보다 길면 그만큼(하루까지) 기다립니다 — 줄이지는 않습니다.
   3. 사람 확인은 풀지 않고 12~24시간 닫습니다(연속 거부는 올리지 않음).
   4. 닫힘은 이 계층의 표에만 있습니다 — 공용 세션의 5분 호스트 래치를 닫지 않아, 같은 호스트의 기존 수집이 그대로 나갑니다.
   5. 호스트별 하루 예산(KST 날짜)을 넘기지 않고, 같은 호스트의 요청 사이에는 4~16초(가끔 20~46초)의 불규칙한 지연을 둡니다. 첫 요청은
@@ -279,6 +280,34 @@ def test_거부가_없으면_기억한_계층은_그대로다(local, monkeypatch
 
     assert local.server.hits == ["/page"] and len(calls) == 3, "막힌 적 없는 출처는 아래 계층을 다시 두드리지 않습니다"
     assert state.last_good_tier(HOST) == policy.TIER_BROWSER
+
+
+@pytest.mark.parametrize("header, low, high", [
+    ("7200", timedelta(hours=2), timedelta(hours=2)),                      # 뽑은 물러남(30~60분)보다 길면 그만큼
+    ("60", timedelta(minutes=30), timedelta(minutes=60)),                  # 짧으면 물러남 그대로 — 줄이지 않습니다
+    ("864000", timedelta(hours=24), timedelta(hours=24)),                  # 아무리 길어도 하루까지
+    ("soon", timedelta(minutes=30), timedelta(minutes=60)),                # 읽을 수 없는 값은 없는 것으로
+])
+def test_거부한_답의_Retry_After가_물러남보다_길면_그만큼_기다린다(local, header, low, high):
+    local.server.routes["/page"] = [(429, {"Retry-After": header, **JSON}, b"{}")]
+
+    with pytest.raises(ladder.FetchRejected) as caught:
+        ladder.fetch(f"{local.server.base}/page")
+
+    span = caught.value.closed.until - local.clock["t"]
+    assert low <= span <= high
+    assert local.store.fetch_host(HOST)["fail_level"] == 1
+
+
+def test_올라간_계층도_거부하면_아래_계층이_알려_준_Retry_After를_따른다(local, monkeypatch):
+    local.server.routes["/page"] = [(429, {"Retry-After": "10800", **JSON}, b"{}")]
+    _with_browser(monkeypatch, [_browser_page(body=b"<html>Forbidden</html>", status=403)])
+
+    with pytest.raises(ladder.FetchRejected) as caught:
+        ladder.fetch(f"{local.server.base}/page")
+
+    assert caught.value.why == "HTTP 403(계층 browser)"
+    assert caught.value.closed.until - local.clock["t"] == timedelta(hours=3), "계층 2의 답에는 머리글이 없어 계층 1의 값을 씁니다"
 
 
 def test_통과하면_연속_거부가_0으로_돌아간다(local):

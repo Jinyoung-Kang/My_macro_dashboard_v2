@@ -90,6 +90,8 @@ POLICIES: dict[str, HostPolicy] = {
 
 # 거부 뒤 물러남(분) — 연속 거부 1회·2회·3회 이상. 구간 안에서 무작위로 고릅니다(정각에 다시 오지 않게).
 BACKOFF_MINUTES: tuple[tuple[int, int], ...] = ((30, 60), (180, 360), (720, 1440))
+# 출처가 Retry-After로 알려 준 대기를 따르는 상한(분). 뽑은 물러남보다 길 때만 쓰고, 이보다 길게 닫지는 않습니다(물러남의 최대와 같음).
+RETRY_AFTER_MAX_MINUTES = 1440
 # 사람 확인(CAPTCHA·체크박스)을 만났을 때 닫아 두는 구간(분). 풀지 않습니다(ADR 0026 결정 5).
 HUMAN_CHECK_MINUTES: tuple[int, int] = (720, 1440)
 # 연속 거부가 이만큼이면 그 출처를 포기합니다 — 운영자가 풀 때까지 다시 시도하지 않습니다(ADR 0026 결정 4).
