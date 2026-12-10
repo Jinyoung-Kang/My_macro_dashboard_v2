@@ -439,3 +439,7 @@ QUIC, Chrome 자신의 DNS 질문.
 - 지키는 방법(시험): `collector/tests/test_fetch_ladder.py`의 `test_모든_계층에서_거부되면_기억한_계층을_잊고_다음_시도는_아래_계층부터`·
   `test_거부가_없으면_기억한_계층은_그대로다`·`test_거부한_답의_Retry_After가_물러남보다_길면_그만큼_기다린다`·`test_올라간_계층도_거부하면_아래_계층이_알려_준_Retry_After를_따른다`,
   백엔드 `SourceAlertJobTest`(이력 줄·문턱·읽지 못함·수집기 표지 대조)·`InfoStoreDbTest`(창 안의 거부 실행만 셈), 화면 `info.test.ts`. 확인 순서는 스킬 `fetch-block-check`.
+- 배포: 2026-12-10 20:35~20:38 KST `main@9d719a26`(사용자 지시 — 미국 결정 22:45 전). 확인: 컨테이너 여섯 healthy, 스키마 이미지 V48 · DB V48, 수집기 이미지 안의 새 코드
+  (`policy.RETRY_AFTER_MAX_MINUTES`·물러날 때 `last_good_tier` 지움), 재시작 뒤 5분 백엔드·수집기 오류 0줄, 모의 매매 정기 작업 켜짐. 부른 경로: `GET /api/info/sources` 1번·
+  `GET /api/info/catalog` 1번(둘 다 200, 지금 끊긴 출처 0곳이라 `recentRejections`가 붙은 사건은 아직 없음). 남은 확인(다음 거부 때): 풀린 첫 실행이 통과한 계층,
+  연속 거부가 두 번보다 길어지는지(길어지면 `9abd9e91` 되돌림을 검토), 차단 알림의 '이력' 줄.
