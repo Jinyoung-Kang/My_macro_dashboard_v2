@@ -154,6 +154,33 @@ class InfoServiceTest {
                 .containsExactly("news", "kr", "global", "filings", "paper", "ops");
     }
 
+    @Test
+    @DisplayName("끊긴 출처 목록 — 차단 사건에만 최근 30일의 거부 횟수를 붙이고, 0이거나 읽지 못하면 null(0으로 채우지 않음)")
+    @SuppressWarnings("unchecked")
+    void sourcesCarryRecentRejectionsForBlockedOnly() {
+        when(store.states()).thenReturn(List.of(
+                new InfoStore.SourceState("info_blog_wolfstreet", "blocked", 1, "HTTP 403",
+                        NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofMinutes(3)), 1440, NOW.minus(Duration.ofDays(1))),
+                new InfoStore.SourceState("info_blog_klement", "blocked", 1, "HTTP 403",
+                        NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofMinutes(3)), 1440, NOW.minus(Duration.ofDays(1))),
+                new InfoStore.SourceState("info_blog_ritholtz", "blocked", 1, "HTTP 403",
+                        NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofMinutes(3)), 1440, NOW.minus(Duration.ofDays(1))),
+                new InfoStore.SourceState("info_naver_flows", "format", 2, "응답 모양이 다름",
+                        NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofMinutes(3)), 1440, NOW.minus(Duration.ofDays(1)))));
+        Instant since = NOW.minus(Duration.ofDays(30));
+        when(store.rejections("info_blog_wolfstreet", since)).thenReturn(6);
+        when(store.rejections("info_blog_klement", since)).thenReturn(0);
+        when(store.rejections("info_blog_ritholtz", since)).thenThrow(new IllegalStateException("표를 읽지 못함"));
+
+        List<Map<String, Object>> incidents = (List<Map<String, Object>>) service.sources().get("incidents");
+
+        Map<String, Object> byTask = new java.util.HashMap<>();
+        incidents.forEach(incident -> byTask.put((String) incident.get("task"), incident.get("recentRejections")));
+        assertThat(byTask).containsEntry("info_blog_wolfstreet", 6).containsEntry("info_blog_klement", null)
+                .containsEntry("info_blog_ritholtz", null).containsEntry("info_naver_flows", null).hasSize(4);
+        verify(store, never()).rejections(eq("info_naver_flows"), any());
+    }
+
     /** 수집기에 닿고(가벼운 상태), 실행 기록 표에 이 줄들이 있음. */
     private void taskRuns(Map<String, Object>... rows) {
         when(collector.statusLight()).thenReturn(Optional.of(MAPPER.createObjectNode().put("lastRunStatus", "ok")));
