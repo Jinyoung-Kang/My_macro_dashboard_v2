@@ -125,7 +125,8 @@ crumb·쿠키를 받지 못하면 요청마다 다시 받아, 출처가 끊긴 �
 위의 공용 세션 규칙과 따로 돕니다.
 
 - **계층**: 브라우저와 같은 TLS·헤더(`curl_cffi`, 계층 1) → 요청마다 띄우는 실제 브라우저(계층 2, 운영 서버의 브라우저 컨테이너). 거부되면 지연 뒤 한 번만
-  위 계층으로 올라가고, 통과한 계층을 기억해 다음에는 그 계층부터 시작합니다. 정책 표(`fetch/policy.py`)에 없는 호스트는 받지 않습니다.
+  위 계층으로 올라가고, 통과한 계층을 기억해 다음에는 그 계층부터 시작합니다. 모든 계층에서 거부돼 물러날 때는 그 기억을 지워, 닫힘이 풀린 다음 시도가
+  아래 계층부터 다시 갑니다(ADR 0026 덧붙임 2026-12-10 — 거부 직후에 다른 계층으로 곧바로 다시 보내지는 않음). 정책 표(`fetch/policy.py`)에 없는 호스트는 받지 않습니다.
 - **비주기**: 태스크마다 다음 실행 시각을 구간 안에서 무작위로 정해 표 `fetch_schedule`에 둡니다. 스케줄러는 5분(+ 지터)마다 때가 된 태스크만 실행하고,
   기동 직후에는 받지 않습니다. 때가 아니면 수동 실행·전체 수집도 외부를 부르지 않고 '수집 결과 없음'(다음 실행 예정 시각)으로 끝납니다.
 - **간격·예산**: 같은 호스트의 요청 사이에 4~15초(열에 한 번쯤 20~45초)의 불규칙한 지연, 호스트별 하루 요청 예산(KST 날짜 — 값은 `fetch/policy.py`).
@@ -137,6 +138,7 @@ crumb·쿠키를 받지 못하면 요청마다 다시 받아, 출처가 끊긴 �
   시각은 미국 동부(서버에서 Yahoo의 같은 기사와 대조 — 0·1분 차이). 'Show Previous News'·`news.ashx`·유료·로그인 화면·글 본문은 받지 않습니다.
 - **고정 프로필**: 호스트마다 브라우저 프로필 하나를 표 `fetch_hosts`에 고정합니다(요청마다 User-Agent를 바꾸지 않음). 프록시는 쓰지 않습니다 — 출구는 서버 IP 하나.
 - **닫힘**: 거부 1회 30~60분, 2회 3~6시간, 3회 이상 12~24시간 그 출처를 닫고, 연속 5회면 **포기**합니다(운영자가 풀 때까지 다시 시도하지 않음).
+  거부한 답에 `Retry-After`가 있고 뽑은 구간보다 길면 그만큼(하루까지) 닫습니다 — 줄이지는 않고, 실제 브라우저 계층의 답에는 머리글이 실리지 않아 계층 1의 답에서만 읽습니다.
   사람 확인은 서버의 브라우저 계층이 입력 없는 체크박스만 요청 한 번에 한 번 누르고(ADR 0035 결정 5), 퍼즐이 뜨거나 그래도 막히면 풀지 않고 12~24시간 닫습니다. 닫힌 동안의 실행은 네트워크에 나가지 않고 ✗ `거부됨`으로 적히며 직전 저장본은 그대로입니다.
   이 닫힘은 공용 세션의 5분 래치와 무관합니다 — 같은 호스트의 기존 수집(인베스팅닷컴 RSS)을 닫지 않습니다.
 - **닫힘·포기를 푸는 방법**(운영자): 그 호스트의 행(`fetch_hosts`)과 그 출처 태스크의 일정 행(`fetch_schedule` — 키는 호스트가 아니라 태스크 이름, V21)을
@@ -150,12 +152,28 @@ crumb·쿠키를 받지 못하면 요청마다 다시 받아, 출처가 끊긴 �
   DELETE FROM fetch_schedule WHERE task = '태스크 이름';
   SQL
   ```
+- **차단 알림을 받았을 때 보는 순서**(읽기만 — 스킬 `fetch-block-check`): ① 지금 상태 — 그 호스트의 `fetch_hosts` 행과 그 태스크의 `fetch_source_state` 행,
+  닫혀 있는 다른 호스트. ② 이력 — 실행 기록 `collector_task_runs`의 최근 30일(거부로 끝난 실행은 상세가 `거부됨: `으로 시작). 컨테이너 로그는 컨테이너를 다시
+  만들면 사라지고 알림 기록 `source_alerts`는 태스크·종류마다 한 행이라, 횟수는 실행 기록에서 셉니다. ③ 우리 쪽 변화 — 처음 거부된 시각 앞뒤의 배포와
+  브라우저 이미지(Chrome은 주에 한 번 새로 받음). ④ 확인한 사실과 추정을 나눠 보고합니다(출처 쪽 사정은 대개 알 수 없음).
+
+  ```bash
+  docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -P pager=off' <<'SQL'
+  SELECT host, last_good_tier, fail_level, given_up, blocked_until, blocked_reason FROM fetch_hosts
+   WHERE host = '호스트' OR blocked_until > now() OR given_up;
+  SELECT task, count(*) AS runs, count(*) FILTER (WHERE status = 'error' AND detail LIKE '거부됨: %') AS rejected
+    FROM collector_task_runs WHERE speed = 'polite' AND started_at > now() - interval '30 days' GROUP BY task ORDER BY rejected DESC, task;
+  SELECT started_at AT TIME ZONE 'Asia/Seoul' AS kst, status, left(detail, 120) AS detail FROM collector_task_runs
+   WHERE task = '태스크 이름' AND started_at > now() - interval '30 days' ORDER BY started_at;
+  SQL
+  ```
 - 받은 자료는 운영자 화면 전용이고 저장본에 `source`·`collectedAt`·`fetchTier`(통과한 계층)를 싣습니다. 예외는 정보 수집 글(블로그·waedge) — Claude 결정
   패킷의 수집 글 섹션 `11c_reading`에 제목과 앞부분만 참고 자료로 들어갑니다(모의매매 설정 `info.packet`·`kr.info.packet`, 기본 켬, 끄거나 결정 창에 글이 없으면
   패킷은 그 전과 바이트까지 같음 — [ADR 0036](adr/0036-info-hub-krx-packet.md)). 정보 수집 화면의 '정보(메커니즘)' 탭이 이 계층의 실제 값(간격·물러남·호스트 예산·다음 실행)을 보입니다.
   경제 캘린더는 매크로 화면의 운영자 전용 카드(`GET /api/macro/econ-calendar` — 저장본만 읽어 화면을 열어도 수집이 일어나지 않음)에 '우회 수집' 표기와 함께 보입니다.
 - **알림**(ADR 0035 결정 6·7): 출처가 끊기면 — 차단(거부 물러남·사람 확인·포기, 바로)·형식 바뀜(연속 2회)·받지 못함(연속 3회)·오래 못 받음(간격 상한의 3배) —
-  운영 봇으로 텔레그램 한 통, 풀리면 한 통을 보냅니다(백엔드 `SourceAlertJob`, 5분). 같은 판정이 운영자의 모든 화면 위 안내 띠와 더보기 › '정보 수집'의
+  운영 봇으로 텔레그램 한 통, 풀리면 한 통을 보냅니다(백엔드 `SourceAlertJob`, 5분). 차단 알림에는 최근 30일에 그 출처가 거부로 끝난 실행 수('이력' 줄, 이번 포함)를
+  싣고, 3회 이상이면 할 일을 '원인 확인'으로 바꿉니다 — 같은 수가 화면의 끊김 목록과 출처 상세에도 보입니다(`recentRejections`, 읽지 못하면 줄이 없음). 같은 판정이 운영자의 모든 화면 위 안내 띠와 더보기 › '정보 수집'의
   출처 상태(`/info/status`)에 보입니다. 판정은 수집기가 실행마다 표 `fetch_source_state`에 남깁니다.
 - **서버에서만**: polite 속도군은 `POLITE_FETCH_ENABLED`가 켜진 곳(운영 서버 덧붙임)에서만 돕니다 — 로컬·QA compose는 `"false"` 고정이라 이 PC의 IP로 받지 않습니다.
 
