@@ -149,4 +149,65 @@ class KrStartDbTest {
         assertThat(jdbc.queryForList("SELECT outcome FROM paper_job_runs WHERE job = 'kr.decision' AND id > ?",
                 String.class, jobRunsFrom)).isEqualTo(List.of(PaperDecisionJob.STARTED));
     }
+
+    // ------------------------------------------------------------------ QA-1048: 운영 줄 한 번 고치기(V49)
+    private static final LocalDate KR_START_DAY = LocalDate.of(2026, 10, 30);
+
+    private void startedBook(String code) {
+        PaperBooks.Definition d = PaperBooks.KR.stream().filter(def -> def.code().equals(code)).findFirst().orElseThrow();
+        store.insertBookIfAbsent(new PaperStore.Book(code, d.kind(), d.label(), 100_000_000, KR_START_DAY, PaperBooks.ACTIVE, null,
+                PaperStore.Book.MARKET_KR, PaperStore.Book.CURRENCY_KRW));
+    }
+
+    /** 출발일 사후 체결 매수 한 건 — 유출 = gross + fee + slippage(세금 0). */
+    private void startFill(String code, String ticker, double gross, String fee, String slippage) {
+        long order = store.insertOrder(new PaperStore.Order(0, code, null, ticker, PaperBooks.BUY, null, 10.0, null,
+                "BACKFILL", "RULE", PaperBooks.ORDER_FILLED, null, null, KR_START_DAY, null, null, null));
+        store.insertFill(new PaperStore.Fill(0, order, code, ticker, PaperBooks.BUY, 1, gross, gross, 0, gross,
+                java.time.Instant.parse("2026-10-30T06:30:00Z"), KR_START_DAY,
+                "TOSS_DAILY", true, null, new java.math.BigDecimal(fee), java.math.BigDecimal.ZERO, new java.math.BigDecimal(slippage)));
+    }
+
+    private static PaperStore.NavRow allCash(String code, LocalDate day) {
+        return new PaperStore.NavRow(code, day, 100_000_000, 100_000_000, 0, 0, true);
+    }
+
+    // 수정 전 실패: 마이그레이션 파일이 없음(V49).
+    @Test
+    @DisplayName("QA-1048: V49는 '전액 현금·확정'으로 남은 2026-10-30 출발일 줄을 그 계좌의 사후 체결 유출 합이 맞을 때만 고친다 — 체결이 다르거나 없는 계좌·이미 다른 값인 줄·다른 날 줄은 그대로, 두 번 실행해도 같음")
+    void v49RepairsStaleStartNavRows() throws Exception {
+        java.nio.file.Path file = java.nio.file.Path.of("../db/migrations/V49__paper_kr_start_nav_repair.sql");
+        LocalDate next = LocalDate.of(2026, 11, 2);
+        // kr_claude: 묵은 줄 + 운영과 같은 유출 합(51,691,733 — 체결 둘) → 고침. 다음 날 줄은 그대로.
+        startedBook("kr_claude");
+        store.upsertNav(allCash("kr_claude", KR_START_DAY));
+        store.upsertNav(new PaperStore.NavRow("kr_claude", next, 100_183_887, 48_308_267, 51_875_620, 51.7804, true));
+        startFill("kr_claude", "005930", 21_736_400, "3260", "10868");
+        startFill("kr_claude", "153130", 29_921_760, "4486", "14959");
+        // kr_rules: 묵은 줄이지만 체결의 유출 합이 다름(다른 DB) → 그대로.
+        startedBook("kr_rules");
+        store.upsertNav(allCash("kr_rules", KR_START_DAY));
+        startFill("kr_rules", "005930", 98_000_000, "14700", "49000");
+        // kr_bench_k200: 유출 합은 맞지만 줄이 이미 다른 값(다시 쓰인 줄) → 그대로.
+        startedBook("kr_bench_k200");
+        store.upsertNav(new PaperStore.NavRow("kr_bench_k200", KR_START_DAY, 99_935_078, 55_078, 99_880_000, 99.9449, false));
+        startFill("kr_bench_k200", "069500", 99_880_000, "14982", "49940");
+        // kr_bench_mix: 묵은 줄, 체결 없음(다시 출발시키지 않은 DB) → 그대로.
+        startedBook("kr_bench_mix");
+        store.upsertNav(allCash("kr_bench_mix", KR_START_DAY));
+
+        String sql = java.nio.file.Files.readString(file);
+        jdbc.execute(sql);
+        jdbc.execute(sql);
+
+        assertThat(store.navRow("kr_claude", KR_START_DAY)).contains(
+                new PaperStore.NavRow("kr_claude", KR_START_DAY, 100_093_277, 48_308_267, 51_785_010, 51.7368, true));
+        assertThat(store.navRow("kr_claude", next).orElseThrow().nav()).as("다른 날 줄").isEqualTo(100_183_887);
+        assertThat(store.navRow("kr_rules", KR_START_DAY)).as("체결이 다른 DB").contains(allCash("kr_rules", KR_START_DAY));
+        assertThat(store.navRow("kr_bench_k200", KR_START_DAY).orElseThrow()).as("이미 다른 값인 줄").satisfies(row -> {
+            assertThat(row.nav()).isEqualTo(99_935_078);
+            assertThat(row.pricesFinal()).isFalse();
+        });
+        assertThat(store.navRow("kr_bench_mix", KR_START_DAY)).as("체결 없음").contains(allCash("kr_bench_mix", KR_START_DAY));
+    }
 }
