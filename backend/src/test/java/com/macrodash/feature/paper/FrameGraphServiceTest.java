@@ -287,6 +287,41 @@ class FrameGraphServiceTest {
     }
 
     @Test
+    @DisplayName("노드 없는 번호(unmappedNodes): 프레임 판이 올라 규칙이 더해지면 그 번호가 나오고 그래프 기준 판은 그대로 — 그래프에 노드를 더하면 빈 목록, 렌더링은 내내 같다")
+    void unmappedNodesFollowTheFrameAndTheGraph() {
+        ObjectNode full = FrameGraphTest.graph();
+        ArrayNode nodes = (ArrayNode) full.get("nodes");
+        for (String id : List.of("P2", "E1-R2", "E1-R3", "E1-R4", "E6-R2")) {
+            nodes.add(FrameGraphTest.node(id, null, "CORE"));
+        }
+        assertThat((List<?>) service.view().get("unmappedNodes")).as("빈 그래프는 본문의 모든 번호").hasSize(8);
+        service.save(full, "모든 번호에 노드", 0, null);
+        assertThat((List<?>) service.view().get("unmappedNodes")).isEmpty();
+
+        // 프레임 판이 오름(규칙 하나 추가) — 그래프는 따라가지 않습니다(지워진 것이 없어 그래프 판도 그대로).
+        int frameVersion = framework.current().version();
+        ObjectNode grown = FrameGraphTest.frame().put("status", "USER");
+        ((ArrayNode) grown.get("engines").get(5).get("rules")).addObject().put("id", "E6-R3").put("text", "합성 규칙 사.");
+        framework.save(grown, "E6-R3을 더함", frameVersion);
+        String rendered = framework.systemPrompt(framework.current());
+
+        Map<String, Object> view = service.view();
+        assertThat(view.get("frameVersion")).isEqualTo(frameVersion + 1);
+        assertThat(current().get("rev")).isEqualTo(1);
+        assertThat(current().get("baseVersion")).as("그래프 기준 판은 저장한 때의 프레임 판").isEqualTo(frameVersion);
+        assertThat(view.get("unmappedNodes")).isEqualTo(List.of("E6-R3"));
+
+        // 그래프에 그 노드를 더하면 맞춰집니다 — 프레임 판과 시스템 프롬프트는 글자 그대로.
+        nodes.add(FrameGraphTest.node("E6-R3", null, "CORE"));
+        service.save(full, "E6-R3 노드", 1, null);
+        view = service.view();
+        assertThat((List<?>) view.get("unmappedNodes")).isEmpty();
+        assertThat(current().get("baseVersion")).isEqualTo(frameVersion + 1);
+        assertThat(framework.current().version()).isEqualTo(frameVersion + 1);
+        assertThat(framework.systemPrompt(framework.current())).isEqualTo(rendered);
+    }
+
+    @Test
     @DisplayName("그래프 표가 없는 DB(V48 전): 보기는 graphReady:false로 답하고 저장은 ok:false — 프레임 저장은 그대로 된다")
     void withoutTheTablesOnlyTheGraphIsOff() {
         graphs.ready = false;
@@ -295,6 +330,7 @@ class FrameGraphServiceTest {
         assertThat(view.get("available")).isEqualTo(true);
         assertThat(view.get("graphReady")).isEqualTo(false);
         assertThat(view.get("current")).isNull();
+        assertThat((List<?>) view.get("unmappedNodes")).as("그래프 판이 없으면 어긋남도 세지 않음").isEmpty();
         assertThat(service.save(FrameGraphTest.graph(), "고침", 0, null)).containsEntry("ok", false).containsEntry("graphReady", false);
         ObjectNode next = FrameGraphTest.frame().put("status", "USER");
         assertThat(framework.save(next, "그대로 다시 저장", framework.current().version()).get("ok")).isEqualTo(true);

@@ -4,6 +4,7 @@ import {
   frameActivationReport,
   frameCitationRows,
   frameGraphDraftCheck,
+  frameGraphDrift,
   frameGraphOutline,
   frameGraphRevRows,
 } from "@/lib/paperFrameGraph";
@@ -240,5 +241,42 @@ describe("프레임 그래프 — 조건부 펼치기 보고(ADR 0057 단계 3)"
     expect(report?.shadow[1].note).toContain("비율을 셀 수 없습니다");
     expect(report?.shadow[1].note).not.toContain("%");
     expect(report?.shadow[2].note).toBe("적힌 번호 3개 가운데 지도 모드였어도 전문 3개(100%)");
+  });
+});
+
+describe("프레임 그래프 — 어긋남 줄(노드 없는 번호)", () => {
+  const base = { frameVersion: 22, baseVersion: 21, graphEmpty: false };
+
+  it("노드 없는 규칙이 있으면 '프레임 v N · 그래프 기준 판 M — 노드 없는 규칙 K개(번호들)'", () => {
+    const drift = frameGraphDrift({ ...base, unmappedNodes: ["E6-R33"] });
+    expect(drift?.text).toBe("프레임 v22 · 그래프 기준 판 21 — 노드 없는 규칙 1개(E6-R33)");
+    expect(drift?.note).toContain("Claude가 읽는 글은 같지만");
+    expect(drift?.count).toBe(1);
+  });
+
+  it("0개·칸 없음(옛 백엔드)·빈 그래프에서는 아무것도 없다", () => {
+    expect(frameGraphDrift({ ...base, unmappedNodes: [] })).toBeNull();
+    expect(frameGraphDrift({ ...base, unmappedNodes: undefined })).toBeNull();
+    expect(frameGraphDrift({ ...base, unmappedNodes: "E6-R33" })).toBeNull();
+    expect(frameGraphDrift({ ...base, unmappedNodes: ["P1", "E1-R1"], graphEmpty: true })).toBeNull();
+  });
+
+  it("원칙이 섞이면 '원칙·규칙'으로 적고, 번호는 받은 순서로 12개까지 — 나머지는 '외 n개'", () => {
+    const mixed = frameGraphDrift({ ...base, unmappedNodes: ["P14", "E1-R30"] });
+    expect(mixed?.text).toBe("프레임 v22 · 그래프 기준 판 21 — 노드 없는 원칙·규칙 2개(P14 · E1-R30)");
+    expect(mixed?.note).toContain("노드 없는 원칙·규칙은");
+
+    const many = frameGraphDrift({ ...base, unmappedNodes: Array.from({ length: 15 }, (_, index) => `E3-R${index + 1}`) });
+    expect(many?.count).toBe(15);
+    expect(many?.text).toContain("노드 없는 규칙 15개(E3-R1 · E3-R2 · ");
+    expect(many?.text).toContain("E3-R12 외 3개)");
+    expect(many?.text).not.toContain("E3-R13");
+  });
+
+  it("기준 판이 지금 판과 같아도 빠진 노드는 적고, 판 번호를 모르면 번호 없이 적는다", () => {
+    expect(frameGraphDrift({ frameVersion: 22, baseVersion: 22, graphEmpty: false, unmappedNodes: ["E2-R5"] })?.text)
+      .toBe("프레임 v22 · 그래프 기준 판 22 — 노드 없는 규칙 1개(E2-R5)");
+    expect(frameGraphDrift({ frameVersion: undefined, baseVersion: null, graphEmpty: false, unmappedNodes: ["E2-R5", 7, null] })?.text)
+      .toBe("노드 없는 규칙 1개(E2-R5)");
   });
 });

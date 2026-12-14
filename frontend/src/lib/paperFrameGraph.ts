@@ -452,3 +452,43 @@ export function frameActivationReport(activation: unknown): FrameActivationRepor
     shadowLimit: int(shadowSource.limit),
   };
 }
+
+/** 어긋남 줄에 번호를 적는 최대 개수 — 넘는 만큼은 '외 n개'로 줄입니다. */
+export const FRAME_GRAPH_DRIFT_IDS_SHOWN = 12;
+
+/** 그래프 어긋남 한 줄(카드 맨 위) — 무엇이 어긋났는지(`text`)와 그 뜻(`note`). */
+export interface FrameGraphDrift {
+  text: string;
+  note: string;
+  /** 노드 없는 번호의 수. */
+  count: number;
+}
+
+/**
+ * 그래프가 프레임 판을 따라오지 못한 곳 — 서버가 보낸 '본문에는 있는데 그래프에 노드가 없는 번호'(`unmappedNodes`)를 한 줄로.
+ * 어긋날 때만 값이 있습니다: 칸이 없거나(옛 백엔드) 0개이거나 그래프가 비어 있으면(모든 번호가 기본값이라는 글이 따로 있음) null.
+ * 판 번호는 그래프 응답의 것을 씁니다(프레임 응답과는 요청이 따로라 승인 직후 잠깐 다를 수 있음). 번호는 받은 순서(본문 순서)대로
+ * {@link FRAME_GRAPH_DRIFT_IDS_SHOWN}개까지 적습니다.
+ */
+export function frameGraphDrift(input: {
+  frameVersion: unknown;
+  baseVersion: unknown;
+  unmappedNodes: unknown;
+  graphEmpty: boolean;
+}): FrameGraphDrift | null {
+  if (!Array.isArray(input.unmappedNodes) || input.graphEmpty) return null;
+  const ids = strings(input.unmappedNodes);
+  if (ids.length === 0) return null;
+  const kind = ids.some((id) => id.startsWith("P")) ? "원칙·규칙" : "규칙";
+  const shown = ids.slice(0, FRAME_GRAPH_DRIFT_IDS_SHOWN);
+  const rest = ids.length - shown.length;
+  const frame = int(input.frameVersion);
+  const base = int(input.baseVersion);
+  const head = [frame === null ? null : `프레임 v${frame}`, base === null ? null : `그래프 기준 판 ${base}`].filter((part) => part !== null).join(" · ");
+  const body = `노드 없는 ${kind} ${COUNT_TEXT(ids.length)}개(${shown.join(" · ")}${rest > 0 ? ` 외 ${COUNT_TEXT(rest)}개` : ""})`;
+  return {
+    text: head ? `${head} — ${body}` : body,
+    note: `노드 없는 ${kind}은 늘 전문으로 실려 Claude가 읽는 글은 같지만, 지도의 규칙 수·제목·링크에서는 빠집니다 — 아래 그래프 편집에서 노드를 더하면 맞춰집니다.`,
+    count: ids.length,
+  };
+}

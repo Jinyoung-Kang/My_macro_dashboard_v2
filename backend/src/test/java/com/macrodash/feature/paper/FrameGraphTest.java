@@ -230,6 +230,28 @@ class FrameGraphTest {
     }
 
     @Test
+    @DisplayName("노드 없는 번호: 본문에는 있는데 그래프에 노드가 없는 원칙·규칙을 본문 순서로 — 빈 문서면 전부, 다 있으면 빈 목록, 링크만 닿은 번호도 노드가 없으면 센다")
+    void unmappedListsFrameIdsWithoutANode() {
+        // 합성 그래프의 노드는 E1-R1·E6-R1·P1 셋 — E1-R3·E1-R4·E6-R2는 링크의 끝이지만 노드가 없습니다.
+        assertThat(FrameGraph.unmapped(graph(), frame())).containsExactly("P2", "E1-R2", "E1-R3", "E1-R4", "E6-R2");
+        assertThat(FrameGraph.unmapped(FrameGraph.empty(MAPPER, 7), frame()))
+                .containsExactly("P1", "P2", "E1-R1", "E1-R2", "E1-R3", "E1-R4", "E6-R1", "E6-R2");
+        assertThat(FrameGraph.unmapped(null, frame())).hasSize(8);
+
+        ObjectNode full = graph();
+        ArrayNode nodes = (ArrayNode) full.get("nodes");
+        for (String id : List.of("P2", "E1-R2", "E1-R3", "E1-R4", "E6-R2")) {
+            nodes.add(node(id, null, "CORE"));
+        }
+        assertThat(FrameGraph.unmapped(full, frame())).isEmpty();
+
+        // 프레임 판이 올라 규칙이 하나 더해지면 그 번호만 남습니다(그래프는 그대로).
+        ObjectNode grown = frame();
+        ((ArrayNode) grown.get("engines").get(5).get("rules")).addObject().put("id", "E6-R3").put("text", "합성 규칙 사.");
+        assertThat(FrameGraph.unmapped(full, grown)).containsExactly("E6-R3");
+    }
+
+    @Test
     @DisplayName("형식 파일(frame-graph.schema.json)과 코드의 상수가 같다 — 키 목록·고르는 값·상한·번호 모양")
     void schemaFileMatchesTheCode() throws Exception {
         JsonNode schema;

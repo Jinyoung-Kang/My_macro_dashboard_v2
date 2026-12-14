@@ -411,6 +411,28 @@ final class FrameGraph {
     }
 
     /**
+     * 프레임 본문에는 있는데 그래프에 노드가 없는 번호(원칙 먼저, 엔진·규칙 순 — 본문 순서). 그래프는 프레임 판이 올라 원칙·규칙이 더해져도 따라가지
+     * 않으므로(지워진 것만 {@link #pruned}가 뺌) 화면이 그 어긋남을 알리는 데 씁니다. 읽기만 하는 값입니다 — 노드가 없는 번호는 기본값(늘 전문)으로
+     * 읽히므로 어떤 호출의 글도 이 목록으로 바뀌지 않습니다. 빈 문서면 본문의 모든 번호입니다.
+     */
+    static List<String> unmapped(JsonNode graph, JsonNode frameBody) {
+        Set<String> mapped = new HashSet<>();
+        for (JsonNode node : Json.array(graph, "nodes")) {
+            String id = Json.asText(node, "id");
+            if (id != null) {
+                mapped.add(id);
+            }
+        }
+        List<String> out = new ArrayList<>();
+        for (String id : sentences(frameBody).keySet()) {
+            if (!mapped.contains(id)) {
+                out.add(id);
+            }
+        }
+        return out;
+    }
+
+    /**
      * 지도 — 엔진 요약과 주제 요약을 글로(펼치기 모드에서 늘 싣는 글, 화면 미리보기). 요약도 주제도 없으면 빈 글입니다.
      * 모양: {@code ### E1. 엔진 이름 — 엔진 요약} 아래 {@code - [E1-T1] 주제 이름(규칙 n개): 주제 요약}. 엔진은 번호 순, 주제는 문서 순.
      */

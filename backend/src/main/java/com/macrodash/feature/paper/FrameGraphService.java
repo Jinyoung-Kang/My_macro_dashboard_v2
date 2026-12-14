@@ -75,8 +75,12 @@ public class FrameGraphService {
     /**
      * GET /api/paper/framework/graph — 지금 그래프 판, 지도, 판 이력, 노드별 사용 집계, 본문에서 뽑은 문장 안 참조.
      *
+     * <p>{@code unmappedNodes}는 지금 프레임 판의 본문에는 있는데 지금 그래프 판에 노드가 없는 번호입니다({@link FrameGraph#unmapped} — 본문 순서).
+     * 그래프는 프레임 판이 올라도 따라가지 않아, 화면이 '프레임 v N · 그래프 기준 판 M — 노드 없는 규칙 K개'를 알리는 데 씁니다(읽기만 — 어떤 호출도
+     * 바꾸지 않음). 그래프 판이 없으면(V48 전) 빈 목록입니다.
+     *
      * @return {@code {available, graphReady, frameVersion, current:{rev, baseVersion, body, bodyHash, mapRendered, mapTokensEst, changelog,
-     *         createdAtKst}, revs:[…], usage:{노드: {loadedDecisions, citedDecisions, lastCitedOn}}, textRefs:[{from, to}]}}
+     *         createdAtKst}, unmappedNodes:[번호], revs:[…], usage:{노드: {loadedDecisions, citedDecisions, lastCitedOn}}, textRefs:[{from, to}]}}
      */
     public Map<String, Object> view() {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -90,6 +94,7 @@ public class FrameGraphService {
         out.put("frameVersion", frame.version());
         Optional<FrameGraphStore.Rev> rev = current();
         out.put("current", rev.map(FrameGraphService::revView).orElse(null));
+        out.put("unmappedNodes", rev.map(r -> FrameGraph.unmapped(r.body(), frame.body())).orElse(List.of()));
         List<Map<String, Object>> revs = new ArrayList<>();
         for (Map<String, Object> row : graphs.revSummaries(50)) {
             Map<String, Object> copy = new LinkedHashMap<>(row);

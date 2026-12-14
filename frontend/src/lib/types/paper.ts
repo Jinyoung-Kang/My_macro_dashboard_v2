@@ -1961,6 +1961,11 @@ export interface PaperFrameGraphResponse {
     changelog: string;
     createdAtKst: string | null;
   } | null;
+  /**
+   * 지금 프레임 판의 본문에는 있는데 지금 그래프 판에 노드가 없는 번호(본문 순서 — 원칙 먼저, 엔진·규칙 순). 그래프는 프레임 판이 올라도 따라가지 않아
+   * 카드가 이 어긋남을 한 줄로 알립니다. 노드 없는 번호는 늘 전문으로 읽혀 보내는 글은 같습니다. 옛 백엔드는 보내지 않습니다.
+   */
+  unmappedNodes?: string[];
   revs?: { rev: number; baseVersion: number; mapTokensEst: number; changelog: string; sourceProposalId: number | null; createdAtKst: string | null }[];
   usage?: Record<string, PaperFrameNodeUsage>;
   textRefs?: { from: string; to: string }[];

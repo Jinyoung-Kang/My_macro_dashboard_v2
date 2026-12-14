@@ -12,6 +12,7 @@ import { PAPER_SOURCES } from "@/lib/paper";
 import {
   frameActivationReport,
   frameGraphDraftCheck,
+  frameGraphDrift,
   type FrameGraphEngineView,
   type FrameGraphLinkView,
   type FrameGraphNodeView,
@@ -36,6 +37,8 @@ const COUNT = (value: number) => value.toLocaleString("ko-KR");
  * (그래프를 읽는 렌더링은 조건부 펼치기를 켠 계좌뿐 — 카드에 그대로 적음). 엔진 이름과 규칙 수는 프레임 본문에서 받습니다.
  * 단계 3: 조건부 펼치기의 스위치 값·미리보기(계좌 × 호출 종류의 어림 토큰)·그림자 기록 집계를 읽기 전용으로 보이고, 지도 모드로 가는 계좌가 있는 동안의
  * 저장은 '그 계좌의 입력이 바뀜'을 확인받습니다(서버의 boundaryAck).
+ * 어긋남 줄(2026-12-14): 그래프는 프레임 판이 올라 원칙·규칙이 더해져도 따라가지 않으므로, 노드 없는 번호가 있으면 '프레임 v N · 그래프 기준 판 M —
+ * 노드 없는 규칙 K개(번호들)'를 요약 아래에 보입니다(없으면 아무것도 없음 — 안내일 뿐 저장을 막지 않음).
  */
 export function FrameGraphCard({
   graph,
@@ -81,7 +84,10 @@ function Body({
   const revs = frameGraphRevRows(data.revs, current?.rev);
   // 응답을 그대로 믿지 않습니다 — 지도 글이 없는 응답(옛 백엔드·어긋난 값)에도 카드는 그려집니다.
   const mapLength = typeof current?.mapRendered === "string" ? current.mapRendered.length : 0;
-  const behind = current !== null && typeof data.frameVersion === "number" && current.baseVersion !== data.frameVersion;
+  // 어긋남(읽기 전용 안내): 서버가 '본문에는 있는데 그래프에 노드가 없는 번호'를 보내면 그것으로 한 줄을 그립니다(0개·빈 그래프면 없음). 판 번호만 견주는
+  // 옛 주석은 그 칸이 없는 응답(옛 백엔드)에서만 — 판이 달라도 노드는 다 있을 수 있고(문장만 고친 판), 판이 같아도 빠진 노드가 있을 수 있습니다.
+  const drift = frameGraphDrift({ frameVersion: data.frameVersion, baseVersion: current?.baseVersion, unmappedNodes: data.unmappedNodes, graphEmpty: outline.empty });
+  const behind = !Array.isArray(data.unmappedNodes) && current !== null && typeof data.frameVersion === "number" && current.baseVersion !== data.frameVersion;
   const report = frameActivationReport(data.activation);
   const mapping = data.boundaryAckRequired === true;
   const summary: PropertyItem[] = [
@@ -111,6 +117,7 @@ function Body({
   return (
     <div className="space-y-3">
       <PropertyList items={summary} dense />
+      {drift ? <Callout tone="warn" title={drift.text}>{drift.note}</Callout> : null}
       {mapping ? (
         <Callout tone="warn">
           지도 모드로 보내는 계좌가 있습니다 — 그래프를 저장하면 그 계좌가 읽는 글이 다음 호출부터 바뀝니다(실험 조건의 경계). 프레임 판 번호는 그대로입니다.
