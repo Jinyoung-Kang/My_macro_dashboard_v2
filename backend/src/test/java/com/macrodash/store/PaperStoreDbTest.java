@@ -305,6 +305,25 @@ class PaperStoreDbTest {
     }
 
     @Test
+    @DisplayName("QA-1048: replaceNav는 확정 줄도 미확정값으로 바꾼다(다시 출발의 출발일 줄 전용) — upsertNav의 가드는 그대로")
+    void replaceNavOverwritesAFinalRow() {
+        store.insertBookIfAbsent(book(BOOK, "규칙 책"));
+        store.upsertNav(nav(DAY, 100_000, true));              // 출발이 남긴 전액 현금·확정 줄
+
+        store.replaceNav(nav(DAY, 99_950, false));             // 토스 종가 사후 체결 뒤 값(확정 아님)
+
+        assertThat(store.navRow(BOOK, DAY)).get().satisfies(row -> {
+            assertThat(row.nav()).isEqualTo(99_950);
+            assertThat(row.pricesFinal()).isFalse();
+        });
+        store.replaceNav(nav(DAY.plusDays(3), 100_500, true)); // 없는 날은 넣음
+        assertThat(store.navSeries(BOOK)).extracting(PaperStore.NavRow::nav).containsExactly(99_950.0, 100_500.0);
+
+        store.upsertNav(nav(DAY.plusDays(3), 90_000, false));  // 평소 쓰기는 확정 줄을 미확정으로 덮지 않음
+        assertThat(store.navRow(BOOK, DAY.plusDays(3))).get().satisfies(row -> assertThat(row.nav()).isEqualTo(100_500));
+    }
+
+    @Test
     @DisplayName("그날 순자산 줄 하나 읽기(navRow) — 이력 전체 읽기와 같은 행, 없는 날·다른 책은 empty")
     void navRowReadsOneLine() {
         store.insertBookIfAbsent(book(BOOK, "규칙 책"));

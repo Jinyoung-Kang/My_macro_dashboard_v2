@@ -13,7 +13,6 @@ import com.macrodash.store.PaperStore.Order;
 import com.macrodash.store.PaperStore.Position;
 import com.macrodash.support.InvalidRequestException;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
@@ -333,9 +332,8 @@ class StartCloseRestartTest {
     // QA-1048(2026-12-14): 한국 출발(KrStartPipeline)은 출발일 마감 순자산 줄을 '전액 현금·확정'으로 먼저 남긴다(K28). 그 뒤 토스 종가로 다시
     // 출발시키면 사후 체결이 그 줄을 '확정 아님'으로 다시 쓰려는데, 순자산 쓰기의 '확정 줄은 미확정값으로 덮지 않는다' 규칙이 그 쓰기를 조용히 버렸다 —
     // 운영에서 한국 네 계좌(kr_claude·kr_rules·벤치마크 둘)의 2026-10-30 줄이 순자산 1억·노출 0으로 남아, 복기의 수익 귀속(출발 뒤 구간)이 매주 null이었다.
-    // 수정 전 실패: 출발일 줄이 그대로(평가액 0·확정).
+    // 수정 전 실패(재현 커밋 27fc2c72에서는 @Disabled): 출발일 줄이 그대로(평가액 0·확정).
     @Test
-    @Disabled("QA-1048 재현 — 수정 커밋에서 켠다")
     @DisplayName("QA-1048: 한국 출발이 남긴 '전액 현금·확정' 출발일 순자산 줄이 있어도 토스 종가 다시 출발이 그 줄을 사후 체결 뒤 값으로 다시 쓴다")
     void krTossCloseRewritesTheStartNavRow() {
         krBook(PaperBooks.KR_CLAUDE);

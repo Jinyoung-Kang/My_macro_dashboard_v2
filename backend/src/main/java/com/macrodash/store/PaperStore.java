@@ -2056,6 +2056,28 @@ public class PaperStore {
                 });
     }
 
+    /**
+     * 거래일 순자산 줄을 조건 없이 넣거나 바꿉니다 — 확정 줄도 미확정값으로 덮습니다. <b>출발일 종가로 다시 출발의 출발일 줄 전용</b>입니다(QA-1048):
+     * 한국 출발이 남긴 '전액 현금·확정' 줄을 사후 체결 뒤 값으로 바꿔야 하는데, 토스 종가는 확정이 아니라 {@link #upsertNav}의 가드가 그 쓰기를 조용히
+     * 버렸습니다. 다시 출발은 체결이 하나도 없는 계좌만 받으므로 덮이는 줄은 보유 없는 전액 현금 줄뿐입니다. 그 밖의 길은 {@link #upsertNav}를 씁니다.
+     */
+    public void replaceNav(NavRow r) {
+        jdbc.update("INSERT INTO paper_nav_daily (book_code, trading_date, nav, cash, equity_value, exposure_pct, "
+                        + "prices_final) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                        + "ON CONFLICT (book_code, trading_date) DO UPDATE SET nav = EXCLUDED.nav, cash = EXCLUDED.cash, "
+                        + "equity_value = EXCLUDED.equity_value, exposure_pct = EXCLUDED.exposure_pct, "
+                        + "prices_final = EXCLUDED.prices_final",
+                ps -> {
+                    ps.setString(1, r.bookCode());
+                    setDate(ps, 2, r.tradingDate());
+                    ps.setBigDecimal(3, money(r.nav(), "nav"));
+                    ps.setBigDecimal(4, money(r.cash(), "cash"));
+                    ps.setBigDecimal(5, money(r.equityValue(), "equity_value"));
+                    ps.setBigDecimal(6, money(r.exposurePct(), "exposure_pct"));
+                    ps.setBoolean(7, r.pricesFinal());
+                });
+    }
+
     /** 한 책의 순자산, 거래일 오름차순. */
     public List<NavRow> navSeries(String code) {
         return jdbc.query("SELECT " + NAV_COLUMNS + " FROM paper_nav_daily WHERE book_code = ? ORDER BY trading_date",

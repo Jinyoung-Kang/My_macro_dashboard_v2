@@ -694,6 +694,11 @@ class FakePaperStore extends PaperStore {
     }
 
     @Override
+    public void replaceNav(NavRow r) {
+        nav.computeIfAbsent(r.bookCode(), k -> new TreeMap<>()).put(r.tradingDate(), r);
+    }
+
+    @Override
     public List<NavRow> navSeries(String code) {
         return new ArrayList<>(nav.getOrDefault(code, new TreeMap<>()).values());
     }

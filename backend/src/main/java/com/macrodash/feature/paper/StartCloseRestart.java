@@ -43,7 +43,8 @@ import java.util.TreeSet;
  *       토스 종가 체결도 그 값 그대로 남습니다(출발일 순자산 줄만 확정 아님). 종목 구분을 모르면 짐작하지 않고 거절합니다.</li>
  * </ul>
  *
- * <p>사후 체결은 출발일 S 마감의 순자산 줄(확정)을 다시 쓰고, 계좌의 관측치 처리 기억(마지막 관측·처리 수집 시각)은 앞의 값을 그대로 둡니다 — 그 뒤
+ * <p>사후 체결은 출발일 S 마감의 순자산 줄(확정)을 다시 쓰고(한국은 앞선 '전액 현금·확정' 줄을 조건 없이 바꿈 — 토스 종가면 확정 아닌 줄이 되고, 그 줄이
+ * 계좌의 마지막 순자산 줄인 동안 확정 조정이 금융위 종가로 다시 확정합니다 — QA-1048), 계좌의 관측치 처리 기억(마지막 관측·처리 수집 시각)은 앞의 값을 그대로 둡니다 — 그 뒤
  * 이미 처리한 관측치를 다시 처리하지 않고, 다음 관측치가 새 보유를 평가합니다. 하나라도 종가가 없으면 아무것도 쓰지 않습니다(전부 아니면 없음).
  * 한 트랜잭션·장부 잠금 안에서 합니다 — 검사·대기 주문은 잠금 밖에서 먼저 읽고(종가 읽기 전), 잠금 안에서 다시 읽어 그사이 바뀌었으면 거절합니다
  * (QA-177).
@@ -393,7 +394,8 @@ final class StartCloseRestart {
         double nav = PaperLedger.round4(valuation.nav());
         double equity = PaperLedger.round4(valuation.equityValue());
         double exposure = PaperLedger.round4(valuation.exposurePct());
-        store.upsertNav(new NavRow(code, start, nav, cash, equity, exposure, confirmedPrices));
+        // 한국 출발이 남긴 출발일 줄은 '전액 현금·확정'(K28)이라, 토스 종가(확정 아님)의 줄은 평소 쓰기의 가드에 버려집니다 — 조건 없이 바꿉니다(QA-1048).
+        store.replaceNav(new NavRow(code, start, nav, cash, equity, exposure, confirmedPrices));
         store.upsertState(new BookState(code, cash, nav, equity, exposure, close, close, start, null));
         return new Filled(fills, skipped);
     }
