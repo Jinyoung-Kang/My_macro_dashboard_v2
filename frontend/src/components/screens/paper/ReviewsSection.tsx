@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { DataTable, InspectorSubheading, type PropertyItem, PropertyList, Timeline, type TimelineEntry } from "@/components/patterns";
+import { Pager } from "@/components/Pager";
 import { Button, Callout, ErrorState, Freshness, Loading, Panel } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
@@ -35,7 +36,7 @@ import {
   krReviewInputRows,
 } from "@/lib/paperKr";
 import type { PaperMarketCode } from "@/lib/paperMarket";
-import { type ReviewTimelineRow, reviewTimelineEntries } from "@/lib/paperTimeline";
+import { type ReviewTimelineRow, reviewPageFirstKey, reviewTimelineEntries, reviewTimelinePage } from "@/lib/paperTimeline";
 import type {
   PaperBookSummary,
   PaperReviewResponse,
@@ -50,7 +51,9 @@ import { TickerName } from "./TickerName";
 /**
  * 결정 로그 탭의 '주간 복기'(2단계 명세 §3 D1~D6) — 주마다 한 건, Claude 계좌의 지난 4주 결정을 그 뒤 가격과 대조한 복기 메모.
  *
- * 위에서부터: 복기가 언제 생기는지·가장 최근 주와 수동 실행(Claude를 한 번 부르므로 확인 단계), 복기 목록(시각순 목록 — 상태·창·판정 수·연결된 제안),
+ * 위에서부터: 복기가 언제 생기는지·가장 최근 주와 수동 실행(Claude를 한 번 부르므로 확인 단계), 복기 목록(시각순 목록 — 상태·창·판정 수·연결된 제안,
+ * 다섯 주씩 쪽으로 나눔 — 쪽은 고른 주의 자리로 정하고 쪽 단추는 그 쪽의 첫 주를 고름. 넓은 배치에서는 목록과 쪽 단추가 위쪽에 붙어, 화면보다 훨씬 긴
+ * 복기 본문을 내려 읽는 동안에도 왼쪽에 남고 스크롤은 본문만 움직입니다 — 2026-12-15 사용자 요청. 내려 읽다가 다른 주·쪽을 고르면 새 본문의 머리로 올림),
  * 고른 주의 복기(검사 칸 — 넓은 틀은 목록 오른쪽, 좁은 화면은 대화상자: 상태·판정 수·복기 기록 칸, 판정 표 — 결정 날짜는 서버가 입력에서 찾아 붙인 값,
  * 반복 오류·지킬 것, 프레임 제안으로 이동, 사용량, 입력·응답 원본). 읽는 주는 지금처럼 고른 주(없으면 가장 최근 주)이고 화면을 열 때 한 번 읽습니다.
  * 제안 링크는 프레임 탭으로 옮겨 그 제안을 강조합니다(page.tsx) — 승인·거절은 프레임 탭에서만 합니다(자동 반영 없음).
@@ -99,6 +102,19 @@ export function ReviewsSection({
     seen.current = next;
   }, [week, signature, reloadDetail]);
   const rows = reviewTimelineEntries(reviews);
+  // 다섯 주씩 — 쪽은 고른 주의 자리로 정하고(따로 쥐지 않음), 쪽 단추는 그 쪽의 첫 주를 고릅니다(lib/paperTimeline reviewTimelinePage).
+  const paged = reviewTimelinePage(rows, week);
+  // 주·쪽을 사용자가 고를 때 — 긴 복기 본문을 내려 읽던 중이면(붙어 있는 목록이 틀의 머리보다 아래) 새 본문이 처음부터 보이게 틀의 머리로 올립니다.
+  // 스크롤하지 않았으면(목록이 제자리) 아무것도 하지 않습니다. 대화상자 배치(목록이 붙지 않음)도 그대로입니다.
+  const recordsRef = useRef<HTMLDivElement>(null);
+  const pickWeek = (key: string) => {
+    setPicked(key);
+    const frame = recordsRef.current;
+    const listTop = frame?.querySelector("[data-master-list]")?.getBoundingClientRect().top;
+    if (frame && listTop !== undefined && listTop - frame.getBoundingClientRect().top > 1 && typeof frame.scrollIntoView === "function") {
+      frame.scrollIntoView({ block: "start" });
+    }
+  };
   const runView = run.result ? reviewRunResultView(run.result) : null;
   const note = latestReviewNote(list.data?.latestWeekEnding, list.data?.latestOpensAtKst, reviews)
     ?? (korea ? krLatestWeekReasonText(list.data?.latestWeekEnding, list.data?.latestWeekEndingReason) : null);
@@ -149,28 +165,43 @@ export function ReviewsSection({
 
       <Panel
         title="복기 기록 (최근 52주)"
-        subtitle="주마다 한 건(같은 주에 다시 돌아도 새로 만들지 않음). 주를 고르면 그 주의 판정 표·반복 오류·제안을 봅니다."
+        subtitle="주마다 한 건(같은 주에 다시 돌아도 새로 만들지 않음). 다섯 주씩 나눠 보이고, 주를 고르면 그 주의 판정 표·반복 오류·제안을 봅니다."
         source={source}
       >
-        <ReviewTimeline
-          rows={rows}
-          week={week}
-          onPick={setPicked}
-          empty={korea ? KR_REVIEW_EMPTY : "아직 복기가 없습니다 — Claude 계좌가 시작한 다음 주 일요일 21:00(KST) 뒤에 첫 복기가 생깁니다."}
-          renderBody={(row) => (
-            // 주마다 따로 그립니다(key) — 앞 주의 접기 열림 상태가 다음 주로 넘어가지 않게(QA-765와 같은 까닭).
-            <ReviewPane
-              key={row.key}
-              row={row}
-              week={week}
-              onShow={setPicked}
-              detail={detail}
-              onOpenProposal={onOpenProposal}
-              korea={korea}
-              books={books}
-            />
-          )}
-        />
+        {/* 틀의 위쪽 여백(scroll-margin)은 붙은 목록의 자리와 같습니다 — 내려 읽다가 다른 주를 고르면 이 자리로 올립니다(pickWeek). */}
+        <div ref={recordsRef} className="scroll-mt-[calc(var(--section-strip-h,0px)+1rem)]">
+          <ReviewTimeline
+            rows={paged.rows}
+            week={week}
+            onPick={pickWeek}
+            // 쪽 단추는 목록 바로 아래(같은 왼쪽 칸) — 목록과 함께 위쪽에 붙어, 긴 복기 본문을 내려 읽는 동안에도 주·쪽을 바꿀 수 있습니다.
+            footer={
+              <Pager
+                page={paged.page}
+                pages={paged.pages}
+                onChange={(next) => {
+                  const key = reviewPageFirstKey(rows, next);
+                  if (key !== null) pickWeek(key);
+                }}
+                label="복기 기록"
+              />
+            }
+            empty={korea ? KR_REVIEW_EMPTY : "아직 복기가 없습니다 — Claude 계좌가 시작한 다음 주 일요일 21:00(KST) 뒤에 첫 복기가 생깁니다."}
+            renderBody={(row) => (
+              // 주마다 따로 그립니다(key) — 앞 주의 접기 열림 상태가 다음 주로 넘어가지 않게(QA-765와 같은 까닭).
+              <ReviewPane
+                key={row.key}
+                row={row}
+                week={week}
+                onShow={setPicked}
+                detail={detail}
+                onOpenProposal={onOpenProposal}
+                korea={korea}
+                books={books}
+              />
+            )}
+          />
+        </div>
       </Panel>
     </>
   );
@@ -186,12 +217,15 @@ function ReviewTimeline({
   rows,
   week,
   onPick,
+  footer,
   empty,
   renderBody,
 }: {
   rows: ReviewTimelineRow[];
   week: string | null;
   onPick: (week: string) => void;
+  /** 목록 아래(같은 왼쪽 칸)에 그리는 쪽 단추. */
+  footer?: ReactNode;
   empty: string;
   renderBody: (row: ReviewTimelineRow) => ReactNode;
 }) {
@@ -214,6 +248,9 @@ function ReviewTimeline({
       }}
       inspectorWidth="wide"
       dialogFocus="title"
+      // 다섯 줄 목록과 쪽 단추를 위쪽에 붙입니다 — 화면보다 훨씬 긴 복기 본문을 내려 읽는 동안 왼쪽 칸이 비지 않게(2026-12-15 사용자 요청).
+      listFooter={footer}
+      stickyList
       selectedKey={week}
       // 넓은 배치에서 Esc로 고름을 풀어도 부모의 주(가장 최근 주)가 남습니다 — 고른 주만 받습니다.
       onSelectedKeyChange={(key) => {

@@ -128,3 +128,34 @@ export function reviewTimelineEntries(reviews: readonly PaperReviewSummary[]): R
     title: `${row.weekEnding} 주 복기`,
   }));
 }
+
+/** 복기 기록 목록의 한 쪽 줄 수(사용자 요청 2026-12-15 — 다섯 주씩). */
+export const REVIEW_PAGE_SIZE = 5;
+
+/** 복기 기록의 지금 쪽 — 쪽 번호(1부터)·쪽 수·그 쪽의 줄. */
+export interface ReviewTimelinePage {
+  page: number;
+  pages: number;
+  rows: ReviewTimelineRow[];
+}
+
+/**
+ * 복기 기록을 다섯 주씩 나눈 지금 쪽 — 쪽은 따로 쥐는 상태가 아니라 <b>고른 주가 목록에서 몇 번째인지</b>로 정합니다.
+ * 그래서 고른 주는 늘 보이는 쪽 안에 있고(검사 칸이 비지 않음), 수동 복기로 생긴 최신 주·60초 갱신으로 밀린 줄·줄어든 쪽 수가 저절로 맞습니다.
+ * 고른 주가 없거나 목록에 없으면 첫 쪽입니다. 줄이 없으면 쪽 수 1·빈 줄.
+ */
+export function reviewTimelinePage(rows: readonly ReviewTimelineRow[], week: string | null, size: number = REVIEW_PAGE_SIZE): ReviewTimelinePage {
+  const per = Number.isFinite(size) && size >= 1 ? Math.floor(size) : REVIEW_PAGE_SIZE;
+  const pages = Math.max(1, Math.ceil(rows.length / per));
+  const index = week === null ? -1 : rows.findIndex((row) => row.key === week);
+  const page = index < 0 ? 1 : Math.floor(index / per) + 1;
+  return { page, pages, rows: rows.slice((page - 1) * per, page * per) };
+}
+
+/** 그 쪽의 첫 줄 key(복기 주) — 쪽 단추가 이 주를 고릅니다. 쪽이 범위 밖이거나 줄이 없으면 null. */
+export function reviewPageFirstKey(rows: readonly ReviewTimelineRow[], page: number, size: number = REVIEW_PAGE_SIZE): string | null {
+  const per = Number.isFinite(size) && size >= 1 ? Math.floor(size) : REVIEW_PAGE_SIZE;
+  if (!Number.isInteger(page) || page < 1) return null;
+  return rows[(page - 1) * per]?.key ?? null;
+}
+

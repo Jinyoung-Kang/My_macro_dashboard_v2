@@ -98,6 +98,12 @@ const GROUP_HEADING = "px-3 pb-1 text-xs font-semibold tabular-nums text-text-2"
  * - `dialogDismissible={false}`(작업대 P6 검토 — QA-766): 대화상자를 Esc·바깥 누르기·닫기 단추로 닫지 못하게 합니다(ui/Dialog `dismissible`). 검사 칸 안에서
  *   서버에 쓰는 동안(모의 프레임 제안 승인·거절) 부르는 쪽이 `!busy`로 넘겨, 결과·오류가 나온 뒤에 닫게 합니다(공용 확인 창의 '확인은 결과가 나온 뒤 닫는다'와 같음).
  *   옆 검사 칸 배치로 바뀌어 대화상자가 닫히는 것(사용자가 닫는 것이 아님)은 그대로입니다.
+ *
+ * 2026-12-15(모의매매 복기 기록 — 사용자 요청)이 더한 선택 prop(둘 다 없으면 목록은 격자 칸에 바로 놓이고 DOM이 그대로):
+ * - `listFooter`: 목록 아래, 같은 왼쪽 칸에 그리는 것(쪽 단추 등). 목록과 한 묶음(div)이 됩니다.
+ * - `stickyList`: 옆 검사 칸 배치에서 그 왼쪽 묶음(목록 + `listFooter`)을 스크롤 영역 위쪽에 붙입니다(검사 칸과 같은 자리 — --section-strip-h 아래 16px).
+ *   검사 내용이 화면보다 훨씬 긴 목록(주간 복기 — 수천 px)에서 내려 읽는 동안 목록이 화면 밖으로 올라가 왼쪽 칸이 비지 않게. 목록이 짧을 때(쪽으로 나눈 몇 줄)만 씁니다 —
+ *   화면보다 긴 목록을 붙이면 아래쪽 줄에 닿지 못합니다.
  */
 export function MasterDetail<T>({
   label,
@@ -120,6 +126,8 @@ export function MasterDetail<T>({
   dialogFocus = "content",
   revealSelectedInDialog = false,
   dialogDismissible = true,
+  listFooter,
+  stickyList = false,
 }: {
   /** 목록 이름(ul aria-label) — 예 '상위 보유 종목'. */
   label: string;
@@ -154,6 +162,10 @@ export function MasterDetail<T>({
   revealSelectedInDialog?: boolean;
   /** 대화상자를 사용자가 닫을 수 있는가(기본 참) — 검사 칸 안에서 서버에 쓰는 동안 거짓으로. */
   dialogDismissible?: boolean;
+  /** 목록 아래, 같은 왼쪽 칸에 그리는 것(쪽 단추 등). */
+  listFooter?: ReactNode;
+  /** 옆 검사 칸 배치에서 왼쪽 묶음(목록 + listFooter)을 스크롤 영역 위쪽에 붙입니다 — 짧은 목록에만. */
+  stickyList?: boolean;
 }): JSX.Element {
   const wide = useWideShell();
   const Heading = headingLevel === 2 ? "h2" : headingLevel === 4 ? "h4" : "h3";
@@ -249,6 +261,7 @@ export function MasterDetail<T>({
   // 포털을 건너 이 틀까지 올라옴). 그 줄이 빠지면 빠진 차례의 다음 줄(없으면 앞 줄)을 함께 적어 둡니다(next — 타이머가 돌 때는 차례가 이미 바뀜).
   const lastFocus = useRef<{ element: Element; key: string | null; next: string | null } | null>(null);
   const hasPlaceholder = placeholder !== undefined && placeholder !== null && placeholder !== false;
+  const hasListFooter = listFooter !== undefined && listFooter !== null && listFooter !== false;
   const onFrameFocus = (event: FocusEvent<HTMLDivElement>) => {
     const target: Element = event.target;
     const frame = frameRef.current;
@@ -429,7 +442,15 @@ export function MasterDetail<T>({
       {/* 두 칸 격자는 검사 칸이 서거나(줄이 있음) 자리표시가 그 자리를 잡을 때만 — 줄이 없으면 검사 칸이 없어 안내 글이 왼쪽 칸에 갇히고 오른쪽 15rem이
           비었습니다(QA-661). 읽는 중·오류 자리표시는 값이 온 뒤의 목록 폭과 같게 두 칸 그대로(QA-651). */}
       <div className={`grid min-w-0 gap-3 ${inline && (hasPlaceholder || items.length > 0) ? layout.grid : ""}`.trim()}>
-        {list}
+        {hasListFooter || stickyList ? (
+          // 왼쪽 묶음(목록 + 아래 덧붙임) — 붙이면 self-start가 있어야 격자 칸 안에서 붙습니다(검사 칸과 같은 자리 클래스).
+          <div data-master-list="" className={`min-w-0 ${inline && stickyList ? `self-start ${layout.panel}` : ""}`.trim()}>
+            {list}
+            {listFooter}
+          </div>
+        ) : (
+          list
+        )}
         {inline && !hasPlaceholder && items.length > 0 ? (
           // 옆에 놓이면 스크롤 영역 위쪽에 붙어 따라옵니다(긴 목록 아래쪽 줄을 골라도 검사 내용이 보임) — self-start가 있어야 격자 칸 안에서 붙습니다.
           // 긴 화면 목차의 가로 줄이 보이면 그 줄 아래 16px에 붙습니다(--section-strip-h — 목차가 적는 잰 줄 높이, 없으면 0 — QA-657, InspectorFrame과 같음).

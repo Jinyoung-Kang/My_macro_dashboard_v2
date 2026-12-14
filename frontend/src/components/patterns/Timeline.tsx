@@ -129,6 +129,8 @@ export function Timeline({
   inspectorWidth,
   dialogFocus,
   revealSelectedInDialog,
+  listFooter,
+  stickyList,
 }: {
   /** 목록 이름(ul aria-label) — 예 '판정 기록'. */
   label: string;
@@ -148,6 +150,10 @@ export function Timeline({
   inspectorWidth?: "narrow" | "wide";
   dialogFocus?: "content" | "title";
   revealSelectedInDialog?: boolean;
+  /** 목록 아래 같은 왼쪽 칸에 그리는 것(쪽 단추 등) — 목록-검사에 그대로 넘깁니다. */
+  listFooter?: ReactNode;
+  /** 옆 검사 칸 배치에서 왼쪽 묶음을 위쪽에 붙임(짧은 목록에만) — 목록-검사에 그대로 넘깁니다. */
+  stickyList?: boolean;
 }): JSX.Element {
   return (
     <MasterDetail<TimelineEntry>
@@ -170,6 +176,8 @@ export function Timeline({
       inspectorWidth={inspectorWidth}
       dialogFocus={dialogFocus}
       revealSelectedInDialog={revealSelectedInDialog}
+      listFooter={listFooter}
+      stickyList={stickyList}
     />
   );
 }

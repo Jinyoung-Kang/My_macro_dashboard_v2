@@ -329,6 +329,57 @@ describe("결정 로그 — 주간 복기", () => {
     expect(api.apiGetShared.mock.calls.filter(([path]) => path === "/api/paper/reviews/2026-10-30")).toHaveLength(1);
   });
 
+  it("넓은 화면: 일곱 주면 다섯 주씩 두 쪽 — 쪽 단추는 목록 아래 같은 칸(위쪽에 붙음)에 있고, 다음 쪽으로 넘기면 그 쪽의 첫 주를 골라 한 번 읽는다", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({ matches: query === WIDE_SHELL_MEDIA, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    const weeks = ["2026-10-30", "2026-10-23", "2026-10-16", "2026-10-09", "2026-10-02", "2026-09-25", "2026-09-18"];
+    serve("/api/paper/reviews", () => ({ ...REVIEWS, reviews: weeks.map((weekEnding) => ({ ...REVIEWS.reviews[1], weekEnding })) }));
+    serve("/api/paper/reviews/2026-09-25", () => ({
+      available: true,
+      review: { ...DETAIL.review, weekEnding: "2026-09-25", status: "SKIPPED", verdicts: [], verdictCounts: null, recurringErrors: [], keep: [],
+        proposal: null, usage: null, model: null, error: "여섯째 주의 서버 문구" },
+    }));
+    await openReviews();
+
+    const weeksShown = async () =>
+      within(await screen.findByRole("list", { name: "복기 기록" })).getAllByRole("button").map((button) => button.querySelector("time")?.textContent);
+    expect(await weeksShown()).toEqual(weeks.slice(0, 5));
+    const pager = screen.getByRole("navigation", { name: "복기 기록 쪽" });
+    expect(within(pager).getByText("1/2쪽")).toBeTruthy();
+    // 쪽 단추는 목록과 같은 왼쪽 묶음 안, 목록 바로 아래 — 그 묶음이 위쪽에 붙어(sticky) 긴 복기 본문을 내려 읽는 동안에도 남습니다. 검사 칸 안이 아닙니다.
+    const list = screen.getByRole("list", { name: "복기 기록" });
+    const column = list.parentElement as HTMLElement;
+    expect(column.hasAttribute("data-master-list")).toBe(true);
+    expect(column.contains(pager)).toBe(true);
+    expect(list.compareDocumentPosition(pager) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(column.className).toContain("sticky");
+    expect(column.className).toContain("self-start");
+    expect(screen.getByRole("region", { name: "복기 기록 — 2026-10-30 주 복기" }).contains(pager)).toBe(false);
+
+    fireEvent.click(within(pager).getByRole("button", { name: "다음" }));
+    await waitFor(async () => expect(await weeksShown()).toEqual(["2026-09-25", "2026-09-18"]));
+    expect(within(screen.getByRole("navigation", { name: "복기 기록 쪽" })).getByText("2/2쪽")).toBeTruthy();
+    // 넘긴 쪽의 첫 주가 고른 줄 — 검사 칸이 비지 않고 그 주를 한 번 읽습니다.
+    expect((await weekLine("2026-09-25")).getAttribute("aria-current")).toBe("true");
+    const inspector = await screen.findByRole("region", { name: "복기 기록 — 2026-09-25 주 복기" });
+    expect(await within(inspector).findByText("여섯째 주의 서버 문구")).toBeTruthy();
+    expect(api.apiGetShared.mock.calls.filter(([path]) => path === "/api/paper/reviews/2026-09-25")).toHaveLength(1);
+
+    // 앞 쪽의 주를 다시 고르면(이전) 첫 쪽으로 돌아옵니다.
+    fireEvent.click(within(screen.getByRole("navigation", { name: "복기 기록 쪽" })).getByRole("button", { name: "이전" }));
+    await waitFor(async () => expect(await weeksShown()).toEqual(weeks.slice(0, 5)));
+    expect((await weekLine("2026-10-30")).getAttribute("aria-current")).toBe("true");
+  });
+
+  it("다섯 주 이하면 쪽 단추가 없다", async () => {
+    await openReviews();
+    await weekLine("2026-10-30");
+    expect(screen.queryByRole("navigation", { name: "복기 기록 쪽" })).toBeNull();
+  });
+
   it("복기 테이블이 아직 없으면(available:false) 서버 문구 그대로", async () => {
     serve("/api/paper/reviews", () => ({ available: false, message: "모의 매매 테이블이 아직 없습니다 — make up" }));
     await openReviews();

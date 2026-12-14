@@ -5,7 +5,15 @@
 import { describe, expect, it } from "vitest";
 
 import { EMPTY } from "../format";
-import { decisionTimeCell, decisionTimelineEntries, reviewTimelineEntries, tradingDayGroup } from "../paperTimeline";
+import {
+  decisionTimeCell,
+  decisionTimelineEntries,
+  REVIEW_PAGE_SIZE,
+  reviewPageFirstKey,
+  reviewTimelineEntries,
+  reviewTimelinePage,
+  tradingDayGroup,
+} from "../paperTimeline";
 import type { PaperDecisionSummary, PaperReviewSummary } from "../types";
 
 function decision(id: number, over: Partial<PaperDecisionSummary> = {}): PaperDecisionSummary {
@@ -133,3 +141,43 @@ describe("reviewTimelineEntries — 주간 복기 줄", () => {
     expect(skipped).toMatchObject({ counts: EMPTY, proposal: EMPTY, proposalId: null, note: "창 안에 결정이 없음" });
   });
 });
+
+describe("reviewTimelinePage — 복기 기록을 다섯 주씩(쪽은 고른 주의 자리)", () => {
+  const review = (weekEnding: string): PaperReviewSummary => ({
+    weekEnding, status: "OK", windowWeeks: 4, model: "claude-sonnet-5-5", verdictCounts: null, proposalId: null, proposalStatus: null,
+    createdAtKst: `${weekEnding} 21:05`, error: null, retryCount: 0, retryable: false, frameworkVersion: 1,
+  } as PaperReviewSummary);
+  // 최근이 위 — 일곱 주.
+  const weeks = ["2026-12-11", "2026-12-04", "2026-11-27", "2026-11-20", "2026-11-13", "2026-11-06", "2026-10-30"];
+  const rows = reviewTimelineEntries(weeks.map(review));
+  const keysOf = (page: { rows: { key: string }[] }) => page.rows.map((row) => row.key);
+
+  it("한 쪽은 다섯 줄 — 고른 주가 없으면 첫 쪽", () => {
+    expect(REVIEW_PAGE_SIZE).toBe(5);
+    const first = reviewTimelinePage(rows, null);
+    expect(first).toMatchObject({ page: 1, pages: 2 });
+    expect(keysOf(first)).toEqual(weeks.slice(0, 5));
+  });
+
+  it("고른 주가 여섯째 줄이면 둘째 쪽(남은 두 줄) — 고른 주는 늘 보이는 쪽 안에", () => {
+    const second = reviewTimelinePage(rows, "2026-11-06");
+    expect(second).toMatchObject({ page: 2, pages: 2 });
+    expect(keysOf(second)).toEqual(["2026-11-06", "2026-10-30"]);
+    expect(reviewTimelinePage(rows, "2026-11-13").page).toBe(1);
+  });
+
+  it("목록에 없는 주·빈 목록은 첫 쪽, 다섯 줄 이하면 한 쪽", () => {
+    expect(reviewTimelinePage(rows, "2025-01-03")).toMatchObject({ page: 1, pages: 2 });
+    expect(reviewTimelinePage([], null)).toEqual({ page: 1, pages: 1, rows: [] });
+    expect(reviewTimelinePage(rows.slice(0, 5), "2026-11-13")).toMatchObject({ page: 1, pages: 1 });
+  });
+
+  it("쪽의 첫 주 — 쪽 단추가 고르는 주(범위 밖이면 null)", () => {
+    expect(reviewPageFirstKey(rows, 1)).toBe("2026-12-11");
+    expect(reviewPageFirstKey(rows, 2)).toBe("2026-11-06");
+    expect(reviewPageFirstKey(rows, 3)).toBeNull();
+    expect(reviewPageFirstKey(rows, 0)).toBeNull();
+    expect(reviewPageFirstKey([], 1)).toBeNull();
+  });
+});
+
