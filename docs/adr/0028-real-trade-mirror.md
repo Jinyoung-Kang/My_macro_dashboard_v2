@@ -269,6 +269,11 @@ ADR 0025로 실제 계좌를 읽기만 했다. 운영자는 모의 책(한국)�
   - **하지 않은 것(선택지 A — 같은 날 이어 사기)**: 줄여 낸 마무리 매수가 끝나면 같은 창에서 나머지를 시도 2로 한 번 더 내는 길은 실제 돈의 주문 동작과 시도
     번호 규칙을 바꾸고 주문 행에 '줄이기 전 수량' 칸(스키마)이 든다. QA-1018의 '미룸'이 운영에서 아직 한 번도 보이지 않아 겹치면 효과를 가를 수 없으므로,
     **2026-12-09 무렵 규칙 계좌 재선정 다음 묶음에서 이 줄임 건수와 부족 %를 본 뒤 따로 승인받을 일**로 남긴다.
+  - **확인(2026-12-14, 서버 읽기만 — 창 요약의 건수·사유 코드만 읽음, 종목·수량·금액은 읽지 않음)**: 배포(11-27) 뒤 12-14까지 시각 맞추기 창 요약 열두 번에서 **'미룸'은 0건**이다 —
+    QA-1018의 미룸은 운영에서 아직 한 번도 일어나지 않았다. 매도와 매수가 함께 나간 첫 묶음은 12-09(재선정 다음 묶음)로, 매도 1·매수 1이 같은 주기에 접수돼 둘 다 체결됐고
+    줄임·건너뜀·놓침·막힘은 0건이다(매수가 줄일 필요 없이 나감). 줄임(`reduced`)은 12-08에 처음 한 번 보였다 — 매수만 있던 묶음의 1건(한계 1의 길, 부족 %는 저장소에 적지 않음 —
+    화면 이벤트 줄과 알림에 있음). 그 종목은 다음 날 묶음에서 다시 사는 쪽이 아니라 파는 쪽이었다(목표가 바뀜 — 다음 거래일 묶음이 메우는 장면은 아니었음).
+    표본이 줄임 1건·미룸 0건이라 선택지 A를 정할 자료로는 모자라다 — 다음 재선정 다음 묶음을 더 본다.
   계약은 [명세 §2·§12.2](../specs/2026-11-06-real-trade-mirror.md), 시험은 `RealTradePlannerTest.reducedListsCashCutBuysWithoutTouchingOrdersOrSkips`,
   `RealTradeJobDbTest`의 `windowSummaryCountsACashCutFollowupBuy`·`windowSummaryReducedOnlyWhenAFollowupBuyWasCut`·`windowSummaryWithoutCashCutIsUnchanged`,
   `RealTradeNoticesTest.windowSummaryReducedPhrase`, 화면 `realtrade.test.ts`. 기존 실제 매매·ISA 시험의 기대값은 한 줄도 바뀌지 않았다.
