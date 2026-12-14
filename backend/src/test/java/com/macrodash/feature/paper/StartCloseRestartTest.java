@@ -13,6 +13,7 @@ import com.macrodash.store.PaperStore.Order;
 import com.macrodash.store.PaperStore.Position;
 import com.macrodash.support.InvalidRequestException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
@@ -327,6 +328,35 @@ class StartCloseRestartTest {
         assertThat(store.fillsOf(PaperBooks.KR_CLAUDE2).get(0).fee()).isEqualByComparingTo(stock.commission());
         assertThat(store.navSeries(PaperBooks.KR_CLAUDE2).get(0).pricesFinal()).as("토스 잠정가 — 확정 아님").isFalse();
         assertThat(store.states.get(PaperBooks.KR_CLAUDE2).lastProcessedCollectedAt()).isEqualTo(KR_NIGHT);
+    }
+
+    // QA-1048(2026-12-14): 한국 출발(KrStartPipeline)은 출발일 마감 순자산 줄을 '전액 현금·확정'으로 먼저 남긴다(K28). 그 뒤 토스 종가로 다시
+    // 출발시키면 사후 체결이 그 줄을 '확정 아님'으로 다시 쓰려는데, 순자산 쓰기의 '확정 줄은 미확정값으로 덮지 않는다' 규칙이 그 쓰기를 조용히 버렸다 —
+    // 운영에서 한국 네 계좌(kr_claude·kr_rules·벤치마크 둘)의 2026-10-30 줄이 순자산 1억·노출 0으로 남아, 복기의 수익 귀속(출발 뒤 구간)이 매주 null이었다.
+    // 수정 전 실패: 출발일 줄이 그대로(평가액 0·확정).
+    @Test
+    @Disabled("QA-1048 재현 — 수정 커밋에서 켠다")
+    @DisplayName("QA-1048: 한국 출발이 남긴 '전액 현금·확정' 출발일 순자산 줄이 있어도 토스 종가 다시 출발이 그 줄을 사후 체결 뒤 값으로 다시 쓴다")
+    void krTossCloseRewritesTheStartNavRow() {
+        krBook(PaperBooks.KR_CLAUDE);
+        store.upsertNav(new NavRow(PaperBooks.KR_CLAUDE, KR_START, 100_000_000, 100_000_000, 0, 0, true));
+        confirmed(Map.of());
+        tossBars(Map.of("005930", tossDay("70100", 1_000_000, KrQuotes.SOURCE_INTEGRATED),
+                "153130", tossDay("108500", 20_000, KrQuotes.SOURCE_DAILY)));
+        when(marketData.fscMarkets(anyCollection())).thenReturn(Map.of("005930", "KOSPI"));
+
+        StartCloseRestart.Result result = restart.restart(PaperBooks.KR_CLAUDE, PaperBooks.KR_CLAUDE, StartCloseRestart.SOURCE_TOSS);
+
+        assertThat(result.fills()).hasSize(2);
+        List<NavRow> rows = store.navSeries(PaperBooks.KR_CLAUDE);
+        assertThat(rows).hasSize(1);
+        NavRow row = rows.get(0);
+        assertThat(row.tradingDate()).isEqualTo(KR_START);
+        assertThat(row.equityValue()).as("사후 체결한 보유의 평가액").isGreaterThan(30_000_000);
+        assertThat(row.cash()).as("사후 체결 뒤 현금").isEqualTo(result.cash());
+        assertThat(row.nav()).as("사후 체결 뒤 순자산").isEqualTo(result.nav());
+        assertThat(row.exposurePct()).isGreaterThan(30.0);
+        assertThat(row.pricesFinal()).as("토스 잠정가 — 확정 아님").isFalse();
     }
 
     @Test
