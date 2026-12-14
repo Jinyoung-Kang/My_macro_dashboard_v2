@@ -867,6 +867,49 @@ class FrameworkServiceTest {
     }
 
     @Test
+    @DisplayName("제안 목록의 approvalHint: 대기 중인 제안이 있을 때만 승인 첫 효과 안내를 싣고(없으면 null), 안내 계산이 실패해도 목록은 그대로 — 승인은 그 값과 무관하다")
+    void proposalsViewCarriesTheApprovalHintOnlyWhilePending() {
+        FrameworkService service = service();
+        PaperMarkets markets = new PaperMarkets(store, PaperFixtures.quietReader());
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        service.setApprovalHint(new FrameApprovalHint(store, markets, PaperFixtures.config(), clock));
+        int base = service.current().version();
+
+        Map<String, Object> none = service.proposalsView();
+        assertThat(none).containsKey("approvalHint");
+        assertThat(none.get("approvalHint")).as("대기 중인 제안이 없으면 계산하지 않음").isNull();
+
+        ObjectNode response = MAPPER.createObjectNode();
+        response.put("summary", "합성 제안");
+        response.putArray("operations").addObject().put("op", "ADD_RULE").put("target", "E1").put("text", "합성 규칙.").put("why", "합성");
+        long id = store.insertProposal(new FrameworkProposal(0, null, base, "합성 글", "claude-sonnet-5-5", response, "{}", "PENDING",
+                null, null, null, null));
+
+        JsonNode hint = MAPPER.valueToTree(service.proposalsView().get("approvalHint"));
+        assertThat(hint.path("asOfKst").asString()).isEqualTo("2026-10-27 08:00 KST");
+        assertThat(hint.path("markets").size()).isEqualTo(2);
+        assertThat(hint.path("markets").get(0).path("market").asString()).isEqualTo("US");
+        // 10-26(월) 세션은 10-27 05:00 KST에 끝남 → 결정 창(07:30~12:00) 안이고, 그다음 정기 결정은 10-27 세션의 것.
+        assertThat(hint.path("markets").get(0).path("openWindow").path("sinceKst").asString()).isEqualTo("2026-10-27 07:30 KST");
+        assertThat(hint.path("markets").get(0).path("nextDecision").path("atKst").asString()).isEqualTo("2026-10-28 07:30 KST");
+        assertThat(hint.path("markets").get(1).path("dormantReason").asString()).as("한국은 시작 전이라 쉼").isEqualTo(PaperConfig.KR_START_MISSING);
+        assertThat(hint.path("settingsChanges").path("days").asInt()).isEqualTo(FrameApprovalHint.SETTINGS_DAYS);
+
+        // 안내 계산이 실패해도 목록은 답하고, 승인은 안내와 무관하게 됩니다(막는 장치가 아님).
+        service.setApprovalHint(new FrameApprovalHint(store, markets, PaperFixtures.config(), clock) {
+            @Override
+            Map<String, Object> view() {
+                throw new IllegalStateException("합성 실패");
+            }
+        });
+        Map<String, Object> failed = service.proposalsView();
+        assertThat(failed.get("approvalHint")).isNull();
+        assertThat((List<?>) failed.get("proposals")).hasSize(1);
+        assertThat(service.approve(id).get("version")).isEqualTo(base + 1);
+        assertThat(service.proposalsView().get("approvalHint")).as("승인 뒤에는 대기 제안이 없음").isNull();
+    }
+
+    @Test
     @DisplayName("FW-2 새 규칙·원칙 번호는 지운 id를 다시 쓰지 않는다 — 한 제안 안의 [삭제, 추가], 판을 건너서도(모든 판에서 쓴 가장 큰 번호 + 1), 화면에는 maxIdNumbers")
     void newIdsNeverReuseDeletedIds() throws Exception {
         FrameworkService service = service();

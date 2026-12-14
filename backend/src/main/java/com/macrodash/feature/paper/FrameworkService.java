@@ -161,6 +161,15 @@ public class FrameworkService {
         this.graphs = graphs;
     }
 
+    /** 승인 첫 효과 안내(읽기 전용 — {@link FrameApprovalHint}). 시험용 생성자로 만들면 null(제안 목록에 그 칸을 null로 둠). */
+    private FrameApprovalHint approvalHint;
+
+    /** 승인 첫 효과 안내를 잇습니다(스프링이 부름 — 생성자 서명을 바꾸지 않으려고 따로 받음). */
+    @Autowired(required = false)
+    void setApprovalHint(FrameApprovalHint approvalHint) {
+        this.approvalHint = approvalHint;
+    }
+
     /** 그래프 저장소(없으면 null — 시험용 생성). 결정 파이프라인이 펼치기 계산과 그 기록에 씁니다(ADR 0057 단계 3). */
     FrameGraphStore graphStore() {
         return graphs;
@@ -1470,21 +1479,41 @@ public class FrameworkService {
     }
 
     /**
-     * GET /api/paper/framework/proposals — 최근 {@value #PROPOSALS_SHOWN}건, 최근 순 {@code {available, proposals:[…]}}
+     * GET /api/paper/framework/proposals — 최근 {@value #PROPOSALS_SHOWN}건, 최근 순 {@code {available, proposals:[…], approvalHint}}
      * ({@link #proposalView}).
+     *
+     * <p>{@code approvalHint}는 승인 확인 화면의 읽기 전용 안내입니다({@link FrameApprovalHint#view} — 시장별 다음 정기 결정 시각과 최근 설정
+     * 변경). 대기 중인 제안이 있을 때만 계산하고(없으면 null — 승인할 것이 없어 달력을 열지 않음), 계산이 실패해도 제안 목록은 그대로 답합니다
+     * (null — 안내가 승인 화면을 막지 않게). 승인({@link #approve})은 이 값을 읽지 않습니다.
      */
     public Map<String, Object> proposalsView() {
         if (!store.ready()) {
             return notReady();
         }
         List<Map<String, Object>> rows = new ArrayList<>();
+        boolean pending = false;
         for (FrameworkProposal p : store.recentProposals(PROPOSALS_SHOWN)) {
             rows.add(proposalView(p));
+            pending |= "PENDING".equals(p.status());
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("available", true);
         out.put("proposals", rows);
+        out.put("approvalHint", pending ? approvalHintView() : null);
         return out;
+    }
+
+    /** 승인 첫 효과 안내 — 이어진 것이 없거나(시험용 생성) 계산이 실패하면 null. */
+    private Map<String, Object> approvalHintView() {
+        if (approvalHint == null) {
+            return null;
+        }
+        try {
+            return approvalHint.view();
+        } catch (RuntimeException e) {
+            log.warn("프레임 승인 안내를 계산하지 못했습니다 — 제안 목록은 안내 없이 답합니다", e);
+            return null;
+        }
     }
 
     /**

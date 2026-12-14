@@ -796,8 +796,11 @@ public class PaperQueryService {
         return out;
     }
 
-    /** 지금이 미국 정규장(그 뉴욕 날짜가 거래일이고 개장 ≤ 지금 &lt; 마감 — 조기 폐장일은 13:00까지)인가. */
-    private static boolean inRegularSession(Instant now, TradingCalendar calendar) {
+    /**
+     * 지금이 그 달력의 정규장(그 시장 날짜가 거래일이고 개장 ≤ 지금 &lt; 마감 — 미국 조기 폐장일은 13:00까지)인가. 승인 첫 효과 안내
+     * ({@link FrameApprovalHint})도 같은 판정을 씁니다.
+     */
+    static boolean inRegularSession(Instant now, TradingCalendar calendar) {
         LocalDate today = now.atZone(calendar.zone()).toLocalDate();
         return calendar.isTradingDay(today) && !now.isBefore(calendar.openInstant(today))
                 && now.isBefore(calendar.closeInstant(today));

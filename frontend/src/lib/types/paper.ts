@@ -2116,11 +2116,44 @@ export interface PaperFrameworkProposal {
   reviewWeekEnding?: string | null;
 }
 
+/** 승인 첫 효과 안내의 시장 한 줄 — 쉬는 시장(`dormantReason`)·달력 없음은 `sessionOpen`·`openWindow`·`nextDecision`이 null(시각을 짐작하지 않음). */
+export interface PaperFrameApprovalHintMarket {
+  /** "US" | "KR". */
+  market: string;
+  dormantReason?: string | null;
+  /** 지금(asOfKst)이 그 시장 정규장 중인가 — 참이면 남은 장중 판단이 정기 결정보다 먼저 새 판을 읽을 수 있습니다. */
+  sessionOpen?: boolean | null;
+  /** 지금이 마감이 끝난 최근 세션의 결정 창 안(결정 시각 ≤ 지금 < 기한)일 때만 — 그 결정이 나갔는지는 가리지 않습니다. */
+  openWindow?: { tradingDate?: string | null; sinceKst?: string | null; deadlineKst?: string | null } | null;
+  /** 지금보다 뒤의 첫 정기 결정 시각("yyyy-MM-dd HH:mm KST")과 그 기준 거래일. */
+  nextDecision?: { tradingDate?: string | null; atKst?: string | null } | null;
+}
+
+/**
+ * 프레임 제안 승인의 '첫 효과' 안내(읽기 전용 — 승인을 막지 않음). 승인하면 바로 새 판이 되고 그 뒤의 모든 Claude 호출이 새 판을 읽으므로, 시장별 다음 정기 결정
+ * 시각과 최근 설정 변경(판·바뀐 키·시각)을 승인 확인 상자에 보입니다. 이 승인보다 뒤에 저장할 변경은 들어 있지 않습니다.
+ */
+export interface PaperFrameApprovalHint {
+  /** 계산한 시각("yyyy-MM-dd HH:mm KST"). */
+  asOfKst?: string | null;
+  markets?: PaperFrameApprovalHintMarket[];
+  settingsChanges?: {
+    /** 훑은 기간(일). */
+    days?: number;
+    /** 최근 순. 처음 값(v1)은 변경이 아니라 없습니다. */
+    rows?: { version?: number; changedKeys?: string[]; createdAtKst?: string | null }[];
+    /** 기간 안의 변경이 서버가 훑는 판 수를 넘어 보인 것이 전부가 아님. */
+    truncated?: boolean;
+  } | null;
+}
+
 /** GET /api/paper/framework/proposals — 최근 순. */
 export interface PaperProposalsResponse {
   available: boolean;
   message?: string;
   proposals?: PaperFrameworkProposal[];
+  /** 승인 첫 효과 안내 — 대기 중인 제안이 있을 때만(없거나 계산 실패·옛 응답이면 null·없음). */
+  approvalHint?: PaperFrameApprovalHint | null;
 }
 
 /**

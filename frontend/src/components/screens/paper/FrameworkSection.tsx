@@ -20,6 +20,7 @@ import { FrameGraphCard } from "@/components/screens/paper/FrameGraphCard";
 import { useApi } from "@/hooks/useApi";
 import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useElapsedSeconds } from "@/hooks/useElapsedSeconds";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { apiPost } from "@/lib/api";
 import { endpoints } from "@/lib/endpoints";
 import { EMPTY, formatNumber } from "@/lib/format";
@@ -60,6 +61,7 @@ import {
   renderedCompare,
   textLength,
 } from "@/lib/paper";
+import { frameApprovalHintView } from "@/lib/paperFrameApprovalHint";
 import {
   frameworkOutline,
   frameworkOutlineTocLevel,
@@ -68,6 +70,7 @@ import {
 } from "@/lib/paperFrameworkOutline";
 import type { PaperMarketCode } from "@/lib/paperMarket";
 import type {
+  PaperFrameApprovalHint,
   PaperFrameworkMaxIds,
   PaperFrameworkProposal,
   PaperFrameGraphResponse,
@@ -146,6 +149,8 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
   // 예산(frameworkTokenBudget)이 판 응답에 없을 때만 설정 값을 씁니다(계약에 없는 필드) — 실패해도 토큰 어림은 그대로 보입니다.
   const settings = useApi<PaperSettingsResponse>(endpoints.paper.settings);
   const proposalList = proposals.data?.available ? proposals.data.proposals ?? [] : [];
+  // 승인 첫 효과 안내(읽기 전용) — 제안 목록과 요청 카드의 승인 확인 상자가 함께 씁니다. 없으면(옛 응답·계산 실패) 상자가 '읽지 못했습니다'로 적습니다.
+  const approvalHint = proposals.data?.available ? proposals.data.approvalHint ?? null : null;
   const focus = proposalFocusView(proposalList, focusProposalId);
   const frameworkReady = Boolean(framework.data?.available);
   // 그래프(ADR 0057)는 규칙 인용 카드와 그래프 카드가 함께 씁니다 — 여기서 한 번만 읽어 둘에 넘깁니다(프레임을 읽은 뒤에만, 예전 인용 카드와 같은 때).
@@ -214,7 +219,7 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
       </SectionAnchor>
 
       <SectionAnchor id={FRAME_IDS.request} columnFrom="2xl">
-        <OsSourceCard current={current} proposals={proposalList} onChanged={reloadAll} market={market} />
+        <OsSourceCard current={current} proposals={proposalList} approvalHint={approvalHint} onChanged={reloadAll} market={market} />
       </SectionAnchor>
 
       <SectionAnchor id={FRAME_IDS.proposals} columnFrom="2xl">
@@ -248,6 +253,7 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
                   proposal={proposal}
                   current={current}
                   decision={listDecision}
+                  approvalHint={approvalHint}
                   anchor
                   framed={false}
                   highlighted={proposal.id === focusProposalId}
@@ -392,11 +398,14 @@ function ProposalRow({ proposal }: { proposal: PaperFrameworkProposal }) {
 function OsSourceCard({
   current,
   proposals,
+  approvalHint,
   onChanged,
   market,
 }: {
   current: PaperFrameworkVersion | null;
   proposals: readonly PaperFrameworkProposal[];
+  /** 받은 제안의 승인 확인 상자에 보일 첫 효과 안내(제안 목록과 같은 응답). */
+  approvalHint: PaperFrameApprovalHint | null;
   onChanged: () => void;
   market: PaperMarketCode;
 }) {
@@ -541,7 +550,7 @@ function OsSourceCard({
         {/* 서버 문구(호출 상한·키 없음·다른 요청 진행 중·보관한 메모 등)를 그대로 — 무엇을 해야 하는지 서버가 적어 보냅니다. */}
         {propose.error && <Callout tone="warn">{propose.error}</Callout>}
         {proposeView && <Callout tone={proposeView.tone}>{proposeView.text}</Callout>}
-        {created && <ProposalItem proposal={created} current={current} decision={createdDecision} />}
+        {created && <ProposalItem proposal={created} current={current} decision={createdDecision} approvalHint={approvalHint} />}
       </div>
     </Panel>
   );
@@ -621,6 +630,34 @@ function useProposalDecision(onChanged: () => void): ProposalDecision {
 }
 
 /**
+ * 승인 확인 상자 안의 '첫 효과 안내'(2026-12-14) — 승인하면 언제부터 결정에 들어가는지(시장별 다음 정기 결정·열린 결정 창·정규장)와 최근 설정 변경을 보입니다.
+ * 읽기 전용 안내라 승인을 막지 않고, 확인 글(취소 단추의 설명 — QA-767)·단추·보내는 요청은 그대로입니다. 확인 상자가 열린 동안만 그려져 분 시계도 그동안만
+ * 돕니다(읽은 뒤 지난 시각을 '지났습니다'로).
+ */
+function ApprovalHintNote({ hint }: { hint: PaperFrameApprovalHint | null }) {
+  const now = useMinuteClock();
+  const view = frameApprovalHintView(hint, now);
+  return (
+    <section aria-label={view.title} className="flex flex-col gap-1.5 text-xs leading-relaxed text-text-2">
+      <p>
+        <span className="font-semibold text-text">{view.title}</span>
+        {` — ${view.lead}`}
+      </p>
+      <ul className="flex list-disc flex-col gap-0.5 pl-4">
+        {view.markets.map((line) => <li key={line.key}>{line.text}</li>)}
+      </ul>
+      {view.settingsTitle && <p>{view.settingsTitle}</p>}
+      {view.settings.length > 0 && (
+        <ul className="flex list-disc flex-col gap-0.5 pl-4">
+          {view.settings.map((line) => <li key={line.key} className="break-words">{line.text}</li>)}
+        </ul>
+      )}
+      <p>{view.note}</p>
+    </section>
+  );
+}
+
+/**
  * 제안 한 건 — 머리(상태·요청 시각·모델·근거 메모·기준 판), 요약, 평가 표, 변경 표(대기 중이면 지금 글, 결정된 제안이면 기준 판 글 → 바꿀
  * 글), 전후 비교, 오류. 대기 중이면 승인·거절(둘 다 확인 단계 — 승인은 새 판을 만들어 다음 결정부터 바뀜). 기준 판이 지금 판과 다르거나 변경이
  * 0건이면 승인 버튼을 막습니다(서버도 400). 결정된 제안의 기준 판이 지금 판이 아니면 그 판을 따로 읽어 대조합니다(proposalBaseToFetch) — 이 부품이
@@ -631,6 +668,7 @@ function ProposalItem({
   proposal,
   current,
   decision,
+  approvalHint = null,
   anchor = false,
   highlighted = false,
   framed = true,
@@ -639,6 +677,8 @@ function ProposalItem({
   current: PaperFrameworkVersion | null;
   /** 승인·거절 상태(제안 목록·요청 카드가 하나씩 — useProposalDecision). */
   decision: ProposalDecision;
+  /** 승인 확인 상자의 첫 효과 안내(읽기 전용 — 확인 글·단추·보내는 요청과 무관). */
+  approvalHint?: PaperFrameApprovalHint | null;
   /** 제안 목록의 항목이면 id를 붙입니다(주간 복기에서 찾아옴) — 요청 카드에 같은 제안이 한 번 더 보여도 id가 겹치지 않게. */
   anchor?: boolean;
   /** 주간 복기에서 이 제안을 눌러 왔음 — '주간 복기에서 연 제안' 글과 aria-current(테두리 강조는 검사 칸 틀이 맡음 — 작업대 P6). */
@@ -744,6 +784,7 @@ function ProposalItem({
       {view.pending && (deciding ? (
         <div className="flex flex-col gap-3 rounded-control border border-warn/30 bg-warn-tint px-4 py-3">
           <p id={confirmTextId} className="text-sm leading-relaxed text-warn">{deciding === "approve" ? view.confirmApprove : view.confirmReject}</p>
+          {deciding === "approve" && <ApprovalHintNote hint={approvalHint} />}
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="primary" onClick={() => void decision.confirm()} disabled={busy}>
               {busy ? "보내는 중…" : deciding === "approve" ? "승인 확인" : "거절 확인"}
