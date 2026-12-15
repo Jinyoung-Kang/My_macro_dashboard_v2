@@ -378,7 +378,7 @@ describe("결정 로그 — 주간 복기", () => {
   // 짧아지며 브라우저가 스크롤을 잘랐습니다(1440×800에서 567 → 62px — 격자 머리가 64px가 아니라 569px). jsdom에는 배치가 없어 잘림 자체는 재지 못하므로
   // (브라우저 확인은 docs/qa/2026-12-15-defects.md), 여기서는 고친 꼴만 봅니다: 옆 검사 칸에서 읽는 동안의 자리가 화면 높이 이상(조건 클래스)이고 그 조건의
   // 표시(data-side-inspector)가 옆 검사 칸에만 있습니다. 수정 전(재현 커밋에서는 it.fails): 표시도 자리 클래스도 없음.
-  it.fails("QA-1049 넓은 화면: 쪽을 넘겨 새 주를 읽는 동안 옆 검사 칸의 '읽는 중' 자리는 화면 높이 이상이다", async () => {
+  it("QA-1049 넓은 화면: 쪽을 넘겨 새 주를 읽는 동안 옆 검사 칸의 '읽는 중' 자리는 화면 높이 이상이다", async () => {
     vi.stubGlobal(
       "matchMedia",
       (query: string) =>
@@ -404,7 +404,7 @@ describe("결정 로그 — 주간 복기", () => {
     expect((again.parentElement as HTMLElement).className).toContain("in-data-side-inspector:min-h-dvh");
   });
 
-  it.fails("QA-1049 좁은 화면: 대화상자의 '읽는 중'은 옆 검사 칸 표시 밖이라 자리가 커지지 않는다", async () => {
+  it("QA-1049 좁은 화면: 대화상자의 '읽는 중'은 옆 검사 칸 표시 밖이라 자리가 커지지 않는다", async () => {
     // 2026-10-23 주의 상세는 오지 않습니다.
     await openReviews();
     fireEvent.click(await weekLine("2026-10-23"));

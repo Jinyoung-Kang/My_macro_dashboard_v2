@@ -553,9 +553,11 @@ export function MasterDetail<T>({
         {inline && !hasPlaceholder && items.length > 0 ? (
           // 옆에 놓이면 스크롤 영역 위쪽에 붙어 따라옵니다(긴 목록 아래쪽 줄을 골라도 검사 내용이 보임) — self-start가 있어야 격자 칸 안에서 붙습니다.
           // 긴 화면 목차의 가로 줄이 보이면 그 줄 아래 16px에 붙습니다(--section-strip-h — 목차가 적는 잰 줄 높이, 없으면 0 — QA-657, InspectorFrame과 같음).
+          // data-side-inspector — 안의 내용이 '옆 검사 칸 안'을 CSS로 가릴 표시입니다(대화상자는 이 밖에 그려짐): 읽는 동안의 자리를 옆 칸에서만 키우는 데 씁니다(QA-1049).
           <section
             ref={inspectorRef}
             id={inspectorId}
+            data-side-inspector=""
             aria-label={`${label} — ${currentItem !== null && currentItem !== undefined ? itemLabel(currentItem) : "고른 줄 없음"}`}
             className={`min-w-0 self-start rounded-control border border-border p-3 ${layout.panel}`}
           >

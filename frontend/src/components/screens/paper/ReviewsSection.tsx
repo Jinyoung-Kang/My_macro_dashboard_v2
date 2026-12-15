@@ -303,11 +303,25 @@ function ReviewPane({
     if (!shown) onShow(row.weekEnding);
   }, [shown, onShow, row.weekEnding]);
   const review = shown && detail.data?.available ? (detail.data.review ?? null) : null;
-  if (!shown || (detail.loading && !detail.data)) return <Loading label="복기를 읽는 중…" />;
+  if (!shown || (detail.loading && !detail.data)) return <ReviewLoading />;
   if (detail.error) return <ErrorState message={detail.error} onRetry={detail.reload} />;
   if (detail.data && !detail.data.available) return <Callout tone="warn">{detail.data.message ?? "복기를 읽을 수 없습니다."}</Callout>;
-  if (!review || review.weekEnding !== row.weekEnding) return <Loading label="복기를 읽는 중…" />;
+  if (!review || review.weekEnding !== row.weekEnding) return <ReviewLoading />;
   return <ReviewBody review={review} onOpenProposal={onOpenProposal} korea={korea} books={books} />;
+}
+
+/**
+ * 복기 한 건을 읽는 동안의 자리 — 옆 검사 칸(목록-검사의 data-side-inspector 안)에서는 화면 높이 이상입니다(QA-1049). 내려 읽다가 다른 주·쪽을 고르면
+ * 목록-검사 격자를 머리로 올리는데(pickWeek), 그 직후 이 칸이 '읽는 중' 한 줄로 줄면 격자가 목록 높이(한 줄짜리 쪽은 114px)까지 줄어 스크롤 범위가 올린
+ * 자리보다 짧아지고 브라우저가 스크롤을 잘랐습니다(1440×800에서 567 → 62px — 본문이 온 뒤에도 그대로라 격자 머리가 64px가 아니라 569px).
+ * 격자가 화면 높이 이상이면 올린 자리가 스크롤 범위 안에 남습니다(결정 기록의 읽는 동안 자리 QA-955와 같은 생각). 대화상자 배치는 그 표시 밖이라 한 줄 그대로입니다.
+ */
+function ReviewLoading() {
+  return (
+    <div className="in-data-side-inspector:min-h-dvh">
+      <Loading label="복기를 읽는 중…" />
+    </div>
+  );
 }
 
 function ReviewBody({
