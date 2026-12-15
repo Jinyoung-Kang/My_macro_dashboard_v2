@@ -400,6 +400,91 @@ describe("프레임 탭 재배치 — 제안 기본 접힘", () => {
   });
 });
 
+describe("제안 목록 — 다섯 건씩 쪽으로, 왼쪽 묶음은 위쪽에 붙음(2026-12-15 사용자 요청 — 복기 기록과 같은 방식)", () => {
+  /** 제안 일곱 건(최근이 위 — #7…#1): 첫 쪽 #7~#3, 둘째 쪽 #2·#1. */
+  const SEVEN = [7, 6, 5, 4, 3, 2, 1].map((id) => proposal(id, id === 7 ? "PENDING" : "REJECTED", 2));
+  // 대화상자가 열린 동안에는 목록이 낭독에서 빠지므로(aria-hidden) 이름으로 찾지 않고 DOM에서 찾습니다.
+  const proposalList = () => document.querySelector('ul[aria-label="제안 목록"]') as HTMLElement;
+  const ids = () => [...proposalList().querySelectorAll("button[data-item-key]")].map((button) => button.getAttribute("data-item-key"));
+  const pagerOf = (hidden = false) => screen.getByRole("navigation", { name: "제안 목록 쪽", hidden });
+  const pageText = (hidden = false) => within(pagerOf(hidden)).getByText(/^\d+\/\d+쪽$/).textContent;
+
+  beforeEach(() => {
+    reads["/api/paper/framework/proposals"] = () => Promise.resolve({ available: true, proposals: SEVEN });
+  });
+
+  it("넓은 화면: 다섯 건 + '1/2쪽', 개수 줄은 전체 수 — 쪽 단추는 목록 아래 같은 묶음(붙음·화면 높이 한도), 넘기면 고름이 풀린다", async () => {
+    stubWide();
+    render(<FrameworkSection />);
+    await screen.findByRole("list", { name: "제안 목록" });
+    expect(ids()).toEqual(["7", "6", "5", "4", "3"]);
+    expect(pageText()).toBe("1/2쪽");
+    // 개수 줄은 보이는 쪽이 아니라 전체 제안 수.
+    const frame = proposalList().closest(".\\@container") as HTMLElement;
+    expect(within(frame).getByText("7건")).toBeTruthy();
+    const column = proposalList().parentElement as HTMLElement;
+    expect(column.hasAttribute("data-master-list")).toBe(true);
+    expect(column.contains(pagerOf())).toBe(true);
+    expect(column.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(["self-start", "@min-[48rem]:sticky", "max-h-[calc(100dvh-5rem-var(--section-strip-h,0px))]"]),
+    );
+    expect(proposalList().className.split(/\s+/)).toContain("overflow-y-auto");
+    expect(screen.getByText(/다섯 건씩 나눠 보이고/)).toBeTruthy();
+
+    act(() => within(proposalList()).getByRole("button", { name: /^#6 / }).click());
+    expect(screen.getByRole("region", { name: "제안 목록 — 제안 #6" })).toBeTruthy();
+    fireEvent.click(within(pagerOf()).getByRole("button", { name: "다음" }));
+    expect(ids()).toEqual(["2", "1"]);
+    expect(pageText()).toBe("2/2쪽");
+    expect(screen.getByRole("region", { name: "제안 목록 — 고른 줄 없음" })).toBeTruthy();
+    expect(screen.queryByRole("article")).toBeNull();
+    expect(api.apiPost).not.toHaveBeenCalled();
+  });
+
+  it("주간 복기에서 연 제안이 둘째 쪽이면: 넓은 화면은 쪽이 따라가 검사 칸에 그 제안", async () => {
+    stubWide();
+    render(<FrameworkSection focusProposalId={1} />);
+    const shown = await screen.findByRole("region", { name: "제안 목록 — 제안 #1" });
+    expect(within(shown).getByText("주간 복기에서 연 제안")).toBeTruthy();
+    expect(ids()).toEqual(["2", "1"]);
+    expect(pageText()).toBe("2/2쪽");
+    expect(document.querySelector('button[data-item-key="1"]')?.getAttribute("aria-current")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("주간 복기에서 연 제안이 둘째 쪽이면: 좁은 화면은 그 제안의 대화상자를 열고 목록도 그 쪽 — 닫아도 그 쪽 그대로", async () => {
+    render(<FrameworkSection focusProposalId={1} />);
+    const dialog = await screen.findByRole("dialog", { name: "제안 #1" });
+    expect(within(dialog).getByText("주간 복기에서 연 제안")).toBeTruthy();
+    expect(ids()).toEqual(["2", "1"]);
+    expect(pageText(true)).toBe("2/2쪽");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(ids()).toEqual(["2", "1"]);
+    // 닫은 뒤 쪽을 넘겨도 같은 제안의 대화상자가 다시 열리지 않습니다.
+    fireEvent.click(within(pagerOf()).getByRole("button", { name: "이전" }));
+    expect(ids()).toEqual(["7", "6", "5", "4", "3"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("좁은 화면: 쪽 단추는 쪽만 옮기고 대화상자를 열지 않는다 — 묶음은 붙지 않는다", async () => {
+    render(<FrameworkSection />);
+    await screen.findByRole("list", { name: "제안 목록" });
+    expect((proposalList().parentElement as HTMLElement).getAttribute("class")).toBe("min-w-0");
+    fireEvent.click(within(pagerOf()).getByRole("button", { name: "다음" }));
+    expect(ids()).toEqual(["2", "1"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("다섯 건 이하면 쪽 단추가 없다", async () => {
+    reads["/api/paper/framework/proposals"] = () => Promise.resolve({ available: true, proposals: SEVEN.slice(0, 3) });
+    render(<FrameworkSection />);
+    await screen.findByRole("list", { name: "제안 목록" });
+    expect(ids()).toEqual(["7", "6", "5"]);
+    expect(screen.queryByRole("navigation", { name: "제안 목록 쪽" })).toBeNull();
+  });
+});
+
 describe("프레임 탭 재배치 — 판 이력", () => {
   it("넓은 화면: 판을 고르면 검사 칸에 판·제목·바꾼 내용·출처·만든 시각·토큰 — 새 요청 없음", async () => {
     stubWide();

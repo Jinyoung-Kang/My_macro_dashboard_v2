@@ -132,6 +132,12 @@ export function reviewTimelineEntries(reviews: readonly PaperReviewSummary[]): R
 /** 복기 기록 목록의 한 쪽 줄 수(사용자 요청 2026-12-15 — 다섯 주씩). */
 export const REVIEW_PAGE_SIZE = 5;
 
+/**
+ * 결정 기록·프레임 제안 목록의 한 쪽 줄 수(사용자 요청 2026-12-15 — 복기 기록과 같은 다섯 줄). 이 두 목록은 고른 줄이 없을 수 있어 쪽을 목록-검사가
+ * 쥡니다(patterns/MasterDetail `pageSize` — 쪽은 고른 줄·열린 대화상자의 줄을 따라가고, 쪽 단추는 고름을 풂).
+ */
+export const PAPER_LIST_PAGE_SIZE = REVIEW_PAGE_SIZE;
+
 /** 복기 기록의 지금 쪽 — 쪽 번호(1부터)·쪽 수·그 쪽의 줄. */
 export interface ReviewTimelinePage {
   page: number;

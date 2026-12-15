@@ -68,6 +68,7 @@ import {
   type FrameworkVersionEntry,
   frameworkVersionEntries,
 } from "@/lib/paperFrameworkOutline";
+import { PAPER_LIST_PAGE_SIZE } from "@/lib/paperTimeline";
 import type { PaperMarketCode } from "@/lib/paperMarket";
 import type {
   PaperFrameApprovalHint,
@@ -225,7 +226,7 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
       <SectionAnchor id={FRAME_IDS.proposals} columnFrom="2xl">
         <Panel
           title="제안"
-          subtitle="Claude가 OS 절차 B로 낸 변경 제안(최근 순) — 자동 반영은 없고, 승인해야 새 판이 됩니다. 줄을 고르면 평가·변경·전후 비교와 승인·거절이 열립니다."
+          subtitle="Claude가 OS 절차 B로 낸 변경 제안(최근 순) — 자동 반영은 없고, 승인해야 새 판이 됩니다. 다섯 건씩 나눠 보이고, 줄을 고르면 평가·변경·전후 비교와 승인·거절이 열립니다."
           source={PAPER_SOURCES.proposals}
         >
           {proposals.loading && !proposals.data && <Loading label="제안을 읽는 중…" />}
@@ -239,6 +240,8 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
           ) : (
             // 기본 접힘(명세 §7-1) — 고르기 전에는 제안 상세(평가·변경·전후 비교)를 그리지 않고, 고른 제안만 검사 칸(틀 48rem부터 오른쪽 넓은 칸)이나 위쪽
             // 대화상자에 그립니다. 그래서 결정된 제안의 기준 판 읽기(proposalBaseToFetch)도 그 제안을 고를 때 한 번입니다(예전에는 목록을 그릴 때 제안마다).
+            // 2026-12-15(사용자 요청 — 복기 기록과 같은 방식): 다섯 건씩 쪽으로 나누고(pageSize — 개수 줄은 전체 수, 주간 복기에서 넘어온 제안이 다른 쪽이면
+            // 쪽이 그 제안을 따라감, 쪽을 넘기면 고름을 풂) 넓은 배치에서 왼쪽 묶음을 위쪽에 붙입니다(stickyList — 화면 높이 한도 안에서 목록만 스크롤).
             <MasterDetail<PaperFrameworkProposal>
               label="제안 목록"
               items={proposalList}
@@ -265,6 +268,8 @@ function FrameworkBody({ focusProposalId, market }: { focusProposalId: number | 
               dialogFocus="title"
               revealSelectedInDialog
               dialogDismissible={!listDecision.busy}
+              pageSize={PAPER_LIST_PAGE_SIZE}
+              stickyList
               count
               inspectorHint="제안을 고르면 이 칸에 평가·변경·전후 비교와 승인·거절이 나옵니다(j/k·↑↓로 옮김)."
             />

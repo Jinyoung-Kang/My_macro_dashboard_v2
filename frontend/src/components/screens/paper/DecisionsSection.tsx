@@ -68,7 +68,7 @@ import {
   krStartRecords,
 } from "@/lib/paperKr";
 import type { PaperMarketCode } from "@/lib/paperMarket";
-import { type DecisionTimelineRow, decisionTimelineEntries } from "@/lib/paperTimeline";
+import { type DecisionTimelineRow, decisionTimelineEntries, PAPER_LIST_PAGE_SIZE } from "@/lib/paperTimeline";
 import type {
   PaperBookSummary,
   PaperDecisionDetailResponse,
@@ -383,13 +383,15 @@ export function DecisionsSection({
         <Panel
           title={`결정 기록 (최근 ${RECENT_LIMIT}건)`}
           subtitle={korea
-            ? "KR 거래일마다 종류별로 한 건(같은 세션 다시 돌아도 새로 만들지 않음). 결정을 고르면 그 결정의 자료 게이트·기한 지남·선정·주문을 봅니다."
-            : "거래일마다 종류별로 한 건(같은 날 다시 돌아도 새로 만들지 않음). 결정을 고르면 그 결정의 선정·신호·주문·게이트(참고)를 봅니다."}
+            ? "KR 거래일마다 종류별로 한 건(같은 세션 다시 돌아도 새로 만들지 않음). 다섯 건씩 나눠 보이고, 결정을 고르면 그 결정의 자료 게이트·기한 지남·선정·주문을 봅니다."
+            : "거래일마다 종류별로 한 건(같은 날 다시 돌아도 새로 만들지 않음). 다섯 건씩 나눠 보이고, 결정을 고르면 그 결정의 선정·신호·주문·게이트(참고)를 봅니다."}
           source={korea ? PAPER_SOURCES.krDecisions : PAPER_SOURCES.decisions}
         >
           {list.loading && !list.data && (
-            // 처음 읽는 동안은 화면 높이 이상의 자리(QA-955 — 최근 50건까지의 긴 목록, QA-892 순위와 같음): 한 줄이던 때는 목록이 오며 첫 화면 안에 들어온
-            // 아래 패널(한국 '출발·게이트 기록')을 밀었습니다. 실패 뒤 다시 읽는 동안은 한 줄(QA-655). 이 화면에서 목록을 한 번이라도 받았으면(listSettled)
+            // 처음 읽는 동안은 화면 높이 이상의 자리(QA-955 — QA-892 순위와 같음): 한 줄이던 때는 목록이 오며 첫 화면 안에 들어온
+            // 아래 패널(한국 '출발·게이트 기록')을 밀었습니다. 2026-12-15부터 목록은 다섯 줄씩이지만 줄 높이를 응답 전에 알 수 없어(요약 길이에 따라
+            // 다섯 줄이 약 520~1,900px) 자리는 그대로 화면 높이입니다 — 아래 패널은 목록이 온 뒤에 그리므로(listSettled) 짧은 목록이 와도 밀리는 것이 없습니다
+            // (상한을 넘겨 목록이 오는 QA-972의 경우만 패널이 올라옴). 실패 뒤 다시 읽는 동안은 한 줄(QA-655). 이 화면에서 목록을 한 번이라도 받았으면(listSettled)
             // 계좌를 바꿔 다시 읽는 동안도 한 줄 — 바꿀 때마다 화면 높이 자리가 생겼다 짧은 목록에 다시 줄며 아래 패널이 오르내렸습니다(QA-971).
             firstLoadPending(list) && !listSettled ? (
               <div className="min-h-dvh">
@@ -403,6 +405,8 @@ export function DecisionsSection({
           {list.data && !list.data.available && <Callout tone="warn">{list.data.message ?? "결정 기록을 읽을 수 없습니다."}</Callout>}
           {list.data?.available && (
             <DecisionTimeline
+              // 계좌마다 따로 그립니다(key) — 다른 계좌의 목록이 앞 계좌에서 보던 쪽에서 시작하지 않게(쪽은 목록-검사가 쥠).
+              key={code}
               rows={list.data.decisions ?? []}
               showExposure={claude}
               market={market}
@@ -488,6 +492,11 @@ function KrStartRecordsCard({
  * 그립니다 — 틀이 48rem 이상인 넓은 화면은 목록 오른쪽 넓은 칸, 그 밖(좁은 화면·좁은 틀)은 위쪽 대화상자(첫 포커스 제목). 예전에는 820px 표의 colSpan 칸
  * 안에 그려 좁은 화면에서 상세가 화면 밖으로 넓어졌습니다(QA-747). 상세는 고를 때(대화상자는 열 때) 그 결정 한 건만 한 번 읽습니다 — 화면을 열 때 저절로
  * 고르지 않습니다(autoSelectFirst 끔).
+ *
+ * 2026-12-15(사용자 요청 — 복기 기록과 같은 방식): 다섯 건씩 쪽으로 나누고(목록-검사 `pageSize` — 쪽 단추는 목록 아래 같은 왼쪽 칸, 쪽은 고른 결정·열린 대화상자의
+ * 결정을 따라가고 쪽을 넘기면 고름을 풂 — 상세를 저절로 읽지 않음), 넓은 배치에서 그 왼쪽 묶음을 위쪽에 붙입니다(`stickyList` — 화면 높이 한도 안에서 목록만 스크롤).
+ * 예전에는 최근 50건이 한 목록(Claude 계좌는 줄 하나 198~438px — 약 17,000px)이라, 붙어 있는 상세 칸(1,600~3,100px)의 화면 아래 부분은 목록 끝까지 내려야
+ * 보였습니다(잰 값은 작업대 진행 기록). 거래일 묶음 머리는 쪽마다 그 쪽의 줄로 다시 묶습니다(한 거래일이 두 쪽에 걸리면 머리가 두 쪽에 모두 있음).
  */
 function DecisionTimeline({
   rows,
@@ -529,6 +538,8 @@ function DecisionTimeline({
       dialogFocus="title"
       selectedKey={selectedKey}
       onSelectedKeyChange={onSelectedKeyChange}
+      pageSize={PAPER_LIST_PAGE_SIZE}
+      stickyList
       inspectorHint="결정을 고르면 이 칸에 그 결정의 상세를 읽어 보입니다(j/k·↑↓로 옮김)."
       emptyText={korea
         ? "아직 결정 기록이 없습니다 — 한국 네 계좌가 출발하면(개요의 '출발 지금 실행' 또는 출발일 밤 정기 출발) 출발 결정부터 KR 거래일마다 결정 창에서 남깁니다."
