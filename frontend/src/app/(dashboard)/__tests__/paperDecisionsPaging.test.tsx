@@ -189,6 +189,42 @@ describe("결정 기록 — 다섯 건씩 쪽으로, 왼쪽 묶음은 위쪽에 
     expect(detailReads()).toEqual(["/api/paper/decisions/15"]);
   });
 
+  // QA-1050 — 복기 기록의 QA-1049와 같은 원인입니다. 내려 읽다가 다른 결정을 고르면 격자를 머리로 올린 직후 그 결정의 상세를 읽는 동안 검사 칸이
+  // '읽는 중' 한 줄(126px)로 줄어 격자가 목록 높이까지 줄고, 창이 크거나 줄이 적은 쪽에서는 스크롤 범위가 올린 자리보다 짧아져 화면이 위로 튀었습니다
+  // (운영 1920×1000 미국 규칙 계좌 500 → 321px, 1440×800 마지막 쪽 두 줄 500 → 79px — 본문이 오면 스크롤 앵커링이 되돌림). jsdom에는 배치가 없어
+  // 튐 자체는 재지 못하므로(브라우저 확인은 docs/qa/2026-12-15-defects.md) 고친 꼴만 봅니다: 옆 검사 칸에서 읽는 동안의 자리가 화면 높이 이상(조건 클래스).
+  // 수정 전(재현 커밋에서는 it.fails): 자리 클래스가 없음.
+  it.fails("QA-1050 넓은 화면: 결정 상세를 읽는 동안 옆 검사 칸의 '읽는 중' 자리는 화면 높이 이상이다", async () => {
+    stubWide();
+    // 결정 19·17의 상세는 오지 않습니다 — 읽는 중이 남습니다.
+    render(<PaperPage initialTab="decisions" market="US" />);
+    await screen.findByRole("list", { name: "결정 기록" });
+
+    act(() => (list().querySelector('button[data-item-key="19"]') as HTMLButtonElement).click());
+    const inspector = await screen.findByRole("region", { name: "결정 기록 — 2026-12-10 정기" });
+    const loading = await within(inspector).findByText("결정 상세를 읽는 중…");
+    expect(loading.closest("[data-side-inspector]")).toBe(inspector);
+    expect((loading.parentElement as HTMLElement).className).toContain("in-data-side-inspector:min-h-dvh");
+    // 다른 줄로 옮겨 읽는 동안도 같은 자리입니다.
+    act(() => (list().querySelector('button[data-item-key="17"]') as HTMLButtonElement).click());
+    const second = await screen.findByRole("region", { name: "결정 기록 — 2026-12-09 정기" });
+    const again = await within(second).findByText("결정 상세를 읽는 중…");
+    expect((again.parentElement as HTMLElement).className).toContain("in-data-side-inspector:min-h-dvh");
+  });
+
+  it.fails("QA-1050 좁은 화면: 대화상자의 '읽는 중'은 옆 검사 칸 표시 밖이라 자리가 커지지 않는다", async () => {
+    // 결정 19의 상세는 오지 않습니다.
+    render(<PaperPage initialTab="decisions" market="US" />);
+    await screen.findByRole("list", { name: "결정 기록" });
+    fireEvent.click(list().querySelector('button[data-item-key="19"]') as HTMLButtonElement);
+    const dialog = await screen.findByRole("dialog", { name: "2026-12-10 정기" });
+    const loading = await within(dialog).findByText("결정 상세를 읽는 중…");
+    // 같은 조건 클래스이지만 조건(옆 검사 칸 안)이 맞지 않습니다 — 대화상자는 그 표시의 밖에 그려집니다.
+    expect((loading.parentElement as HTMLElement).className).toContain("in-data-side-inspector:min-h-dvh");
+    expect(loading.closest("[data-side-inspector]")).toBeNull();
+    expect(document.querySelector("[data-side-inspector]")).toBeNull();
+  });
+
   it("계좌를 바꾸면 첫 쪽부터 — 앞 계좌에서 보던 쪽을 이어받지 않는다", async () => {
     stubWide();
     render(<PaperPage initialTab="decisions" market="US" />);
