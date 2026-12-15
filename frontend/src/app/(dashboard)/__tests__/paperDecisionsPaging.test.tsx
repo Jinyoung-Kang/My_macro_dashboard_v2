@@ -194,7 +194,7 @@ describe("결정 기록 — 다섯 건씩 쪽으로, 왼쪽 묶음은 위쪽에 
   // (운영 1920×1000 미국 규칙 계좌 500 → 321px, 1440×800 마지막 쪽 두 줄 500 → 79px — 본문이 오면 스크롤 앵커링이 되돌림). jsdom에는 배치가 없어
   // 튐 자체는 재지 못하므로(브라우저 확인은 docs/qa/2026-12-15-defects.md) 고친 꼴만 봅니다: 옆 검사 칸에서 읽는 동안의 자리가 화면 높이 이상(조건 클래스).
   // 수정 전(재현 커밋에서는 it.fails): 자리 클래스가 없음.
-  it.fails("QA-1050 넓은 화면: 결정 상세를 읽는 동안 옆 검사 칸의 '읽는 중' 자리는 화면 높이 이상이다", async () => {
+  it("QA-1050 넓은 화면: 결정 상세를 읽는 동안 옆 검사 칸의 '읽는 중' 자리는 화면 높이 이상이다", async () => {
     stubWide();
     // 결정 19·17의 상세는 오지 않습니다 — 읽는 중이 남습니다.
     render(<PaperPage initialTab="decisions" market="US" />);
@@ -212,7 +212,7 @@ describe("결정 기록 — 다섯 건씩 쪽으로, 왼쪽 묶음은 위쪽에 
     expect((again.parentElement as HTMLElement).className).toContain("in-data-side-inspector:min-h-dvh");
   });
 
-  it.fails("QA-1050 좁은 화면: 대화상자의 '읽는 중'은 옆 검사 칸 표시 밖이라 자리가 커지지 않는다", async () => {
+  it("QA-1050 좁은 화면: 대화상자의 '읽는 중'은 옆 검사 칸 표시 밖이라 자리가 커지지 않는다", async () => {
     // 결정 19의 상세는 오지 않습니다.
     render(<PaperPage initialTab="decisions" market="US" />);
     await screen.findByRole("list", { name: "결정 기록" });

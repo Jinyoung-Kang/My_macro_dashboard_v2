@@ -577,7 +577,16 @@ function DecisionDetail({ id, market }: { id: number; market: PaperMarketCode })
   const korea = market === "KR";
   const { data, loading, error, reload } = useApi<PaperDecisionDetailResponse>(endpoints.paper.decision(id));
 
-  if (loading && !data) return <Loading label="결정 상세를 읽는 중…" />;
+  // 읽는 동안의 자리는 옆 검사 칸(목록-검사의 data-side-inspector 안)에서만 화면 높이 이상입니다(QA-1050 — 복기 기록의 QA-1049와 같은 까닭). 내려 읽다가
+  // 다른 결정을 고르면 격자를 머리로 올리는데, 그 직후 검사 칸이 한 줄(126px)로 줄면 격자가 목록 높이까지 줄어 큰 창·줄이 적은 쪽에서 스크롤 범위가
+  // 올린 자리보다 짧아졌습니다(1920×1000에서 500 → 321px로 튀었다 돌아옴). 대화상자 배치는 그 표시 밖이라 한 줄 그대로입니다.
+  if (loading && !data) {
+    return (
+      <div className="in-data-side-inspector:min-h-dvh">
+        <Loading label="결정 상세를 읽는 중…" />
+      </div>
+    );
+  }
   if (error) return <ErrorState message={error} onRetry={reload} />;
   if (!data) return null;
   if (!data.available) return <Callout tone="warn">{data.message ?? "결정 기록을 읽을 수 없습니다."}</Callout>;
