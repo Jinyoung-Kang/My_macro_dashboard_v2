@@ -374,6 +374,48 @@ describe("결정 로그 — 주간 복기", () => {
     expect((await weekLine("2026-10-30")).getAttribute("aria-current")).toBe("true");
   });
 
+  // QA-1049 — 내려 읽다가 '다음'을 누르면 격자를 머리로 올린 직후 새 주를 읽는 동안 검사 칸이 '읽는 중' 한 줄(126px)로 줄어, 스크롤 범위가 올린 자리보다
+  // 짧아지며 브라우저가 스크롤을 잘랐습니다(1440×800에서 567 → 62px — 격자 머리가 64px가 아니라 569px). jsdom에는 배치가 없어 잘림 자체는 재지 못하므로
+  // (브라우저 확인은 docs/qa/2026-12-15-defects.md), 여기서는 고친 꼴만 봅니다: 옆 검사 칸에서 읽는 동안의 자리가 화면 높이 이상(조건 클래스)이고 그 조건의
+  // 표시(data-side-inspector)가 옆 검사 칸에만 있습니다. 수정 전(재현 커밋에서는 it.fails): 표시도 자리 클래스도 없음.
+  it.fails("QA-1049 넓은 화면: 쪽을 넘겨 새 주를 읽는 동안 옆 검사 칸의 '읽는 중' 자리는 화면 높이 이상이다", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      (query: string) =>
+        ({ matches: query === WIDE_SHELL_MEDIA, media: query, addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList,
+    );
+    const weeks = ["2026-10-30", "2026-10-23", "2026-10-16", "2026-10-09", "2026-10-02", "2026-09-25", "2026-09-18"];
+    serve("/api/paper/reviews", () => ({ ...REVIEWS, reviews: weeks.map((weekEnding) => ({ ...REVIEWS.reviews[1], weekEnding })) }));
+    // 여섯째 주(둘째 쪽의 첫 주)의 상세는 오지 않습니다 — 읽는 중이 남습니다.
+    await openReviews();
+    const first = await screen.findByRole("region", { name: "복기 기록 — 2026-10-30 주 복기" });
+    expect(await within(first).findByRole("region", { name: "2026-10-30 주 복기" })).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole("navigation", { name: "복기 기록 쪽" })).getByRole("button", { name: "다음" }));
+    const inspector = await screen.findByRole("region", { name: "복기 기록 — 2026-09-25 주 복기" });
+    const loading = await within(inspector).findByText("복기를 읽는 중…");
+    expect(inspector.hasAttribute("data-side-inspector")).toBe(true);
+    expect(loading.closest("[data-side-inspector]")).toBe(inspector);
+    expect((loading.parentElement as HTMLElement).className).toContain("in-data-side-inspector:min-h-dvh");
+    // 줄을 눌러 다른 주를 읽는 동안도 같은 자리입니다(같은 쪽 — 상세가 오지 않는 일곱째 주).
+    fireEvent.click(await weekLine("2026-09-18"));
+    const second = await screen.findByRole("region", { name: "복기 기록 — 2026-09-18 주 복기" });
+    const again = await within(second).findByText("복기를 읽는 중…");
+    expect((again.parentElement as HTMLElement).className).toContain("in-data-side-inspector:min-h-dvh");
+  });
+
+  it.fails("QA-1049 좁은 화면: 대화상자의 '읽는 중'은 옆 검사 칸 표시 밖이라 자리가 커지지 않는다", async () => {
+    // 2026-10-23 주의 상세는 오지 않습니다.
+    await openReviews();
+    fireEvent.click(await weekLine("2026-10-23"));
+    const dialog = await screen.findByRole("dialog");
+    const loading = await within(dialog).findByText("복기를 읽는 중…");
+    // 같은 조건 클래스이지만 조건(옆 검사 칸 안)이 맞지 않습니다 — 대화상자는 그 표시의 밖에 그려집니다.
+    expect((loading.parentElement as HTMLElement).className).toContain("in-data-side-inspector:min-h-dvh");
+    expect(loading.closest("[data-side-inspector]")).toBeNull();
+    expect(document.querySelector("[data-side-inspector]")).toBeNull();
+  });
+
   it("다섯 주 이하면 쪽 단추가 없다", async () => {
     await openReviews();
     await weekLine("2026-10-30");
