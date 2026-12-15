@@ -22,6 +22,7 @@ import {
   PAPER_SOURCES,
 } from "@/lib/paper";
 import type { PaperMarketCode } from "@/lib/paperMarket";
+import { PAPER_LIST_PAGE_SIZE } from "@/lib/paperTimeline";
 import type { PaperNoteCreateResult, PaperNotesResponse, PaperOkResult, PaperSettingsResponse } from "@/lib/types";
 import { PaperBadge } from "./PaperBadge";
 
@@ -185,9 +186,13 @@ export function NotesSection({ startDate, market = "US" }: { startDate: string |
         {notes.error && <ErrorState message={notes.error} onRetry={notes.reload} />}
         {data && !data.available && <Callout tone="warn">{data.message ?? "메모를 읽을 수 없습니다."}</Callout>}
         {data?.available && (
-          // 목록-검사(작업대 P6 — 명세 §7-1 '메모: 목록-검사'): 줄 = 번호·종류·상태·제목(과 기준일·만료일), 고르면 검사 칸(틀 32rem부터 옆 15rem, 좁은 화면은
+          // 목록-검사(작업대 P6 — 명세 §7-1 '메모: 목록-검사'): 줄 = 번호·종류·상태·제목(과 기준일·만료일), 고르면 검사 칸(틀 48rem부터 오른쪽 넓은 칸, 좁은 화면은
           // 위쪽 대화상자 — 첫 포커스 제목)에 속성·본문·보관 단추와 그 화면 안 확인 상자, 보관 결과·오류 알림(QA-812 — 목록 아래에 두면 좁은 배치에서
           // 대화상자 밖 덮개 뒤라 보이지도 들리지도 않았음). 보관을 보내는 동안은 대화상자를 닫지 못합니다(결과를 볼 칸이 사라지지 않게 — QA-766과 같은 규칙).
+          // 2026-12-16(사용자 결정 — 결정 기록·제안 목록과 같은 방식): 넓은 검사 칸(inspectorWidth "wide")에 다섯 건씩 쪽으로 나누고(pageSize) 넓은 배치에서 왼쪽 묶음을
+          // 위쪽에 붙입니다(stickyList — 내려 읽다 다른 메모를 고르면 격자를 머리로 올려 새 메모를 머리부터). 예전 좁은 검사 칸(15rem — 본문 폭 214px)은 긴 방법론
+          // 메모가 목록보다 길어져(10,158자가 15,280px) 검사 칸이 스크롤을 따라 붙지 못했고, 목록 아래쪽 줄을 고르면 본문 중간부터 보였습니다(운영에서 잼 —
+          // 3,686자 메모의 머리가 화면 위 2,136px 밖). 쪽 단추는 고름을 풀고, 보관으로 줄이 빠져도 보던 쪽은 그대로입니다.
           <MasterDetail<NoteRow>
             label="메모"
             items={rows}
@@ -232,8 +237,11 @@ export function NotesSection({ startDate, market = "US" }: { startDate: string |
                 ) : null}
               />
             )}
+            inspectorWidth="wide"
             dialogFocus="title"
             dialogDismissible={!archive.busy}
+            pageSize={PAPER_LIST_PAGE_SIZE}
+            stickyList
             count={(count) => `${count.toLocaleString("ko-KR")}건`}
             emptyText={shownExpired ? "메모가 없습니다." : "유효한 메모가 없습니다 — 만료한 메모는 위 '만료한 메모도 보기'로 봅니다."}
             inspectorHint="메모를 고르면 이 칸에 본문과 보관 단추를 보입니다(j/k·↑↓로 옮김)."
