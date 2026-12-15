@@ -110,6 +110,8 @@ export function TimelineSkeleton({ rows, label = "불러오는 중" }: { rows: n
  * - 작업대 P6 선택 prop(목록-검사에 그대로 넘김 — 기본값이면 위 동작 그대로): `groupBy`(날짜 묶음 머리 — 거래일 등, 이어진 같은 key를 한 묶음으로,
  *   `groupHeadingLevel` 기본 4), `inspectorWidth="wide"`(틀 48rem부터 왼쪽 목록 + 오른쪽 넓은 검사 칸), `dialogFocus="title"`(대화상자 첫 포커스를 제목에),
  *   `revealSelectedInDialog`(대화상자 배치에서 부르는 쪽이 바꾼 고름을 대화상자로 엶).
+ * - 2026-12-15 선택 prop(목록-검사에 그대로 넘김): `listFooter`·`stickyList`(붙는 왼쪽 묶음 — 높이 한도 안에서 목록만 스크롤)·`pageSize`(그 줄 수씩 쪽으로 —
+ *   쪽은 고른 줄·열린 대화상자의 줄을 따라가고, 쪽 단추는 고름을 풂).
  * - 데이터 영역이라 강조 파랑을 쓰지 않습니다(종류 태그는 중립·의도 톤, 고른 줄은 잉크 막대 — 데이터 칸 강조색 금지 목록).
  */
 export function Timeline({
@@ -131,6 +133,7 @@ export function Timeline({
   revealSelectedInDialog,
   listFooter,
   stickyList,
+  pageSize,
 }: {
   /** 목록 이름(ul aria-label) — 예 '판정 기록'. */
   label: string;
@@ -154,6 +157,8 @@ export function Timeline({
   listFooter?: ReactNode;
   /** 옆 검사 칸 배치에서 왼쪽 묶음을 위쪽에 붙임(짧은 목록에만) — 목록-검사에 그대로 넘깁니다. */
   stickyList?: boolean;
+  /** 주면 목록을 그 줄 수씩 쪽으로 나눕니다(쪽을 넘기면 고름을 풂 — 부르는 쪽이 null을 받아들여야 함) — 목록-검사에 그대로 넘깁니다. */
+  pageSize?: number;
 }): JSX.Element {
   return (
     <MasterDetail<TimelineEntry>
@@ -178,6 +183,7 @@ export function Timeline({
       revealSelectedInDialog={revealSelectedInDialog}
       listFooter={listFooter}
       stickyList={stickyList}
+      pageSize={pageSize}
     />
   );
 }

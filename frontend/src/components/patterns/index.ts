@@ -27,7 +27,7 @@ export {
 } from "./InspectorFrame";
 export { type KpiItem, KpiStrip } from "./KpiStrip";
 export { LogPanel, type LogPanelHeight, type LogPanelTone, type LogPanelWrap } from "./LogPanel";
-export { MasterDetail, type MasterDetailGroup } from "./MasterDetail";
+export { MasterDetail, type MasterDetailGroup, scrollStuckListToHead } from "./MasterDetail";
 export { type PropertyItem, PropertyList } from "./PropertyList";
 export { RangeTabs } from "./RangeTabs";
 export { ReadingGuide } from "./ReadingGuide";

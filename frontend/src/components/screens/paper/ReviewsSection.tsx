@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { DataTable, InspectorSubheading, type PropertyItem, PropertyList, Timeline, type TimelineEntry } from "@/components/patterns";
+import { DataTable, InspectorSubheading, type PropertyItem, PropertyList, scrollStuckListToHead, Timeline, type TimelineEntry } from "@/components/patterns";
 import { Pager } from "@/components/Pager";
 import { Button, Callout, ErrorState, Freshness, Loading, Panel } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
@@ -104,16 +104,13 @@ export function ReviewsSection({
   const rows = reviewTimelineEntries(reviews);
   // 다섯 주씩 — 쪽은 고른 주의 자리로 정하고(따로 쥐지 않음), 쪽 단추는 그 쪽의 첫 주를 고릅니다(lib/paperTimeline reviewTimelinePage).
   const paged = reviewTimelinePage(rows, week);
-  // 주·쪽을 사용자가 고를 때 — 긴 복기 본문을 내려 읽던 중이면(붙어 있는 목록이 틀의 머리보다 아래) 새 본문이 처음부터 보이게 틀의 머리로 올립니다.
-  // 스크롤하지 않았으면(목록이 제자리) 아무것도 하지 않습니다. 대화상자 배치(목록이 붙지 않음)도 그대로입니다.
+  // 주·쪽을 사용자가 고를 때 — 긴 복기 본문을 내려 읽던 중이면(붙어 있는 목록이 제자리보다 아래) 새 본문이 처음부터 보이게 목록-검사 격자의 머리로 올립니다
+  // (목록-검사와 같은 함수 — 줄을 누르는 길은 목록-검사가 이미 올리고, 여기서는 이 화면이 그리는 쪽 단추의 길을 맡습니다). 스크롤하지 않았으면
+  // (목록이 제자리) 아무것도 하지 않습니다. 대화상자 배치(목록이 붙지 않음)도 그대로입니다. 내용이 바뀌기 전에 부릅니다.
   const recordsRef = useRef<HTMLDivElement>(null);
   const pickWeek = (key: string) => {
+    scrollStuckListToHead(recordsRef.current);
     setPicked(key);
-    const frame = recordsRef.current;
-    const listTop = frame?.querySelector("[data-master-list]")?.getBoundingClientRect().top;
-    if (frame && listTop !== undefined && listTop - frame.getBoundingClientRect().top > 1 && typeof frame.scrollIntoView === "function") {
-      frame.scrollIntoView({ block: "start" });
-    }
   };
   const runView = run.result ? reviewRunResultView(run.result) : null;
   const note = latestReviewNote(list.data?.latestWeekEnding, list.data?.latestOpensAtKst, reviews)
@@ -168,8 +165,8 @@ export function ReviewsSection({
         subtitle="주마다 한 건(같은 주에 다시 돌아도 새로 만들지 않음). 다섯 주씩 나눠 보이고, 주를 고르면 그 주의 판정 표·반복 오류·제안을 봅니다."
         source={source}
       >
-        {/* 틀의 위쪽 여백(scroll-margin)은 붙은 목록의 자리와 같습니다 — 내려 읽다가 다른 주를 고르면 이 자리로 올립니다(pickWeek). */}
-        <div ref={recordsRef} className="scroll-mt-[calc(var(--section-strip-h,0px)+1rem)]">
+        {/* 내려 읽다가 다른 주를 고르면 이 안의 목록-검사 격자를 머리로 올립니다(pickWeek — 위쪽 여백은 목록-검사가 격자에 둠). */}
+        <div ref={recordsRef}>
           <ReviewTimeline
             rows={paged.rows}
             week={week}

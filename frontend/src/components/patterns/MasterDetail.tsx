@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { Pager } from "@/components/Pager";
 import { Dialog } from "@/components/ui/Dialog";
 import { FOCUS_RING, SELECTED_BAR } from "@/components/ui/classes";
 import { useSideBySide } from "@/hooks/useSideBySide";
@@ -46,6 +47,35 @@ const LAYOUT = {
     panel: "@min-[48rem]:sticky @min-[48rem]:top-[calc(var(--section-strip-h,0px)+1rem)]",
   },
 } as const;
+
+/**
+ * 붙는 왼쪽 묶음(`stickyList` — 옆 검사 칸 배치에서만)의 높이 한도와 그 안 목록의 스크롤. 한도 = 창 높이 − 상단바 48px − 붙는 자리 16px − 아래 여백 16px(5rem —
+ * 긴 화면 목차의 세로 목록 COLUMN_SCROLL과 같은 셈) − 목차 가로 줄(--section-strip-h). 묶음이 그보다 길면(요약이 긴 결정 줄 — 다섯 줄이 1,400~1,900px)
+ * 목록만 그 안에서 스크롤하고 아래 덧붙임(쪽 단추)은 늘 보입니다. 목록 끝에서 휠은 본문으로 이어집니다(overscroll-contain을 두지 않음 — 왼쪽 칸 위에서
+ * 휠이 멈추지 않게). 스크롤 상자는 가로로도 자르므로 줄의 포커스 링(바깥 2px + 간격 2px)이 잘리지 않게 안쪽 여백 4px + 같은 크기의 음수 바깥 여백.
+ */
+const STICKY_PANE = "flex max-h-[calc(100dvh-5rem-var(--section-strip-h,0px))] flex-col";
+const STICKY_PANE_LIST = "-m-1 min-h-0 overflow-y-auto p-1";
+/**
+ * 붙는 묶음을 쓰는 목록의 격자 — 고르거나 쪽을 넘길 때 올리는 자리. 틀이 아니라 격자입니다: 틀에는 격자 위에 개수 줄(20px)이 있을 수 있어, 틀을 올리면
+ * 묶음이 붙는 자리보다 그만큼 아래에 놓여 높이 한도를 채운 묶음의 아래 끝(쪽 단추)이 화면을 넘습니다(1440×800 프레임 제안 — 4px, QA 스택에서 잼).
+ * 격자를 올리면 묶음은 붙어 있던 그 자리 그대로입니다(목록은 움직이지 않고 검사 내용만 머리부터). 위쪽 여백은 16px뿐입니다: 목차 가로 줄이 보이는 화면은
+ * 스크롤 상자가 그 줄 높이만큼 위쪽 스크롤 여백(scroll-padding-top — globals.css QA-643)을 이미 두므로, 둘을 더하면 붙는 자리(줄 아래 16px)와 같습니다.
+ */
+const STICKY_GRID = "scroll-mt-4";
+
+/**
+ * 붙어 있는 왼쪽 묶음(`stickyList`)의 격자를 머리로 올립니다 — 긴 검사 내용을 내려 읽다가 다른 줄을 고르거나 쪽을 넘길 때, 새 내용을 머리부터 보이게.
+ * 묶음이 붙어 있을 때만(묶음의 위가 격자의 위보다 아래) 움직입니다 — 맨 위에서 고를 때는 그대로. 내용이 바뀌기 전에(누른 그 차례에) 부릅니다:
+ * 바뀐 뒤에는 짧아진 문서에 스크롤이 먼저 당겨져 붙어 있었는지를 알 수 없습니다. `frame`은 목록-검사의 틀이나 그것을 감싼 요소
+ * (부르는 쪽이 쪽 단추를 따로 그리는 복기 기록)이고, 올리는 것은 그 안의 격자입니다(STICKY_GRID). jsdom에는 scrollIntoView가 없어 있을 때만 부릅니다.
+ */
+export function scrollStuckListToHead(frame: HTMLElement | null): void {
+  const pane = frame?.querySelector("[data-master-list]") ?? null;
+  const grid = pane?.parentElement ?? null;
+  if (pane === null || grid === null || typeof grid.scrollIntoView !== "function") return;
+  if (pane.getBoundingClientRect().top - grid.getBoundingClientRect().top > 1) grid.scrollIntoView({ block: "start" });
+}
 
 /** 날짜 묶음(`groupOf`) 하나 — 이어진 같은 key의 줄. key가 null이면 묶음 없이 목록에 바로 둡니다. */
 export type MasterDetailGroup = { key: string; label: string; dateTime?: string };
@@ -103,7 +133,16 @@ const GROUP_HEADING = "px-3 pb-1 text-xs font-semibold tabular-nums text-text-2"
  * - `listFooter`: 목록 아래, 같은 왼쪽 칸에 그리는 것(쪽 단추 등). 목록과 한 묶음(div)이 됩니다.
  * - `stickyList`: 옆 검사 칸 배치에서 그 왼쪽 묶음(목록 + `listFooter`)을 스크롤 영역 위쪽에 붙입니다(검사 칸과 같은 자리 — --section-strip-h 아래 16px).
  *   검사 내용이 화면보다 훨씬 긴 목록(주간 복기 — 수천 px)에서 내려 읽는 동안 목록이 화면 밖으로 올라가 왼쪽 칸이 비지 않게. 목록이 짧을 때(쪽으로 나눈 몇 줄)만 씁니다 —
- *   화면보다 긴 목록을 붙이면 아래쪽 줄에 닿지 못합니다.
+ *   묶음에는 화면 높이 한도가 있어(STICKY_PANE) 그보다 길면 목록만 그 안에서 스크롤하고 아래 덧붙임·쪽 단추는 늘 보입니다. 붙어 있는 동안 줄을 고르거나
+ *   고름을 풀면(누르기·j/k·Esc) 격자를 머리로 올립니다(scrollStuckListToHead) — 부르는 쪽이 고름을 바꾸는 길(자기 쪽 단추)은 부르는 쪽이 같은 함수를 부릅니다.
+ *   고른 줄이 그 스크롤 상자 밖이면(다른 화면에서 넘어온 고름) 상자 안에서만 굴려 보이게 합니다.
+ * - `pageSize`(결정 기록·프레임 제안 — 같은 날 사용자 요청): 목록을 그 줄 수씩 쪽으로 나누고 목록 아래 같은 왼쪽 칸에 쪽 단추(공용 Pager — 이름 '{목록 이름} 쪽',
+ *   한 쪽뿐이면 없음)를 그립니다. 줄은 모두 넘겨받습니다 — `count`는 전체 수이고, 줄 키(j/k·Home·End)·Tab 정지점·빠진 줄의 포커스(QA-940)는 보이는 쪽 안에서 봅니다.
+ *   쪽은 <b>닻이 있으면 그 줄의 쪽</b>입니다 — 옆 검사 칸 배치는 고른 줄, 대화상자 배치는 열린 대화상자의 줄. 그래서 부르는 쪽이 바꾼 고름(다른 화면에서 넘어온
+ *   제안 — `revealSelectedInDialog` 포함)과 다시 읽기로 밀린 줄을 쪽이 따라가고, 읽던 검사 내용·대화상자가 쪽 밖으로 빠져 닫히지 않습니다. 닻이 없으면 마지막으로
+ *   보인 쪽(범위를 넘으면 마지막 쪽)입니다. 쪽 단추는 쪽만 옮기고 고름을 풉니다(`onSelectedKeyChange(null)` — 옆 검사 칸은 안내 글로) — 첫 줄을 저절로 고르지
+ *   않아 검사 내용을 읽는 요청이 쪽을 넘길 때 나가지 않고, 대화상자 배치에서 대화상자가 저절로 열리지 않습니다. 그래서 부르는 쪽은 null을 받아들여야 합니다
+ *   (null을 첫 줄로 되돌리는 화면 — 복기 기록 — 은 `listFooter`에 자기 쪽 단추를 둡니다). 다른 목록으로 바뀌면(계좌 바꿈) 부르는 쪽이 key로 새로 그려 첫 쪽부터.
  */
 export function MasterDetail<T>({
   label,
@@ -128,6 +167,7 @@ export function MasterDetail<T>({
   dialogDismissible = true,
   listFooter,
   stickyList = false,
+  pageSize,
 }: {
   /** 목록 이름(ul aria-label) — 예 '상위 보유 종목'. */
   label: string;
@@ -166,6 +206,8 @@ export function MasterDetail<T>({
   listFooter?: ReactNode;
   /** 옆 검사 칸 배치에서 왼쪽 묶음(목록 + listFooter)을 스크롤 영역 위쪽에 붙입니다 — 짧은 목록에만. */
   stickyList?: boolean;
+  /** 주면 목록을 그 줄 수씩 쪽으로 나눕니다(쪽 단추는 목록 아래 같은 칸). 쪽을 넘기면 고름을 풉니다 — 부르는 쪽이 null을 받아들여야 합니다. */
+  pageSize?: number;
 }): JSX.Element {
   const wide = useWideShell();
   const Heading = headingLevel === 2 ? "h2" : headingLevel === 4 ? "h4" : "h3";
@@ -185,19 +227,40 @@ export function MasterDetail<T>({
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const inspectorRef = useRef<HTMLElement>(null);
   const emptyRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  // 쪽(pageSize) — 닻(고른 줄·열린 대화상자의 줄)이 없을 때 보일 쪽. 아래 effect가 보이는 쪽을 따라 적어, 닻이 사라져도(Esc·대화상자 닫기) 쪽이 그대로입니다.
+  const [heldPage, setHeldPage] = useState(1);
 
-  const keys = items.map(itemKey);
+  const allKeys = items.map(itemKey);
   const chosen = selectedKey !== undefined ? selectedKey : ownSelected;
-  const known = chosen !== null && keys.includes(chosen) ? chosen : null;
-  const autoKey = inline && autoSelectFirst && !autoOff && keys.length > 0 ? keys[0] : null;
+  const known = chosen !== null && allKeys.includes(chosen) ? chosen : null;
+  const autoKey = inline && autoSelectFirst && !autoOff && allKeys.length > 0 ? allKeys[0] : null;
   // 옆 검사 칸의 고른 줄(검사 칸에 보이는 줄). 대화상자로 여는 배치에는 고른 줄이 없습니다.
   const current = inline ? (known ?? autoKey) : null;
-  const currentItem = current === null ? null : items[keys.indexOf(current)];
+  // 쪽으로 나누면(pageSize) 닻의 쪽, 닻이 없으면 쥔 쪽 — 아래부터 keys·shown은 보이는 쪽의 줄입니다(나누지 않으면 전체 그대로).
+  const per = pageSize !== undefined && Number.isFinite(pageSize) && pageSize >= 1 ? Math.floor(pageSize) : null;
+  const pages = per === null ? 1 : Math.max(1, Math.ceil(allKeys.length / per));
+  const anchorKey = current ?? (!inline ? dialogKey : null);
+  const anchorIndex = anchorKey === null ? -1 : allKeys.indexOf(anchorKey);
+  const page = per === null ? 1 : anchorIndex >= 0 ? Math.floor(anchorIndex / per) + 1 : Math.min(Math.max(1, heldPage), pages);
+  const pageStart = per === null ? 0 : (page - 1) * per;
+  const shown = per === null ? items : items.slice(pageStart, pageStart + per);
+  const keys = per === null ? allKeys : allKeys.slice(pageStart, pageStart + per);
+  const currentItem = current === null ? null : shown[keys.indexOf(current)];
   const tabStop = current ?? (focusKey !== null && keys.includes(focusKey) ? focusKey : null) ?? keys[0] ?? null;
   const dialogIndex = !inline && dialogKey !== null ? keys.indexOf(dialogKey) : -1;
-  const dialogItem = dialogIndex >= 0 ? items[dialogIndex] : null;
+  const dialogItem = dialogIndex >= 0 ? shown[dialogIndex] : null;
+  useEffect(() => {
+    if (per !== null && heldPage !== page) setHeldPage(page);
+  }, [per, heldPage, page]);
+
+  // 붙어 있는 왼쪽 묶음의 격자를 머리로(위 scrollStuckListToHead) — 고름·쪽이 바뀌기 전, 누른 그 차례에.
+  const headIfStuck = () => {
+    if (inline && stickyList) scrollStuckListToHead(frameRef.current);
+  };
 
   const select = (key: string | null) => {
+    headIfStuck();
     setAutoOff(true);
     if (selectedKey === undefined) setOwnSelected(key);
     onSelectedKeyChange?.(key);
@@ -205,8 +268,10 @@ export function MasterDetail<T>({
 
   // 부르는 쪽이 바꾼 고름을 대화상자로 보이기(revealSelectedInDialog) — 마지막으로 본 키(같은 키로는 한 번만). 옆 칸 배치에서도 적어 두어, 그 키를 옆 칸에서
   // 본 뒤 좁아질 때 대화상자가 저절로 열리지 않게 합니다. 키의 줄이 아직 없으면(자료를 읽는 중) 적지 않고 줄이 생길 때 엽니다.
+  // 줄이 있는지는 전체 줄로 봅니다(쪽으로 나눠도 다른 쪽의 줄을 엶 — 대화상자의 줄이 닻이라 쪽이 따라감).
   const revealed = useRef<string | null>(null);
   const keyList = keys.join("\n");
+  const allKeyList = allKeys.join("\n");
   useEffect(() => {
     if (!revealSelectedInDialog) return;
     const key = selectedKey ?? null;
@@ -214,10 +279,36 @@ export function MasterDetail<T>({
       revealed.current = null;
       return;
     }
-    if (revealed.current === key || !keyList.split("\n").includes(key)) return;
+    if (revealed.current === key || !allKeyList.split("\n").includes(key)) return;
     revealed.current = key;
     if (!inline) setDialogKey(key);
-  }, [revealSelectedInDialog, selectedKey, keyList, inline]);
+  }, [revealSelectedInDialog, selectedKey, allKeyList, inline]);
+
+  // 쪽이 바뀌면 붙는 묶음 안 목록의 스크롤을 맨 위로, 고른 줄이 그 스크롤 상자 밖이면(다른 화면에서 넘어온 고름 — 긴 줄의 쪽) 상자 안에서만 굴려 보이게 합니다.
+  // 본문은 굴리지 않습니다(scrollIntoView를 쓰지 않음 — 부르는 쪽이 그 절로 옮기는 스크롤과 겹치지 않게). 스크롤 상자가 아닌 목록(한도 안)은 아무 일도 없습니다.
+  const shownPage = useRef(page);
+  useLayoutEffect(() => {
+    const pane = listRef.current;
+    if (pane === null) return;
+    if (shownPage.current !== page) {
+      shownPage.current = page;
+      pane.scrollTop = 0;
+    }
+    if (!inline || !stickyList || current === null) return;
+    const button = buttons.current.get(current);
+    if (button === undefined) return;
+    const box = pane.getBoundingClientRect();
+    const rowBox = button.getBoundingClientRect();
+    if (rowBox.top < box.top) pane.scrollTop -= box.top - rowBox.top;
+    else if (rowBox.bottom > box.bottom) pane.scrollTop += Math.min(rowBox.top - box.top, rowBox.bottom - box.bottom);
+  }, [page, current, inline, stickyList]);
+
+  // 쪽 단추 — 쪽만 옮기고 고름을 풉니다(위 설명). 대화상자 배치에는 고른 줄이 없고 대화상자가 열린 동안은 쪽 단추를 누를 수 없습니다(모달).
+  const onPage = (next: number) => {
+    headIfStuck();
+    setHeldPage(next);
+    if (inline && current !== null) select(null);
+  };
 
   // 직전 그리기의 배치(옆 검사 칸인가) — 첫 그리기는 null(바뀐 것으로 치지 않음). effect 안에서만 읽고 씁니다.
   const wasInline = useRef<boolean | null>(null);
@@ -377,7 +468,7 @@ export function MasterDetail<T>({
   let list: ReactNode;
   if (hasPlaceholder) {
     list = <div className="min-w-0">{placeholder}</div>;
-  } else if (items.length === 0) {
+  } else if (shown.length === 0) {
     // 안내 글은 낱말 사이에서 꺾습니다(공용 글 부품의 break-keep 규약 — 공백 없는 긴 글은 비상으로 꺾음, QA-661).
     // 줄이 모두 빠졌을 때 포커스를 받을 목록 머리(QA-940) — Tab 차례에는 없음(tabIndex -1).
     list = (
@@ -405,7 +496,7 @@ export function MasterDetail<T>({
             aria-expanded={inline ? undefined : dialogKey === key}
             onClick={(event) => onRowClick(key, event)}
             onFocus={() => setFocusKey(key)}
-            className={`${ROW} ${index === items.length - 1 ? ROW_LAST : ROW_LINED} ${isCurrent ? "bg-surface-2" : ""}`.trim()}
+            className={`${ROW} ${index === shown.length - 1 ? ROW_LAST : ROW_LINED} ${isCurrent ? "bg-surface-2" : ""}`.trim()}
           >
             {isCurrent ? <span aria-hidden="true" className={SELECTED_BAR} /> : null}
             <span className="min-w-0 flex-1">{renderItem(item)}</span>
@@ -414,11 +505,17 @@ export function MasterDetail<T>({
       );
     };
     list = (
-      <ul aria-label={label} {...{ [SHELL_LIST_ATTR]: "" }} onKeyDown={onListKeyDown} className="flex min-w-0 flex-col">
+      <ul
+        ref={listRef}
+        aria-label={label}
+        {...{ [SHELL_LIST_ATTR]: "" }}
+        onKeyDown={onListKeyDown}
+        className={`flex min-w-0 flex-col ${inline && stickyList ? STICKY_PANE_LIST : ""}`.trim()}
+      >
         {groupOf
-          ? groupRuns(items, groupOf).flatMap((run, runIndex) => {
+          ? groupRuns(shown, groupOf).flatMap((run, runIndex) => {
               // 묶음 없는 줄(null)은 바깥 목록에 바로, 묶음은 머리(id) + 그 머리를 이름으로 하는 목록 — 한 겹 배열로 펼쳐 줄마다 key가 있게.
-              if (run.group === null) return run.indexes.map((index) => row(items[index], index));
+              if (run.group === null) return run.indexes.map((index) => row(shown[index], index));
               const headingId = `${baseId}-group-${run.indexes[0]}`;
               return [
                 <li key={`group-${run.indexes[0]}`} className="min-w-0">
@@ -426,12 +523,12 @@ export function MasterDetail<T>({
                     {run.group.dateTime ? <time dateTime={run.group.dateTime}>{run.group.label}</time> : run.group.label}
                   </GroupHeading>
                   <ul aria-labelledby={headingId} className="flex min-w-0 flex-col">
-                    {run.indexes.map((index) => row(items[index], index))}
+                    {run.indexes.map((index) => row(shown[index], index))}
                   </ul>
                 </li>,
               ];
             })
-          : items.map((item, index) => row(item, index))}
+          : shown.map((item, index) => row(item, index))}
       </ul>
     );
   }
@@ -441,11 +538,13 @@ export function MasterDetail<T>({
       {countText !== null && !hasPlaceholder ? <p className="mb-1 text-xs tabular-nums text-text-2">{countText}</p> : null}
       {/* 두 칸 격자는 검사 칸이 서거나(줄이 있음) 자리표시가 그 자리를 잡을 때만 — 줄이 없으면 검사 칸이 없어 안내 글이 왼쪽 칸에 갇히고 오른쪽 15rem이
           비었습니다(QA-661). 읽는 중·오류 자리표시는 값이 온 뒤의 목록 폭과 같게 두 칸 그대로(QA-651). */}
-      <div className={`grid min-w-0 gap-3 ${inline && (hasPlaceholder || items.length > 0) ? layout.grid : ""}`.trim()}>
-        {hasListFooter || stickyList ? (
-          // 왼쪽 묶음(목록 + 아래 덧붙임) — 붙이면 self-start가 있어야 격자 칸 안에서 붙습니다(검사 칸과 같은 자리 클래스).
-          <div data-master-list="" className={`min-w-0 ${inline && stickyList ? `self-start ${layout.panel}` : ""}`.trim()}>
+      <div className={`grid min-w-0 gap-3 ${inline && (hasPlaceholder || items.length > 0) ? layout.grid : ""} ${inline && stickyList ? STICKY_GRID : ""}`.replace(/\s+/g, " ").trim()}>
+        {hasListFooter || stickyList || per !== null ? (
+          // 왼쪽 묶음(목록 + 쪽 단추·아래 덧붙임) — 붙이면 self-start가 있어야 격자 칸 안에서 붙습니다(검사 칸과 같은 자리 클래스). 붙는 묶음은 높이 한도 안의
+          // 세로 flex라 목록(ul)만 줄어 스크롤하고 쪽 단추는 줄지 않습니다.
+          <div data-master-list="" className={`min-w-0 ${inline && stickyList ? `self-start ${layout.panel} ${STICKY_PANE}` : ""}`.trim()}>
             {list}
+            {per !== null && !hasPlaceholder ? <Pager page={page} pages={pages} onChange={onPage} label={label} /> : null}
             {listFooter}
           </div>
         ) : (
