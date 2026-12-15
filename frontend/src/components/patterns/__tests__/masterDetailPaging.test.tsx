@@ -104,6 +104,11 @@ describe("MasterDetail — 쪽 나누기(pageSize)", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(pageText()).toBe("2/2쪽");
+    // 닫은 뒤에는 닻이 없어 쪽 단추가 다시 쪽을 옮깁니다(닫힌 대화상자의 줄이 쪽을 붙잡지 않고, 대화상자가 다시 열리지도 않음).
+    turn("이전");
+    expect(names()).toEqual(["줄 1", "줄 2", "줄 3", "줄 4", "줄 5"]);
+    expect(pageText()).toBe("1/2쪽");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("옆 검사 칸 배치: 쪽 단추는 고름을 풀고(onSelectedKeyChange(null) — 안내 글) 첫 줄을 저절로 고르지 않는다, Esc로 풀어도 보이던 쪽 그대로", () => {

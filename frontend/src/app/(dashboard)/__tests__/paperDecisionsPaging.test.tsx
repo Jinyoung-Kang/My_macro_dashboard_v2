@@ -176,7 +176,16 @@ describe("결정 기록 — 다섯 건씩 쪽으로, 왼쪽 묶음은 위쪽에 
     expect(detailReads()).toEqual([]);
 
     fireEvent.click(list().querySelector('button[data-item-key="15"]') as HTMLButtonElement);
-    expect(await screen.findByRole("dialog", { name: "2026-12-07 정기" })).toBeTruthy();
+    const dialog = await screen.findByRole("dialog", { name: "2026-12-07 정기" });
+    expect(detailReads()).toEqual(["/api/paper/decisions/15"]);
+
+    // 닫은 뒤에도 쪽 단추가 쪽을 옮깁니다 — 닫힌 결정이 쪽을 붙잡지 않고, 대화상자가 다시 열리거나 상세를 다시 읽지 않습니다.
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(pageText()).toBe("2/2쪽");
+    turn("이전");
+    expect(keys()).toEqual(["20", "19", "18", "17", "16"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(detailReads()).toEqual(["/api/paper/decisions/15"]);
   });
 
