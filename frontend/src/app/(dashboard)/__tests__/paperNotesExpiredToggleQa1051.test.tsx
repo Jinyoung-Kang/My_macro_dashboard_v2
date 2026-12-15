@@ -57,7 +57,7 @@ afterEach(() => {
 });
 
 describe("QA-1051 — '만료한 메모도 보기'를 눌러 다시 읽는 동안 앞 목록을 그대로 둔다", () => {
-  it.fails("읽는 동안 목록·고른 메모의 검사 칸·기준일 안내가 그대로이고, 응답이 오면 만료한 메모 줄이 더해지며 고름이 남는다", async () => {
+  it("읽는 동안 목록·고른 메모의 검사 칸·기준일 안내가 그대로이고, 응답이 오면 만료한 메모 줄이 더해지며 고름이 남는다", async () => {
     render(<NotesSection startDate="2026-10-23" />);
     const list = await screen.findByRole("list", { name: "메모" });
     fireEvent.click(within(list).getAllByRole("button")[0]);

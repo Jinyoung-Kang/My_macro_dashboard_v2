@@ -53,6 +53,20 @@ export function NotesSection({ startDate, market = "US" }: { startDate: string |
   const korea = market === "KR";
   const [includeExpired, setIncludeExpired] = useState(false);
   const notes = useApi<PaperNotesResponse>(endpoints.paper.market(market).notes(includeExpired));
+  // '만료한 메모도 보기'를 바꾸면 목록 주소가 바뀌어 읽기 훅이 값을 비웁니다(새 라벨 아래 옛 숫자를 막는 규칙). 여기서는 같은 목록의 거르기만 바뀌므로 새 응답이 올
+  // 때까지 마지막 응답을 그대로 그립니다(QA-1051) — 비운 채로 두면 목록-검사가 '메모를 읽는 중…' 한 줄로 내려갔다 다시 그려져 읽던 메모의 고름이 풀리고, 문서가
+  // 줄어 큰 창에서는 내려 둔 화면이 읽는 동안 위로 당겨졌습니다(1920×1000 — 150px → 25px → 150px). 쥐는 것은 응답 전체입니다(기준일 안내·한국 사유도 같은
+  // 응답에서 나옴). 다른 시장의 응답은 쓰지 않고, 새 주소의 읽기가 실패하면 내립니다 — 체크된 상자 아래 옛 목록이 '만료 포함'으로 읽히지 않게(다시 시도는 '읽는 중').
+  const [held, setHeld] = useState<{ market: PaperMarketCode; includeExpired: boolean; data: PaperNotesResponse } | null>(null);
+  useEffect(() => {
+    if (notes.data) setHeld({ market, includeExpired, data: notes.data });
+    else if (notes.error) setHeld(null);
+  }, [notes.data, notes.error, market, includeExpired]);
+  const carried = notes.data === null && notes.error === null && !notes.unauthorized && held !== null && held.market === market ? held : null;
+  /** 그릴 응답 — 지금 주소의 값, 없으면(다시 읽는 동안) 쥐고 있던 앞 응답. */
+  const data = notes.data ?? carried?.data ?? null;
+  /** 그린 목록이 만료한 메모를 포함하는지 — 읽는 동안은 체크 상자가 아니라 그려진 목록의 값입니다(빈 목록 글). */
+  const shownExpired = carried !== null ? carried.includeExpired : includeExpired;
   const settings = useApi<PaperSettingsResponse>(endpoints.paper.settings);
   const [draft, setDraft] = useState<NoteDraft>(EMPTY_NOTE_DRAFT);
   const [confirmingArchive, setConfirmingArchive] = useState<number | null>(null);
@@ -68,11 +82,11 @@ export function NotesSection({ startDate, market = "US" }: { startDate: string |
   );
 
   const check = noteDraftCheck(draft);
-  const referenceDate = notes.data?.available ? notes.data.referenceDate ?? null : null;
+  const referenceDate = data?.available ? data.referenceDate ?? null : null;
   const created = create.result ? noteCreateResultView(create.result, referenceDate) : null;
   const expiryHint = noteExpiryHint(settings.data?.available ? settings.data.body : null, market);
-  const referenceReason = korea && notes.data?.available ? notes.data.referenceDateReason ?? null : null;
-  const dormantReason = korea && notes.data?.available ? notes.data.dormantReason ?? null : null;
+  const referenceReason = korea && data?.available ? data.referenceDateReason ?? null : null;
+  const dormantReason = korea && data?.available ? data.dormantReason ?? null : null;
 
   const edit = (change: Partial<NoteDraft>) => setDraft((current) => ({ ...current, ...change }));
   const submit = async () => {
@@ -95,7 +109,7 @@ export function NotesSection({ startDate, market = "US" }: { startDate: string |
     setConfirmingArchive(null);
   };
 
-  const rows = notes.data?.available ? noteRows(notes.data.notes) : [];
+  const rows = data?.available ? noteRows(data.notes) : [];
   const confirmingRow = rows.find((row) => row.id === confirmingArchive) ?? null;
   // 화면 안 확인 상자를 열면 '취소'로 포커스합니다(검사 칸·대화상자 안 — 공용 확인 창 규칙: 실수로 Enter를 눌러도 DELETE가 나가지 않게, 확인 글은 그 단추의
   // 설명으로 읽힘 — QA-767).
@@ -151,7 +165,7 @@ export function NotesSection({ startDate, market = "US" }: { startDate: string |
       >
         <p className="mb-3 text-xs leading-relaxed text-text-3">
           {notesIntro(startDate, market)}
-          {notes.data?.available && notes.data.referenceDate ? ` 유효 여부는 ${notes.data.referenceDate} 기준(서버 판정)입니다.` : ""}
+          {data?.available && data.referenceDate ? ` 유효 여부는 ${data.referenceDate} 기준(서버 판정)입니다.` : ""}
         </p>
         {referenceReason && (
           <div className="mb-3">
@@ -167,10 +181,10 @@ export function NotesSection({ startDate, market = "US" }: { startDate: string |
             한국 계좌가 쉬는 동안에도 메모는 쓸 수 있습니다(글일 뿐) — 한국 결정이 돌기 시작하면 그 거래일에 유효한 메모가 실립니다.
           </p>
         )}
-        {notes.loading && !notes.data && <Loading label="메모를 읽는 중…" />}
+        {notes.loading && !data && <Loading label="메모를 읽는 중…" />}
         {notes.error && <ErrorState message={notes.error} onRetry={notes.reload} />}
-        {notes.data && !notes.data.available && <Callout tone="warn">{notes.data.message ?? "메모를 읽을 수 없습니다."}</Callout>}
-        {notes.data?.available && (
+        {data && !data.available && <Callout tone="warn">{data.message ?? "메모를 읽을 수 없습니다."}</Callout>}
+        {data?.available && (
           // 목록-검사(작업대 P6 — 명세 §7-1 '메모: 목록-검사'): 줄 = 번호·종류·상태·제목(과 기준일·만료일), 고르면 검사 칸(틀 32rem부터 옆 15rem, 좁은 화면은
           // 위쪽 대화상자 — 첫 포커스 제목)에 속성·본문·보관 단추와 그 화면 안 확인 상자, 보관 결과·오류 알림(QA-812 — 목록 아래에 두면 좁은 배치에서
           // 대화상자 밖 덮개 뒤라 보이지도 들리지도 않았음). 보관을 보내는 동안은 대화상자를 닫지 못합니다(결과를 볼 칸이 사라지지 않게 — QA-766과 같은 규칙).
@@ -221,7 +235,7 @@ export function NotesSection({ startDate, market = "US" }: { startDate: string |
             dialogFocus="title"
             dialogDismissible={!archive.busy}
             count={(count) => `${count.toLocaleString("ko-KR")}건`}
-            emptyText={includeExpired ? "메모가 없습니다." : "유효한 메모가 없습니다 — 만료한 메모는 위 '만료한 메모도 보기'로 봅니다."}
+            emptyText={shownExpired ? "메모가 없습니다." : "유효한 메모가 없습니다 — 만료한 메모는 위 '만료한 메모도 보기'로 봅니다."}
             inspectorHint="메모를 고르면 이 칸에 본문과 보관 단추를 보입니다(j/k·↑↓로 옮김)."
           />
         )}
