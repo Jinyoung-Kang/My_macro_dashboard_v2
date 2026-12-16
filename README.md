@@ -58,6 +58,7 @@ git clone https://github.com/Jinyoung-Kang/My_macro_dashboard_v2.git
 cd My_macro_dashboard_v2
 
 make setup     # .env 생성 — 내부 토큰·운영자 비밀번호 자동 생성
+               # 그다음 .env의 OWNER_EMAIL에 본인 이메일을 넣습니다 (기본값 없음)
 make up        # 전체 기동 (첫 빌드 5~10분)
 make collect   # 첫 수집 — 해야 화면에 숫자가 찹니다
 ```
@@ -68,6 +69,7 @@ make collect   # 첫 수집 — 해야 화면에 숫자가 찹니다
 | <http://localhost:8082/api/health> | 백엔드 상태 |
 | <http://localhost:8002/docs> | 수집기 API 문서 |
 
+- 운영자 계정은 처음 기동할 때 `.env`의 `OWNER_EMAIL`·`APP_PASSWORD`로 만듭니다. `OWNER_EMAIL`이 비면 화면이 '운영자 계정이 없음'을 안내합니다.
 - 로컬 화면은 로그인 없이 이 PC에서만 열립니다 — 모든 포트가 `127.0.0.1`에만 열립니다([ADR 0016](docs/adr/0016-local-no-login.md)).
 - 폴더 이름(`My_macro_dashboard_v2`)은 바꾸지 마세요. compose 프로젝트와 DB 볼륨 이름이 됩니다.
 - 차트가 비어 있으면 `make collect-all`로 나머지 수집을 한 번 돌리세요(10분 이상).

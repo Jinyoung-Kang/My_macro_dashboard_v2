@@ -5,7 +5,7 @@
 
 **키가 없어도 수집기는 정상 기동해야 합니다.** 키가 필요한 소스만 건너뛰고,
 무엇이 왜 빠졌는지 /status가 알려 줍니다. 어떤 키가 없으면 무엇이 안 되는지는
-README의 "설정" 표에 있습니다.
+docs/CONFIGURATION.md의 표에 있습니다.
 """
 from __future__ import annotations
 
