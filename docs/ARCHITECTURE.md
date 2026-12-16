@@ -504,3 +504,62 @@ UTC라서 `LocalDate.now()`를 그대로 쓰면 한국 시각 00:00~09:00 사이
 - **들어오는 길은 Tailscale 하나**(비상용 SSH 22 제외). `tailscale serve`는 tailnet 안에서만 듣고(`funnel` 안 씀) HTTPS를 끝낸 뒤 루프백의 caddy로 넘깁니다.
   평문은 서버의 루프백·도커 네트워크에만 있습니다. 허용 출처는 Tailscale 주소(`PUBLIC_ORIGIN`)와 비상용 `http://localhost:8201`입니다.
 - **접속 주소**: caddy가 `X-Forwarded-For`를 접속 주소로 채우고(들어온 값은 믿지 않음) Tomcat이 내부 대역에서 온 그 헤더만 믿습니다 — tailscale serve가 넘긴 요청은 모두 같은 주소로 보여 로그인 지연은 사실상 이메일별입니다.
+
+---
+
+## 10. 기술 스택과 고른 이유
+
+2026-12-16에 README에서 옮긴 표입니다(README에는 줄인 표만 둡니다).
+
+| 영역 | 채택 | 왜 |
+|---|---|---|
+| Frontend | TypeScript · React 19 · Next.js 16 · Tailwind · Recharts · Radix UI(dialog·toast·visually-hidden·dropdown-menu·tooltip) | 여러 화면이 같은 패턴(자산 행·배지·표·차트)을 다시 쓰므로 공용 컴포넌트가 크게 이득. 대화상자·토스트·메뉴·툴팁의 포커스·키보드·ARIA는 Radix에 맡김. 색은 CSS 변수 토큰의 어두운 한 벌(테마 전환 없음 — ADR 0042) |
+| Backend | Java 21 · Spring Boot 4.1 | 모든 계산을 한 계층에 모아 타입과 테스트로 고정 |
+| AI | Claude API (Haiku 5.5, 공식 Java SDK) · NVIDIA · Cerebras · Cloudflare | 수집 원본으로 리포트 생성. 엔진이 실패하면 다음 엔진으로 자동 전환. 모의 매매 Claude 계좌는 같은 SDK의 구조화 출력으로 Sonnet 5.5(설정에서 Haiku 5.5) 한 모델만 부름(전환 없음) |
+| Store | PostgreSQL 16 | 수집기와 API가 다른 프로세스라 파일 공유 불가. JSONB로 저장해 SQL로 질의 |
+| Collector | Python 3.11 · FastAPI · pandas · yfinance · feedparser(RSS 읽기만) · curl_cffi · trafilatura(기사 HTML에서 본문만 — 정보 검색 본문 보기, 받기는 하지 않음) | 금융 데이터 수집·파싱 라이브러리 생태계 |
+| DevOps | Docker Compose · GitHub Actions · Vultr(서울 vhf-2c-4gb) · Tailscale · AWS S3(백업) · Caddy | 네 프로세스를 한 명령으로, 세 언어 테스트를 매 푸시마다. 운영본은 공개 TCP 포트 없이 Tailscale로만 여는 서버 한 대, 24시간([ADR 0023](adr/0023-vultr-deployment.md)) |
+
+**의도적으로 쓰지 않은 것** — Kafka/CDC(하루 수천 건 규모라 브로커가 처리할
+트래픽이 없음), BigQuery/ClickHouse(전체 수백 MB — 2026-11 덤프 약 480MB), 네이티브 앱(같은 기능을 두 벌
+유지해야 함), 쿠버네티스(1인용 로컬 대시보드). 필요해지면 붙일 수 있도록 경계는
+열어 두었습니다.
+
+---
+
+## 11. 폴더 구조 (자세히)
+
+2026-12-16에 README에서 옮긴 것입니다(README에는 줄인 나무만 둡니다).
+
+```
+.
+├── .claude/skills/     Claude Code 프로젝트 스킬 — 배포·QA 측정·main 반영 점검표(원본은 docs/DEVELOPMENT.md를 가리킴)
+├── collector/          Python · FastAPI — 외부 데이터 수집
+│   ├── app/
+│   │   ├── tasks/           수집 태스크(주제별 모듈)·목록(registry)·실행기(runner: 합치기·시간 상한)
+│   │   ├── numbers.py       외부 응답 숫자 해석(모르는 값은 None)
+│   │   ├── catalog.py       데이터셋 이름·신선도 기준 (백엔드와 공유하는 문자열)
+│   │   ├── indicators.py    수집 대상 정의 (티커·FRED 시리즈·COT 자산·기관)
+│   │   ├── equities.py      13F 종목명 → 티커·섹터 매핑표
+│   │   ├── equities_cusip.py 13F CUSIP → 티커 매핑표 (모의 매매 트랙레코드 q30에만)
+│   │   ├── store.py         PostgreSQL 적재
+│   │   └── services/        소스별 수집 로직 (fred·krx·cot·sec13f·radar·…)
+│   └── tests/
+├── backend/            Java · Spring Boot — 계산·판정·REST API
+│   └── src/main/java/com/macrodash/
+│       ├── feature/         기능별 모듈 (컨트롤러 + 서비스: macro·institution·positioning·…)
+│       ├── analytics/       순수 계산 (상관·국면·위험·백테스트·스코어)
+│       ├── store/           저장소 접근, 데이터셋 이름, 신선도
+│       └── support/         공통 도구 (JSON 읽기·파라미터·비밀값 가림)
+├── frontend/           TypeScript · Next.js — 화면
+│   └── src/
+│       ├── app/(dashboard)/ 메뉴별 라우트(새 화면은 그리기만 — 옛 화면은 섹션 파일까지 여기, 4단계에 옮김)
+│       ├── components/      shell(나무 메뉴·상단바(빵부스러기·검색·계정 메뉴)·하위 메뉴 줄·하단 탭) · screens/<탭>(홈·모의매매·검색 상세) · patterns(자산 행·배지·표·KPI 띠·속성 목록·대상 머리·칸 틀·목록-검사) · charts · ui
+│       ├── hooks/           useApi · useUsdKrw · 새로고침 신호
+│       └── lib/             순수 함수 — 포맷·거래소 달력·메뉴 표(nav)·검색·화면 모델·타입
+├── db/migrations/      스키마
+├── deploy/vultr/      Vultr 서버의 앞단 설정(Caddyfile)과 앞단 이미지(caddy.Dockerfile)
+├── docs/               문서
+└── scripts/            setup · update · version · doctor
+    └── vultr/           Vultr 서버: bootstrap(첫 기동) · tailscale-up · deploy(배포 — realtrade-guard 가드 함수) · backup-s3(cron) · restore-check(cron — 주 1회 복원 확인) · reboot-check(cron — disk-check도 부름) · maintenance(cron — 주간 자동 유지보수) · remind(cron — 예약한 날의 할 일 알림, 글은 reminders/) · instance·firewall-pc-ip(PC)
+```
