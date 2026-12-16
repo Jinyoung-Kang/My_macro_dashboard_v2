@@ -270,7 +270,7 @@ make down            # 정지
 │       ├── hooks/           useApi · useUsdKrw · 새로고침 신호
 │       └── lib/             순수 함수 — 포맷·거래소 달력·메뉴 표(nav)·검색·화면 모델·타입
 ├── db/migrations/      스키마
-├── deploy/vultr/      Vultr 서버의 앞단 설정(Caddyfile)
+├── deploy/vultr/      Vultr 서버의 앞단 설정(Caddyfile)과 앞단 이미지(caddy.Dockerfile)
 ├── docs/               문서
 └── scripts/            setup · update · version · doctor
     └── vultr/           Vultr 서버: bootstrap(첫 기동) · tailscale-up · deploy(배포 — realtrade-guard 가드 함수) · backup-s3(cron) · restore-check(cron — 주 1회 복원 확인) · reboot-check(cron — disk-check도 부름) · maintenance(cron — 주간 자동 유지보수) · remind(cron — 예약한 날의 할 일 알림, 글은 reminders/) · instance·firewall-pc-ip(PC)

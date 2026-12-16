@@ -61,7 +61,7 @@
 
 덧붙여 정한 것(구현):
 
-- **이미지 안 OS 패키지 층을 주마다 새로**: 네 Dockerfile이 `ARG OS_PKG_REFRESH`를 참조하는 올림 층을 둔다(backend·frontend `apk upgrade`, collector·browser `apt-get upgrade` —
+- **이미지 안 OS 패키지 층을 주마다 새로**: 네 Dockerfile이 `ARG OS_PKG_REFRESH`를 참조하는 올림 층을 둔다(2026-12-16부터 caddy까지 다섯 — 아래 그날 기록. backend·frontend `apk upgrade`, collector·browser `apt-get upgrade` —
   pip·Chrome 층 뒤라 의존성과 Chrome은 다시 받지 않음). `deploy.sh`가 기본 ISO 주를 넘기고(`CHROME_REFRESH`와 같은 방식), 유지보수는 그날 날짜를 넘겨 토요일마다 새로 만든다.
   값이 비면(로컬·CI) 캐시 그대로다. 2026-11-28 이 PC에서 backend·frontend·collector를 빌드했고, 값만 바꾸면 collector의 pip 층은 캐시를 쓰는 것을 봤다(browser는 CI가 빌드).
 - **실행 계정**: ubuntu 사용자(docker 그룹 — `.env`·`backups/`의 소유자)로 돌고 apt·`tailscale-up.sh`·재부팅만 `sudo -n`(bootstrap이 만든 비밀번호 없는 sudo). root로 부르면 멈춘다
@@ -163,10 +163,21 @@
   레지스트리의 `caddy:2-alpine`이 지금도 11-05에 만든 판이다(12-16 10:35 KST 작업 PC에서 새로 받아 확인 — Alpine 3.24.4·caddy 2.11.9·`libssl3` 3.5.9-r0, 서버의 것과 같은 날짜). 컨테이너 안에서 `apk list --upgradable`은 3.5.10-r0을 보인다(색인만 받아 견줌, 설치하지 않음).
   backend·frontend·postgres는 3.5.10-r0으로 올라 있고 판정이 '확인 필요'로 남은 까닭은 4.x 전용 CVE 둘을 Alpine 추적기가 모르기 때문이다(3.5 계열에는 그 행이 없음).
   닿는 범위: `caddy` 실행 파일은 이 라이브러리에 연결되어 있지 않고(`ldd` 0줄 — 쓰는 것은 `apk`뿐), caddy는 루프백 8201의 평문 HTTP만 받는다(`auto_https off`, TLS는 Tailscale Serve).
-  풀려면 caddy에도 다른 이미지처럼 OS 패키지 층(얇은 Dockerfile의 `apk upgrade` + `OS_PKG_REFRESH`)을 둬야 하고, 이는 12-02의 '기다림'을 바꾸는 새 결정이라 사용자 결정 대기다(12-16 물음 — 그대로 기다리는 것도 선택지).
+  풀려면 caddy에도 다른 이미지처럼 OS 패키지 층(얇은 Dockerfile의 `apk upgrade` + `OS_PKG_REFRESH`)을 둬야 하고, 이는 12-02의 '기다림'을 바꾸는 새 결정이라 사용자에게 물었다(그대로 기다리는 것도 선택지) — 답은 아래 '덧붙임'.
 - 확인 필요 — 공지 73298·72341(Spring, 12-03 — 같은 글 둘): Spring Boot 행 둘(CVE-2026-59414·59411)의 4.1 계열 해결 판이 4.1.3이고 운영 jar가 4.1.3이다 — 이미 고친 판. 셋째 CVE는 Spring LDAP(이 스택에 없음).
   판정이 '확인 필요'인 까닭은 해결 버전 칸("4.1.3, 4.1.2.1(Enterprise)")을 읽지 못해서다(파서를 고칠지는 정하지 않음).
 - 확인 필요 — 공지 73314(Linux 커널, 12-10): Ubuntu 추적기가 아직 열려 있어 올릴 꾸러미가 없다. 도는 커널 6.8.0-155, Livepatch 적용할 것 없음, 재부팅 필요 표시 없음 — 배포판 수정을 기다린다.
 - 호스트 보안 저장소 대기 9개(`sudo` 1.9.15p5-3ubuntu5.24.04.4 → .5, binutils 묶음 8개 2.42-4ubuntu2.11 → .12): 자동 보안 업데이트가 날마다 06시대 UTC에 돌아 올린다(apt 기록 — 12-12·12-13·12-15 모두 `unattended-upgrade`가 설치).
   어제 실행 뒤에 색인에 들어온 것이라 다음 실행(12-16 15:17 KST 무렵)에 맡기고, 같은 날 저녁 배포 때 0인지 본다. 보안 표시가 없는 대기(gnupg 묶음·nftables·tmux·landscape-common·tailscale 1.106.6)는 결정 2단계대로 건드리지 않았다.
+
+### 덧붙임 — caddy 이미지에 OS 패키지 층(사용자 결정 2026-12-16 "층을 두고 올려")
+
+- 결정: caddy도 공식 이미지를 받기만 하지 않고, 그 위에 OS 패키지를 올리는 층 하나를 얹어 서버에서 빌드한다. 12-02 기록의 'caddy 공식 이미지는 새 이미지를 기다림'을 고친다(postgres는 그대로 받기만 한다 — 서버가 지금 받은 판에 3.5.10-r0이 들어 있음).
+- 한 것: `deploy/vultr/caddy.Dockerfile`(`FROM caddy:2-alpine` + `ARG OS_PKG_REFRESH` + `apk upgrade` — 셋뿐, 실행 파일·실행 사용자·명령은 공식 이미지 그대로), `compose.vultr.yml`의 caddy를 `image`에서 `build`로
+  (`image`를 함께 두면 빌드한 이미지가 공식 이미지의 이름을 덮어써서 뺌), `deploy.sh`의 빌드 목록 끝에 caddy(다른 이미지와 같은 `--pull`·`OS_PKG_REFRESH`)·받기는 postgres만. 주간 유지보수는 `deploy.sh --no-fetch`를 그대로 불러 토요일마다 이 층도 새로 만든다.
+- 이 PC에서 확인한 것(12-16, 서버 배포 전): 빌드한 이미지의 `libssl3`·`libcrypto3` 3.5.10-r0(올릴 수 있는 것 0), caddy 2.11.9 실행 파일은 공식 이미지와 같은 해시·같은 파일 권한(`cap_net_bind_service`),
+  서버와 같은 제한(권한 전부 제거 + 그 하나·권한 상승 금지·128 MB)과 운영 Caddyfile로 떠서 요청을 받음(뒤 서비스가 없어 502), `caddy validate` 통과.
+- 시험·CI: 배포·유지보수 스크립트 시험의 빌드 수를 다섯으로, caddy Dockerfile이 그 세 줄뿐인지와 compose에 `image`가 없는지 보는 시험 하나, CI의 Vultr 단계가 caddy 이미지를 빌드해 compose 설정 그대로(`compose run --no-deps`) Caddyfile을 검사(그 단계를 지키는 시험도 하나).
+- 남는 것: 배포가 caddy 빌드 한 번(층 하나)만큼 길어진다. 빌드 때 alpine 저장소에 닿지 못하면 다른 이미지와 같이 배포가 빌드에서 멈춘다(옛 컨테이너는 그대로 돎).
+  caddy 실행 파일 자체의 새 판은 여전히 공식 이미지(`2-alpine` 태그)가 다시 만들어질 때 들어온다.
 
