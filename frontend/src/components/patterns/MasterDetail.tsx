@@ -64,17 +64,46 @@ const STICKY_PANE_LIST = "-m-1 min-h-0 overflow-y-auto p-1";
  */
 const STICKY_GRID = "scroll-mt-4";
 
+/** 스크롤 상자인 조상을 가리는 overflow-y 값 — sticky가 기준으로 삼는 가장 가까운 조상과 같은 기준(visible·clip이 아닌 것). */
+const SCROLL_BOX = /^(auto|scroll|hidden|overlay)$/;
+
+/**
+ * 붙는 왼쪽 묶음이 붙는 선의 화면 좌표 — 스크롤 상자의 위 + 묶음의 sticky top(상단바 아래 16px, 목차 가로 줄이 보이면 그 줄 아래 16px — LAYOUT의 panel).
+ * 격자를 block:start로 올리면 놓이는 자리와 같습니다(STICKY_GRID). 묶음이 붙는 배치가 아니거나(대화상자 배치 — position이 sticky가 아님) top을 읽지 못하면 null.
+ * 스크롤 상자인 조상이 없으면(문서가 스크롤) 창의 위(0)입니다.
+ */
+function stickyLine(pane: Element): number | null {
+  const style = getComputedStyle(pane);
+  if (style.position !== "sticky") return null;
+  const offset = Number.parseFloat(style.top);
+  if (!Number.isFinite(offset)) return null;
+  let box = pane.parentElement;
+  while (box !== null && !SCROLL_BOX.test(getComputedStyle(box).overflowY)) box = box.parentElement;
+  return (box === null ? 0 : box.getBoundingClientRect().top) + offset;
+}
+
 /**
  * 붙어 있는 왼쪽 묶음(`stickyList`)의 격자를 머리로 올립니다 — 긴 검사 내용을 내려 읽다가 다른 줄을 고르거나 쪽을 넘길 때, 새 내용을 머리부터 보이게.
  * 묶음이 붙어 있을 때만(묶음의 위가 격자의 위보다 아래) 움직입니다 — 맨 위에서 고를 때는 그대로. 내용이 바뀌기 전에(누른 그 차례에) 부릅니다:
  * 바뀐 뒤에는 짧아진 문서에 스크롤이 먼저 당겨져 붙어 있었는지를 알 수 없습니다. `frame`은 목록-검사의 틀이나 그것을 감싼 요소
  * (부르는 쪽이 쪽 단추를 따로 그리는 복기 기록)이고, 올리는 것은 그 안의 격자입니다(STICKY_GRID). jsdom에는 scrollIntoView가 없어 있을 때만 부릅니다.
+ *
+ * `whenPassed`(QA-1052 — 줄을 고를 때만 참): 묶음이 붙어 있지 않아도 격자의 위가 붙는 선(stickyLine)보다 위로 지나가 있으면 올립니다. 고른 줄이 없거나 고른 줄의
+ * 검사 내용이 묶음보다 짧으면 격자 높이가 묶음 높이와 같아 묶음이 붙을 자리가 없고, 위 조건은 늘 거짓입니다 — 그 자리에서 보이는 줄을 고르면 검사 칸이 화면 위
+ * 밖의 머리부터 그려져 긴 내용이 중간부터 보였습니다(QA 스택 1440×800 메모 −157px). 한 방향만 봅니다: 격자가 선 아래면(맨 위·조금만 내림) 그대로입니다.
+ * 쪽 넘김·고름 풀기·부르는 쪽의 직접 호출은 거짓 그대로입니다 — 그때는 검사 칸에 새로 보일 것이 없고(안내 글), 올리면 쪽 단추가 누른 자리에서 달아납니다.
  */
-export function scrollStuckListToHead(frame: HTMLElement | null): void {
+export function scrollStuckListToHead(frame: HTMLElement | null, whenPassed = false): void {
   const pane = frame?.querySelector("[data-master-list]") ?? null;
   const grid = pane?.parentElement ?? null;
   if (pane === null || grid === null || typeof grid.scrollIntoView !== "function") return;
-  if (pane.getBoundingClientRect().top - grid.getBoundingClientRect().top > 1) grid.scrollIntoView({ block: "start" });
+  const gridTop = grid.getBoundingClientRect().top;
+  let lift = pane.getBoundingClientRect().top - gridTop > 1;
+  if (!lift && whenPassed) {
+    const line = stickyLine(pane);
+    lift = line !== null && gridTop < line - 1;
+  }
+  if (lift) grid.scrollIntoView({ block: "start" });
 }
 
 /** 날짜 묶음(`groupOf`) 하나 — 이어진 같은 key의 줄. key가 null이면 묶음 없이 목록에 바로 둡니다. */
@@ -135,6 +164,7 @@ const GROUP_HEADING = "px-3 pb-1 text-xs font-semibold tabular-nums text-text-2"
  *   검사 내용이 화면보다 훨씬 긴 목록(주간 복기 — 수천 px)에서 내려 읽는 동안 목록이 화면 밖으로 올라가 왼쪽 칸이 비지 않게. 목록이 짧을 때(쪽으로 나눈 몇 줄)만 씁니다 —
  *   묶음에는 화면 높이 한도가 있어(STICKY_PANE) 그보다 길면 목록만 그 안에서 스크롤하고 아래 덧붙임·쪽 단추는 늘 보입니다. 붙어 있는 동안 줄을 고르거나
  *   고름을 풀면(누르기·j/k·Esc) 격자를 머리로 올립니다(scrollStuckListToHead) — 부르는 쪽이 고름을 바꾸는 길(자기 쪽 단추)은 부르는 쪽이 같은 함수를 부릅니다.
+ *   묶음이 붙어 있지 않아도(고른 줄이 없거나 검사 내용이 짧아 격자 높이가 묶음 높이와 같음) 격자가 붙는 선 위로 지나가 있으면 줄을 고를 때 올립니다(QA-1052).
  *   고른 줄이 그 스크롤 상자 밖이면(다른 화면에서 넘어온 고름) 상자 안에서만 굴려 보이게 합니다.
  * - `pageSize`(결정 기록·프레임 제안 — 같은 날 사용자 요청): 목록을 그 줄 수씩 쪽으로 나누고 목록 아래 같은 왼쪽 칸에 쪽 단추(공용 Pager — 이름 '{목록 이름} 쪽',
  *   한 쪽뿐이면 없음)를 그립니다. 줄은 모두 넘겨받습니다 — `count`는 전체 수이고, 줄 키(j/k·Home·End)·Tab 정지점·빠진 줄의 포커스(QA-940)는 보이는 쪽 안에서 봅니다.
@@ -254,13 +284,14 @@ export function MasterDetail<T>({
     if (per !== null && heldPage !== page) setHeldPage(page);
   }, [per, heldPage, page]);
 
-  // 붙어 있는 왼쪽 묶음의 격자를 머리로(위 scrollStuckListToHead) — 고름·쪽이 바뀌기 전, 누른 그 차례에.
-  const headIfStuck = () => {
-    if (inline && stickyList) scrollStuckListToHead(frameRef.current);
+  // 붙어 있는 왼쪽 묶음의 격자를 머리로(위 scrollStuckListToHead) — 고름·쪽이 바뀌기 전, 누른 그 차례에. 줄을 고를 때는(whenPassed) 묶음이 붙어 있지 않아도
+  // 격자가 붙는 선 위로 지나가 있으면 올립니다(QA-1052 — 고른 줄 없이·짧은 내용을 고른 채 화면을 내린 경우).
+  const headIfStuck = (whenPassed = false) => {
+    if (inline && stickyList) scrollStuckListToHead(frameRef.current, whenPassed);
   };
 
   const select = (key: string | null) => {
-    headIfStuck();
+    headIfStuck(key !== null);
     setAutoOff(true);
     if (selectedKey === undefined) setOwnSelected(key);
     onSelectedKeyChange?.(key);

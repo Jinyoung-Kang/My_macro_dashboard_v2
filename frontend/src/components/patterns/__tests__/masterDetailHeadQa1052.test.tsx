@@ -84,7 +84,7 @@ const list = () => screen.getByRole("list", { name: "기록" });
 const pick = (name: string) => fireEvent.click(within(list()).getByRole("button", { name }));
 
 describe("QA-1052 — 묶음이 붙지 않은 채 격자가 붙는 선 위로 지나가 있을 때 줄을 고르면 격자를 머리로", () => {
-  it.fails("고른 줄 없이 화면을 내린 채(격자 −170px, 선 64px) 보이는 줄을 고르면 격자를 block:start로 올린다", () => {
+  it("고른 줄 없이 화면을 내린 채(격자 −170px, 선 64px) 보이는 줄을 고르면 격자를 block:start로 올린다", () => {
     const { grid } = mount();
     stubTops(-170);
     pick("줄 5");
@@ -94,7 +94,7 @@ describe("QA-1052 — 묶음이 붙지 않은 채 격자가 붙는 선 위로 �
     expect(scrolled).toHaveBeenCalledWith({ block: "start" });
   });
 
-  it.fails("짧은 검사 내용의 줄을 고른 채(격자 높이 = 묶음 높이라 붙지 않음) 내린 뒤 다른 줄을 골라도 올린다", () => {
+  it("짧은 검사 내용의 줄을 고른 채(격자 높이 = 묶음 높이라 붙지 않음) 내린 뒤 다른 줄을 골라도 올린다", () => {
     const { grid } = mount();
     stubTops(400);
     pick("줄 1");
@@ -105,14 +105,14 @@ describe("QA-1052 — 묶음이 붙지 않은 채 격자가 붙는 선 위로 �
     expect(scrolled.mock.contexts[0]).toBe(grid);
   });
 
-  it.fails("목차 가로 줄이 보이는 화면은 선이 그 줄 아래 16px(묶음의 top 47px → 95px) — 격자 80px는 선 위", () => {
+  it("목차 가로 줄이 보이는 화면은 선이 그 줄 아래 16px(묶음의 top 47px → 95px) — 격자 80px는 선 위", () => {
     mount({ stickyTop: "47px" });
     stubTops(80);
     pick("줄 2");
     expect(scrolled).toHaveBeenCalledTimes(1);
   });
 
-  it.fails("j·k로 옮긴 고름도 같은 길 — 격자가 선 위면 올린다", () => {
+  it("j·k로 옮긴 고름도 같은 길 — 격자가 선 위면 올린다", () => {
     mount();
     stubTops(-40);
     const first = within(list()).getByRole("button", { name: "줄 1" });
