@@ -9,6 +9,7 @@ import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -106,6 +107,12 @@ public class GeminiClient {
             };
         } catch (ResourceAccessException e) {
             log.warn("Gemini 호출 실패({}): {}", model, e.getClass().getSimpleName());
+            return Reply.failed("IO", "Gemini API에 닿지 못했거나 " + timeoutSeconds + "초 안에 응답하지 않았습니다.");
+        } catch (RestClientException e) {
+            // 응답을 읽던 중의 시간 초과·끊김은 ResourceAccessException이 아니라 "Error while extracting response …"로 싸여 나옵니다(QA-1053 —
+            // 이 요청 공장은 응답을 읽을 때 비로소 기다리므로 대기 한도 초과가 모두 이 길). 빠져나가면 500이 되고 부르는 쪽이 다음 순위로 넘어가지 못합니다.
+            Throwable cause = e.getMostSpecificCause();
+            log.warn("Gemini 호출 실패({}): {} ← {}", model, e.getClass().getSimpleName(), cause.getClass().getSimpleName());
             return Reply.failed("IO", "Gemini API에 닿지 못했거나 " + timeoutSeconds + "초 안에 응답하지 않았습니다.");
         }
     }

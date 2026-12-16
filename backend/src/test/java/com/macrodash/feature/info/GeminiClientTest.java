@@ -1,6 +1,5 @@
 package com.macrodash.feature.info;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -151,7 +150,6 @@ class GeminiClientTest {
     }
 
     @Test
-    @Disabled("QA-1053 — 수정 전: RestClientException이 그대로 빠져나감")
     @DisplayName("QA-1053: 응답을 읽던 중 대기 한도를 넘으면 예외가 아니라 IO 실패로 돌려준다 — 머리글만 오고 본문이 멈춘 경우")
     void bodyStallIsIoFailure() throws Exception {
         GeminiClient.Reply reply = callStalled(true, 2500);
@@ -162,7 +160,6 @@ class GeminiClientTest {
     }
 
     @Test
-    @Disabled("QA-1053 — 수정 전: RestClientException이 그대로 빠져나감")
     @DisplayName("QA-1053: 요청을 받고 아무것도 답하지 않아 대기 한도를 넘어도 IO 실패다")
     void noAnswerIsIoFailure() throws Exception {
         GeminiClient.Reply reply = callStalled(false, 2500);
