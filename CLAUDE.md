@@ -146,3 +146,4 @@ PostgreSQL ← 수집기(FastAPI, `collector/`). Docker Compose 네 컨테이너
 - 모든 포트(화면·API·postgres·collector·새 서비스)는 127.0.0.1에만 연다(Vultr 서버도 예외 없이
   루프백 + `tailscale serve` — ADR 0023) — 로컬 화면은 로그인 없이 운영자로 열린다(ADR 0016,
   휴대폰 접속 없음). 로그인 경로를 시험하려면 QA 스택(기본 로그인), 로그인 없는 모드는 `QA_NO_LOGIN=1 bash scripts/qa/qa-stack.sh up`.
+- **2026-12-16에 모든 가지의 이력을 다시 썼다**(커밋 작성자 정보 정리). 그 전 문서의 커밋 번호는 옛 번호이고, 그 전에 만든 로컬 가지·작업 폴더는 push하지 않는다(필요한 커밋만 새 main 위로 cherry-pick). 커밋 전에 `git config user.email`이 GitHub noreply 주소인지 본다 — [docs/DEVELOPMENT.md §5](docs/DEVELOPMENT.md) '이력 다시 쓰기'.

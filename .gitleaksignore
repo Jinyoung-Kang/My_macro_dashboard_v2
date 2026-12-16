@@ -1,113 +1,114 @@
 # gitleaks 허용 목록 — 진짜 비밀이 아닌 것이 확인된 발견만, 규칙이 아니라 지문(커밋:파일:규칙:줄)으로 하나씩.
+# 2026-12-16: 이력을 다시 써서(커밋 내용은 그대로, 번호만 바뀜) 아래 지문과 설명 줄의 커밋 번호를 새 번호로 바꿨다 — 옛 번호는 지금 이력에 없다.
 # 확인 방법: 각 값이 .env·.env.qa의 실제 값과 일치하지 않는지 대조했고(일치 0건), 아래 사유를 코드에서 확인했다.
 
-# 3a976e6 · 756efda: 야간선물 수집 목록의 데이터셋 키 문자열(14자) — 항목 이름이 "key"라서 generic-api-key로 잡혔다.
-3a976e63e507a9c489bb76fe7ebc9f60f1186772:collector/app/services/scraper.py:generic-api-key:76
-3a976e63e507a9c489bb76fe7ebc9f60f1186772:collector/app/indicators.py:generic-api-key:99
-3a976e63e507a9c489bb76fe7ebc9f60f1186772:collector/tests/test_tasks.py:generic-api-key:215
-756efda11085bad1e40877ac9fb888296d9c7f5e:collector/app/services/scraper.py:generic-api-key:79
+# a2f2898 · a1fdef6: 야간선물 수집 목록의 데이터셋 키 문자열(14자) — 항목 이름이 "key"라서 generic-api-key로 잡혔다.
+a2f2898d952a04bf80a0b205512074419af094d4:collector/app/services/scraper.py:generic-api-key:76
+a2f2898d952a04bf80a0b205512074419af094d4:collector/app/indicators.py:generic-api-key:99
+a2f2898d952a04bf80a0b205512074419af094d4:collector/tests/test_tasks.py:generic-api-key:215
+a1fdef683f147a81dfdcba2ca796c8040b752c13:collector/app/services/scraper.py:generic-api-key:79
 
-# 387a305: 인증 점검 스크립트가 일부러 보내는 서명 없는(alg=none) JWT — 401이 나와야 하는 공격 표본이다.
-387a305efea5e16f2dc9c333fbda774f7c8a9baa:scripts/qa/auth-probe.sh:jwt:41
+# dd86ce1: 인증 점검 스크립트가 일부러 보내는 서명 없는(alg=none) JWT — 401이 나와야 하는 공격 표본이다.
+dd86ce19985ee1909ffdc610c87fcd85a1422369:scripts/qa/auth-probe.sh:jwt:41
 
-# d1eabed: SecretRedactor 테스트의 가짜 crtfc_key — 가림 처리를 확인하려고 넣은 자리표시 값이다.
-d1eabeda0f4065e509a4bf55bf4cd58af60515ba:backend/src/test/java/com/macrodash/support/SecretRedactorTest.java:generic-api-key:15
+# 7c1503c: SecretRedactor 테스트의 가짜 crtfc_key — 가림 처리를 확인하려고 넣은 자리표시 값이다.
+7c1503c9338848ab4599a61d09aaebe7eccaa6f7:backend/src/test/java/com/macrodash/support/SecretRedactorTest.java:generic-api-key:15
 
-# da0148e: DART 테스트의 가짜 키(40자, 1234·abcd 반복 자리표시) — 실제 DART 키는 .env에만 있다.
-da0148e5c3339c22a50b28fd869f6641ff17559f:collector/tests/test_dart.py:generic-api-key:29
+# a25d23a: DART 테스트의 가짜 키(40자, 1234·abcd 반복 자리표시) — 실제 DART 키는 .env에만 있다.
+a25d23ae832fcfc963350d7866c9f99dd363c07a:collector/tests/test_dart.py:generic-api-key:29
 
-# 91275c5: QA-030 테스트의 지수 선물 항목 키("kospi200_night") — 위 3a976e6과 같은 데이터셋 키 문자열이다.
-91275c58ae81e20d8540ac4dba457874f0da91bf:collector/tests/test_bond_override.py:generic-api-key:153
+# 037f413: QA-030 테스트의 지수 선물 항목 키("kospi200_night") — 위 a2f2898과 같은 데이터셋 키 문자열이다.
+037f413d867ebe3bf766ac72fb2b16ace7e2e75b:collector/tests/test_bond_override.py:generic-api-key:153
 
-# 509afc3: 발표·실적 일정 테스트의 가짜 FRED 키(32자, 같은 16자 hex를 두 번 이어 붙인 자리표시) — 오류 메시지에 키가 새지 않는지 보는 표지 값이다.
-509afc3cdacd086a75cae4b0455182a60f32cf1a:collector/tests/test_us_calendar.py:generic-api-key:43
+# 59bf0b1: 발표·실적 일정 테스트의 가짜 FRED 키(32자, 같은 16자 hex를 두 번 이어 붙인 자리표시) — 오류 메시지에 키가 새지 않는지 보는 표지 값이다.
+59bf0b1fb498481c99723a882d71628c71749ef7:collector/tests/test_us_calendar.py:generic-api-key:43
 
-# 183fc20: 홈 테스트 고정값의 매크로 카드 항목 키("kospi200_night_scraped") — 위 3a976e6·91275c5와 같은 데이터셋 키 문자열이다.
-183fc20c61146f478f6653e968466d65fb70cb1f:frontend/src/lib/__tests__/homeFixtures.ts:generic-api-key:115
+# ff17aec: 홈 테스트 고정값의 매크로 카드 항목 키("kospi200_night_scraped") — 위 a2f2898·037f413와 같은 데이터셋 키 문자열이다.
+ff17aec442e42eac53a9d50b39988e0d8bdba007:frontend/src/lib/__tests__/homeFixtures.ts:generic-api-key:115
 
-# 16b83a7 · fe4e4c6 · 91c5a78 · 3efe22d · bf5fb97: 한국 패킷 고정본(한 줄 JSON)의 시장 지표 칸 키 문자열(22자, KrPacketBuilder의 상수) — 항목 이름이 "key"라서 generic-api-key로 잡혔다.
-16b83a77d5ec2ec4a9cfea208e1fce2348b2c1a3:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
-16b83a77d5ec2ec4a9cfea208e1fce2348b2c1a3:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
-fe4e4c611fd9fda0bc99f1c28e888e0ec5df3bd1:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
-fe4e4c611fd9fda0bc99f1c28e888e0ec5df3bd1:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
-91c5a787ee412146396323675b30a390b36d840f:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
-91c5a787ee412146396323675b30a390b36d840f:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
-3efe22d4d5a4b5c964e4a9e763a884ad094108e2:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
-3efe22d4d5a4b5c964e4a9e763a884ad094108e2:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
-bf5fb9760c6c75b691aaab89f6fdba33613d38e1:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
-bf5fb9760c6c75b691aaab89f6fdba33613d38e1:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
+# de48f6b · 623d1a7 · 75d5fc3 · 814bbee · d7a18d5: 한국 패킷 고정본(한 줄 JSON)의 시장 지표 칸 키 문자열(22자, KrPacketBuilder의 상수) — 항목 이름이 "key"라서 generic-api-key로 잡혔다.
+de48f6b80eb09c13a8960ac591293b4a21e5911d:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
+de48f6b80eb09c13a8960ac591293b4a21e5911d:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
+623d1a767ccc8bd154923ca7278220e8da2dbfaf:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
+623d1a767ccc8bd154923ca7278220e8da2dbfaf:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
+75d5fc366b71e3f479504ec6c0e4ddee94253543:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
+75d5fc366b71e3f479504ec6c0e4ddee94253543:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
+814bbee35bd5a9449721db7facc4d952d13ecd21:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
+814bbee35bd5a9449721db7facc4d952d13ecd21:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
+d7a18d5b36681ebaf0aaf39ed09a3505e08d7dee:backend/src/test/resources/paper/golden/packet-kr-initial.json:generic-api-key:1
+d7a18d5b36681ebaf0aaf39ed09a3505e08d7dee:backend/src/test/resources/paper/golden/packet-kr-scheduled.json:generic-api-key:1
 
-# f5378ee · 9964f69: 한국 자유 시점 판 패킷 고정본(packet-kr-ft-scheduled.json — ADR 0027)의 같은 시장 지표 칸 키 문자열(kospi200_night_scraped) — 위 한국 패킷
+# ef8c2cd · 0dff4c1: 한국 자유 시점 판 패킷 고정본(packet-kr-ft-scheduled.json — ADR 0027)의 같은 시장 지표 칸 키 문자열(kospi200_night_scraped) — 위 한국 패킷
 # 고정본과 같은 까닭의 오탐(항목 이름이 "key"). 고정본을 다시 만든 두 커밋의 지문.
-f5378eecbabf1dc0f7e8c43b55a5425f697739b0:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
-9964f69702339c3ff8c8348807a92b42b0e5d36a:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
+ef8c2cd6110503f490c8d96a7d77300834169ec4:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
+0dff4c1ab3921a0e6a79b6693ab804e9b112690a:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
 
-# f8415961: CI 'AWS 덧붙임 해석' 단계의 가짜 GATE_SECRET(ci-gate-secret-…) — compose 해석용 시험 값. 서버의 실제 값과 대조해 일치 0건(2026-10-30).
-f841596142ddde11e49e1869d989ad9b31664d20:.github/workflows/ci.yml:generic-api-key:236
+# 3598c994: CI 'AWS 덧붙임 해석' 단계의 가짜 GATE_SECRET(ci-gate-secret-…) — compose 해석용 시험 값. 서버의 실제 값과 대조해 일치 0건(2026-10-30).
+3598c9945e1acb6f8f57591c18fde4ea7292f04a:.github/workflows/ci.yml:generic-api-key:236
 
-# 0965e0b1: 화면 계좌2 소개의 설정 키 문자열("claude2.barsWaitMinutes"·"claude2.executionRecord" — Claude2Settings 상수) — 항목 이름이 "key"라서
+# 36c096b1: 화면 계좌2 소개의 설정 키 문자열("claude2.barsWaitMinutes"·"claude2.executionRecord" — Claude2Settings 상수) — 항목 이름이 "key"라서
 # generic-api-key로 잡혔다(엔트로피 3.882045·3.708132가 두 문자열과 같음). .env 값 43개와 대조해 일치 0건, .env.qa 없음(2026-10-30).
 # 그 커밋은 아직 main에 없는 브랜치 claude/us-claude2-2026-10에만 있지만, CI checkout(fetch-depth 0)이 원격 브랜치를 모두 받고 gitleaks가 모든 참조를 보므로 main에도 둔다.
-0965e0b16233394a8cd44a06e5f043563e289c04:frontend/src/lib/paper.ts:generic-api-key:506
-0965e0b16233394a8cd44a06e5f043563e289c04:frontend/src/lib/paper.ts:generic-api-key:507
+36c096b1f359c9f86ffbf7e16444624a49070181:frontend/src/lib/paper.ts:generic-api-key:506
+36c096b1f359c9f86ffbf7e16444624a49070181:frontend/src/lib/paper.ts:generic-api-key:507
 
-# 65d62543: CI 'Vultr 덧붙임 해석' 단계의 가짜 GATE_SECRET(ci-gate-secret-…) — 위 f8415961(AWS 단계)과 같은 시험 값을 옮긴 것으로, 서버 .env에
+# 5417def2: CI 'Vultr 덧붙임 해석' 단계의 가짜 GATE_SECRET(ci-gate-secret-…) — 위 3598c994(AWS 단계)과 같은 시험 값을 옮긴 것으로, 서버 .env에
 # 섞여 들어온 AWS 값을 Vultr 덧붙임이 읽지 않는지 보려고 둔다. 로컬 .env 값과 대조해 일치 0건(2026-11-03).
-65d62543dc861063e00de28235d38b03bcbca601:.github/workflows/ci.yml:generic-api-key:286
+5417def2a97ce9e22da0022f2040c369ddddcfdc:.github/workflows/ci.yml:generic-api-key:286
 
-# 2026-11-07 intraday-timing 브랜치: 한국 켠 판 고정본(packet-kr-ft-*)의 매크로 카드 항목 키("kospi200_night_scraped") — 위 183fc20·16b83a7과
+# 2026-11-07 intraday-timing 브랜치: 한국 켠 판 고정본(packet-kr-ft-*)의 매크로 카드 항목 키("kospi200_night_scraped") — 위 ff17aec·de48f6b과
 # 같은 데이터셋 키 문자열이다(진짜 비밀 아님). 체결 창 개장+10분·장중 판단·감시 글로 고정본을 다시 만들 때마다 지문이 새로 생김.
-b918c1e0fdf8723e7e82e794a41139a18db1fcd8:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
-7b2c46059fdfec965770f14129f43eb06706bc72:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
-877eb1517dda44d6c5935a76ccd221337b902805:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
-135ddba700f91158178fdd8eb27f0ccc1fbdb682:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-scheduled.json:generic-api-key:1
+657b91a7cf086746e7c183480fb7646c024cfdb0:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
+f4bf9d5c79b3eaa21a701011c8b8134a56f4b239:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
+33429d4652a3f60a1b4b2eac6a25e85799f87649:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
+73f5201e21496f5c0afff284536bdc114ea98fe4:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-scheduled.json:generic-api-key:1
 
 # 2026-11-12 improve-r5 브랜치(QA-362): 한국 계좌2 끈 판 패킷 고정본(packet-kr-claude2-scheduled.json)의 매크로 카드 항목 키
-# ("kospi200_night_scraped") — 위 16b83a7·f5378ee와 같은 데이터셋 키 문자열이다(.env 값과 일치 0건, 값은 수집기 catalog의 데이터셋 이름).
-176da65338353342aec4528186e68b62a9157d6c:backend/src/test/resources/paper/golden/packet-kr-claude2-scheduled.json:generic-api-key:1
+# ("kospi200_night_scraped") — 위 de48f6b·ef8c2cd와 같은 데이터셋 키 문자열이다(.env 값과 일치 0건, 값은 수집기 catalog의 데이터셋 이름).
+457f48c76169bf2a64c3a15f3b4f7b1708d5e232:backend/src/test/resources/paper/golden/packet-kr-claude2-scheduled.json:generic-api-key:1
 
 # 2026-11-13 판단 이어받기(ADR 0038): 한국 이어받기 판 패킷 고정본(packet-kr-ft-continuity-scheduled.json)의 매크로 카드 항목 키
-# ("kospi200_night_scraped") — 위 176da65와 같은 데이터셋 키 문자열이다(.env 값과 일치 0건, 값은 수집기 catalog의 데이터셋 이름).
-a4e8018db27f1d6e9e3e4232742c04f75b177b73:backend/src/test/resources/paper/golden/packet-kr-ft-continuity-scheduled.json:generic-api-key:1
+# ("kospi200_night_scraped") — 위 457f48c와 같은 데이터셋 키 문자열이다(.env 값과 일치 0건, 값은 수집기 catalog의 데이터셋 이름).
+315584159f73cc8b33efa572a655c7f02eae0fa1:backend/src/test/resources/paper/golden/packet-kr-ft-continuity-scheduled.json:generic-api-key:1
 
-# 2026-11-13 이어받기 판 2(ADR 0038 결정 8): 같은 고정본을 다시 만든 커밋 — 위 a4e8018과 같은 데이터셋 키 문자열("kospi200_night_scraped",
+# 2026-11-13 이어받기 판 2(ADR 0038 결정 8): 같은 고정본을 다시 만든 커밋 — 위 3155841과 같은 데이터셋 키 문자열("kospi200_night_scraped",
 # .env 값과 일치 0건).
-3b7de1df73a1f444f78341e39804df752d8e2a57:backend/src/test/resources/paper/golden/packet-kr-ft-continuity-scheduled.json:generic-api-key:1
+7a33253396db3c79085b212be91eba6698e0e621:backend/src/test/resources/paper/golden/packet-kr-ft-continuity-scheduled.json:generic-api-key:1
 
 # 2026-11-16 작업대 P4 지표 상세 시험(IndicatorDetailScreen에 넘기는 지표 키 속성): 위와 같은 데이터셋 키 문자열(.env 값과 일치 0건).
-21df680c07815798854d273c7c37ecf2b9a6355e:frontend/src/components/screens/detail/__tests__/DetailScreens.test.tsx:generic-api-key:403
+a510c8885d449d1c80ded70970adf32908515b48:frontend/src/components/screens/detail/__tests__/DetailScreens.test.tsx:generic-api-key:403
 
-# 2026-11-16 바로 위 설명 줄의 첫 판(7ca800c9)이 시험 줄의 속성 꼴을 그대로 옮겨 적어 같은 규칙에 걸렸다 — 설명 줄은 키=값 꼴 없이 고쳐 썼고,
+# 2026-11-16 바로 위 설명 줄의 첫 판(e50475bc)이 시험 줄의 속성 꼴을 그대로 옮겨 적어 같은 규칙에 걸렸다 — 설명 줄은 키=값 꼴 없이 고쳐 썼고,
 # 이력에 남은 그 줄만 지문으로 둔다(값은 데이터셋 이름, .env 값과 일치 0건).
-7ca800c99a90f7d730e82d87dde2526d3c4e2a09:.gitleaksignore:generic-api-key:77
+e50475bcbab6223992c253717145e0c692cf4ad7:.gitleaksignore:generic-api-key:77
 
 # 2026-11-18 paper-fill-timing 브랜치(ADR 0044): 한국 켠 판 감시 고정본(packet-kr-ft-stopwatch-scheduled.json)을 스탑 문장으로 다시 만든 커밋 — 위
-# 135ddba7과 같은 매크로 카드 항목 키("kospi200_night_scraped", KrPacketBuilder.CARD_KEYS)다(.env·.env.qa 값과 일치 0건). 병합 전에 이 브랜치를 다시
+# 73f5201e과 같은 매크로 카드 항목 키("kospi200_night_scraped", KrPacketBuilder.CARD_KEYS)다(.env·.env.qa 값과 일치 0건). 병합 전에 이 브랜치를 다시
 # 쌓아 커밋 번호가 바뀌면 이 지문도 새 번호로 바꿔야 한다.
-68bce569908682a8bfdd0ec5744606d069a4056e:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-scheduled.json:generic-api-key:1
+183b9f9cdc7dd93d14636a823217123413353e4a:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-scheduled.json:generic-api-key:1
 
 # 2026-11-19 kr-intraday-stop-fill 브랜치(ADR 0045): 한국 장중 기록 판 결정 패킷 고정본(packet-kr-ft-stopwatch-fill-scheduled.json — 새 파일)의 매크로 카드
-# 항목 키("kospi200_night_scraped", KrPacketBuilder.CARD_KEYS) — 위 135ddba7·68bce569와 같은 데이터셋 키 문자열이다(.env·.env.qa 값과 일치 0건). 병합 전에
+# 항목 키("kospi200_night_scraped", KrPacketBuilder.CARD_KEYS) — 위 73f5201e·183b9f9c와 같은 데이터셋 키 문자열이다(.env·.env.qa 값과 일치 0건). 병합 전에
 # 이 브랜치를 다시 쌓아 커밋 번호가 바뀌면 이 지문도 새 번호로 바꿔야 한다.
-c9998b69d37a3cf1d47c9ceb0dccd5d3c0e665c8:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-fill-scheduled.json:generic-api-key:1
+9c16bc8f953fe7dd0248c0276f6570c3e7b413c3:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-fill-scheduled.json:generic-api-key:1
 
 # 2026-11-19 kr-intraday-stop-fill 브랜치 검토 반영: ON 판 스탑 문장의 괄호를 고쳐 같은 결정 패킷 고정본(packet-kr-ft-stopwatch-fill-scheduled.json)을 다시
-# 만든 커밋 — 위 c9998b69와 같은 매크로 카드 항목 키("kospi200_night_scraped", KrPacketBuilder.CARD_KEYS)다(.env·.env.qa 값과 일치 0건). 병합 전에 이
+# 만든 커밋 — 위 9c16bc8f와 같은 매크로 카드 항목 키("kospi200_night_scraped", KrPacketBuilder.CARD_KEYS)다(.env·.env.qa 값과 일치 0건). 병합 전에 이
 # 브랜치를 다시 쌓아 커밋 번호가 바뀌면 이 지문도 새 번호로 바꿔야 한다.
-d4da1cb3883ac6e82d0d6a8625e17728b709b801:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-fill-scheduled.json:generic-api-key:1
+6315e6afe73686b025287b4b53a6b5a8ddd92be0:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-fill-scheduled.json:generic-api-key:1
 
-# 2026-11-27 Claude 계좌 켠 판 메뉴에서 종가 제거(ADR 0050, 0b577b48): 한국 켠 판 패킷 고정본 넷을 다시 만든 커밋 — 위와 같은 매크로 카드 항목 키
+# 2026-11-27 Claude 계좌 켠 판 메뉴에서 종가 제거(ADR 0050, ab94ba88): 한국 켠 판 패킷 고정본 넷을 다시 만든 커밋 — 위와 같은 매크로 카드 항목 키
 # ("kospi200_night_scraped", KrPacketBuilder.CARD_KEYS)다(.env·.env.qa 값과 일치 0건).
-0b577b48dd4280276d4892feb52a045ecbc643c8:backend/src/test/resources/paper/golden/packet-kr-ft-continuity-scheduled.json:generic-api-key:1
-0b577b48dd4280276d4892feb52a045ecbc643c8:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
-0b577b48dd4280276d4892feb52a045ecbc643c8:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-scheduled.json:generic-api-key:1
-0b577b48dd4280276d4892feb52a045ecbc643c8:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-fill-scheduled.json:generic-api-key:1
+ab94ba88ea37f305b8257cf463b9cea994bc5ca8:backend/src/test/resources/paper/golden/packet-kr-ft-continuity-scheduled.json:generic-api-key:1
+ab94ba88ea37f305b8257cf463b9cea994bc5ca8:backend/src/test/resources/paper/golden/packet-kr-ft-scheduled.json:generic-api-key:1
+ab94ba88ea37f305b8257cf463b9cea994bc5ca8:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-scheduled.json:generic-api-key:1
+ab94ba88ea37f305b8257cf463b9cea994bc5ca8:backend/src/test/resources/paper/golden/packet-kr-ft-stopwatch-fill-scheduled.json:generic-api-key:1
 
-# 2026-11-27 복기의 반복 오류 스위치(ADR 0051, 794bc4f0): 한국 켠 판 결정 패킷 고정본을 새로 만든 커밋 — 위와 같은 매크로 카드 항목 키
+# 2026-11-27 복기의 반복 오류 스위치(ADR 0051, 3ddcff4f): 한국 켠 판 결정 패킷 고정본을 새로 만든 커밋 — 위와 같은 매크로 카드 항목 키
 # ("kospi200_night_scraped", KrPacketBuilder.CARD_KEYS)다(.env·.env.qa 값과 일치 0건).
-794bc4f0a7a29c3003be50b9e858a161b5d8c6f8:backend/src/test/resources/paper/golden/packet-kr-ft-review-errors-scheduled.json:generic-api-key:1
+3ddcff4fdd828ce7eb0b6998dc90784ea2eff621:backend/src/test/resources/paper/golden/packet-kr-ft-review-errors-scheduled.json:generic-api-key:1
 
-# 2026-11-27 ISA 지시 없는 매매의 요청 열쇠(QA-1035, e0d006ac): 재현 시험이 쓰는 지어낸 UUID 상수 둘(KEY_1·KEY_2)이다
+# 2026-11-27 ISA 지시 없는 매매의 요청 열쇠(QA-1035, fe5c938b): 재현 시험이 쓰는 지어낸 UUID 상수 둘(KEY_1·KEY_2)이다
 # (시험 안에서만 쓰는 요청 열쇠 — 키·토큰이 아니고 .env·.env.qa 값과 무관).
-e0d006ac338a72b15c378751b02c0a5987afb9c9:backend/src/test/java/com/macrodash/feature/realtrade/ManualAccountServiceDbTest.java:generic-api-key:1038
-e0d006ac338a72b15c378751b02c0a5987afb9c9:backend/src/test/java/com/macrodash/feature/realtrade/ManualAccountServiceDbTest.java:generic-api-key:1039
+fe5c938b40d1a26da3869cb71558f3a718321a75:backend/src/test/java/com/macrodash/feature/realtrade/ManualAccountServiceDbTest.java:generic-api-key:1038
+fe5c938b40d1a26da3869cb71558f3a718321a75:backend/src/test/java/com/macrodash/feature/realtrade/ManualAccountServiceDbTest.java:generic-api-key:1039
