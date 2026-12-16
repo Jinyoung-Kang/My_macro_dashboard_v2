@@ -1,5 +1,6 @@
 package com.macrodash.feature.info;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -112,5 +113,62 @@ class GeminiClientTest {
         assertThat(callAgainst(429).errorKind()).isEqualTo("RATE_LIMIT");
         assertThat(callAgainst(503).errorKind()).isEqualTo("OVERLOADED");
         assertThat(callAgainst(500).errorKind()).isEqualTo("HTTP");
+    }
+
+    // ------------------------------------------------------------------ QA-1053
+    // 운영(2026-12-16 06:00 KST 정보 검색 AI 요약): Gemini가 대기 한도 안에 답을 끝내지 않자 응답을 읽던 중의 시간 초과(SocketTimeoutException)가
+    // RestClientException("Error while extracting response …")으로 싸여 나왔습니다. 호출부가 잡는 것은 상태 코드 오류(RestClientResponseException)와
+    // 요청을 보내는 중의 I/O 오류(ResourceAccessException)뿐이라 그대로 빠져나가 500('서버 내부 오류')이 됐고, 다음 순위 엔진으로 넘어가지 못했습니다.
+
+    /** 루프백의 임시 서버 — 요청을 받고 {@code stallMillis} 동안 멈춥니다. {@code headersFirst}면 200 머리글과 본문 앞부분을 먼저 보낸 뒤 멈춥니다. */
+    private static GeminiClient.Reply callStalled(boolean headersFirst, long stallMillis) throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            try {
+                if (headersFirst) {
+                    exchange.getResponseHeaders().add("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(200, 0);
+                    exchange.getResponseBody().write("{\"candidates\":[".getBytes(StandardCharsets.UTF_8));
+                    exchange.getResponseBody().flush();
+                }
+                Thread.sleep(stallMillis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (java.io.IOException e) {
+                // 호출부가 먼저 끊었습니다.
+            } finally {
+                exchange.close();
+            }
+        });
+        server.start();
+        try {
+            GeminiClient local = new GeminiClient("test-key", "http://127.0.0.1:" + server.getAddress().getPort(), new ObjectMapper());
+            return local.structured("m", "s", "u", Map.of("type", "object"), 1);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @Disabled("QA-1053 — 수정 전: RestClientException이 그대로 빠져나감")
+    @DisplayName("QA-1053: 응답을 읽던 중 대기 한도를 넘으면 예외가 아니라 IO 실패로 돌려준다 — 머리글만 오고 본문이 멈춘 경우")
+    void bodyStallIsIoFailure() throws Exception {
+        GeminiClient.Reply reply = callStalled(true, 2500);
+
+        assertThat(reply.ok()).isFalse();
+        assertThat(reply.errorKind()).isEqualTo("IO");
+        assertThat(reply.error()).contains("1초").doesNotContain("test-key").doesNotContain("127.0.0.1");
+    }
+
+    @Test
+    @Disabled("QA-1053 — 수정 전: RestClientException이 그대로 빠져나감")
+    @DisplayName("QA-1053: 요청을 받고 아무것도 답하지 않아 대기 한도를 넘어도 IO 실패다")
+    void noAnswerIsIoFailure() throws Exception {
+        GeminiClient.Reply reply = callStalled(false, 2500);
+
+        assertThat(reply.ok()).isFalse();
+        assertThat(reply.errorKind()).isEqualTo("IO");
+        assertThat(reply.error()).contains("1초").doesNotContain("test-key").doesNotContain("127.0.0.1");
     }
 }
