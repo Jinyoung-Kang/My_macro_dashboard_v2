@@ -219,7 +219,7 @@ jobs:
   images:
     name: 도커 이미지 빌드
     runs-on: ubuntu-latest
-    # make up이 쓰는 세 이미지(수집기·백엔드·프런트)와 서버 덧붙임에만 있는 브라우저 컨테이너 이미지가 지금 코드로 빌드되는지 확인합니다.
+    # make up이 쓰는 세 이미지(수집기·백엔드·프런트)와 서버 덧붙임에만 있는 브라우저 컨테이너·caddy 이미지가 지금 코드로 빌드되는지 확인합니다.
     # 위 잡들은 이미지 없이 소스로 돌아서, Dockerfile이나 운영 이미지 의존성만 깨진 경우
     # (예: 프레임워크를 올린 뒤 이미지 안의 빌드 단계 실패)를 잡지 못합니다.
     steps:
@@ -305,10 +305,17 @@ jobs:
           jq -e '.services.frontend.build.args.NEXT_PUBLIC_API_BASE == "/"' "$RUNNER_TEMP/vultr.json"
           COOKIE_SECURE=false docker compose --env-file /dev/null -f docker-compose.yml -f compose.vultr.yml config --format json \
             | jq -e '.services.backend.environment.COOKIE_SECURE == "false"'
-          # Caddyfile 문법 — compose와 같은 이미지로 검사만 합니다(네트워크·포트를 열지 않음).
-          docker run --rm -v "$PWD/deploy/vultr/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
+          # 앞단 caddy는 공식 이미지 위에 OS 패키지 층 하나를 얹어 빌드합니다(deploy/vultr/caddy.Dockerfile, ADR 0053 기록 2026-12-16) —
+          # image를 함께 두면 빌드한 이미지가 공식 이미지의 이름을 덮어쓰므로 build만 둡니다. 굳히기(권한 하나만 남김·권한 상승 금지)는 그대로.
+          jq -e '.services.caddy | (.build.dockerfile == "caddy.Dockerfile") and (.build.context | endswith("/deploy/vultr")) and (has("image") | not)' "$RUNNER_TEMP/vultr.json"
+          jq -e '.services.caddy | .cap_drop == ["ALL"] and .cap_add == ["NET_BIND_SERVICE"] and (.security_opt | index("no-new-privileges:true") != null)' "$RUNNER_TEMP/vultr.json"
+          # 브라우저 컨테이너·caddy 이미지는 이 덧붙임에만 있어 아래 '이미지 빌드' 단계(기반 파일)가 만들지 않습니다 — 여기서 빌드합니다.
+          docker compose --env-file /dev/null -f docker-compose.yml -f compose.vultr.yml build caddy
+          # Caddyfile 문법 — 방금 빌드한 이미지로, 서버와 같은 권한 제한에서 검사만 합니다(포트를 열지 않음). 실행 파일에 붙은 파일 권한
+          # (cap_net_bind_service) 때문에, 층을 얹다 그 권한이 어긋나면 여기서 실행부터 실패합니다.
+          # compose run이 서비스의 설정(권한·Caddyfile 붙이기)을 그대로 쓰고 포트는 게시하지 않습니다. --no-deps라 backend·frontend는 띄우지 않습니다.
+          docker compose --env-file /dev/null -f docker-compose.yml -f compose.vultr.yml run --rm --no-deps -T caddy \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          # 브라우저 컨테이너 이미지는 이 덧붙임에만 있어 아래 '이미지 빌드' 단계(기반 파일)가 만들지 않습니다 — 여기서 빌드합니다.
           docker compose --env-file /dev/null -f docker-compose.yml -f compose.vultr.yml build browser
           # 브라우저의 나가는 길 확인(QA-414, ADR 0026 덧붙임): 방금 빌드한 이미지 안에서 실제 Chrome과 필터 프록시로 '막아야 할 목적지가 요청을
           # 받지 않는지' 봅니다(리다이렉트 홉·fetch·웹소켓·루프백/링크 로컬 우회·UDP·프록시가 닫혔을 때). 망이 없는 컨테이너에서 그 안의 루프백

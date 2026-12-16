@@ -81,6 +81,21 @@ def test_ADR0053_네_이미지의_OS_패키지_층은_주기_값이_바뀌면_�
         assert user is not None and nxt < user, f"{name}: 비루트 USER 앞(root)에서 올림"
 
 
+def test_ADR0053_caddy_이미지는_공식_이미지_위에_OS_패키지_층_하나만_얹는다():
+    # 공식 이미지(caddy:2-alpine)는 새 caddy 판이 나올 때만 다시 만들어져 그 사이의 alpine 수정판이 들어오지 않습니다(2026-12-16 — 11-05 판에
+    # OpenSSL 3.5.9가 남음). 위 네 이미지와 같은 층을 두되, 실행 파일·실행 사용자·명령은 공식 이미지 그대로여야 합니다(USER·COPY·CMD 없음).
+    lines = [line for line in (ROOT / "deploy/vultr/caddy.Dockerfile").read_text(encoding="utf-8").splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    assert lines[0] == "FROM caddy:2-alpine" and lines[1] == "ARG OS_PKG_REFRESH=", lines[:2]
+    run = " ".join(lines[2:])
+    assert lines[2].startswith("RUN ") and "${OS_PKG_REFRESH}" in run and re.search(r"\bapk\s+upgrade\b", run), run
+    assert len([line for line in lines if re.match(r"[A-Z]+\s", line)]) == 3, "FROM·ARG·RUN 셋뿐"
+    compose = (ROOT / "compose.vultr.yml").read_text(encoding="utf-8")
+    caddy = compose[compose.index("\n  caddy:\n"):compose.index("\n  # 브라우저 컨테이너")]
+    assert "dockerfile: caddy.Dockerfile" in caddy and "context: ./deploy/vultr" in caddy
+    assert not re.search(r"(?m)^\s+image:", caddy), "image를 함께 두면 빌드한 이미지가 공식 이미지의 이름을 덮어씀"
+
+
 def test_ADR0053_수집기_OS_패키지_층은_pip_층_뒤에_있어_의존성을_다시_설치하지_않는다():
     for name in ("collector/Dockerfile", "collector/sidecar/Dockerfile"):
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()

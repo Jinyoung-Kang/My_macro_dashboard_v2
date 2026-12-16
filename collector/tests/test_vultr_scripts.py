@@ -230,13 +230,16 @@ def test_deploy는_gate_없이_하나씩_빌드하고_Vultr_덧붙임으로_기�
     calls = _docker_calls(fakes)
     builds = [c for c in calls if c.startswith("compose build")]
     assert [_OS_BUILD.fullmatch(b).group(1) for b in builds[:3]] == ["backend", "frontend", "collector"] \
-        and len(builds) == 4 and _CHROME_BUILD.fullmatch(builds[3]), \
+        and len(builds) == 5 and _CHROME_BUILD.fullmatch(builds[3]) and _OS_BUILD.fullmatch(builds[4]).group(1) == "caddy", \
         ("4 GB — 서비스를 하나씩, gate는 Vultr에 없음(ADR 0023), browser는 차단 통과 수집 계층의 브라우저 컨테이너(ADR 0026 — "
-         "Chrome을 주에 한 번 새로 받게 ISO 주를 빌드 인자로, QA-1004), 이미지 안 OS 패키지 층도 주에 한 번(ADR 0053)")
+         "Chrome을 주에 한 번 새로 받게 ISO 주를 빌드 인자로, QA-1004), 이미지 안 OS 패키지 층도 주에 한 번(ADR 0053), "
+         "caddy는 공식 이미지 위에 그 층 하나(ADR 0053 기록 2026-12-16)")
+    assert "compose pull --quiet postgres" in calls and not [c for c in calls if c.startswith("compose pull") and "caddy" in c], \
+        "받기만 하는 이미지는 postgres 하나 — caddy는 빌드(--pull이 기반 이미지를 다시 봄)"
     assert not any(c.startswith("curl ") for c in tools._calls(fakes)), "CloudFront 대역을 받지 않습니다(공개 주소 없음)"
     assert not (server[0] / "deploy/vultr/trusted_proxies.caddy").exists()
     up = calls.index("compose up -d --no-build --wait --wait-timeout 300")
-    assert up > calls.index(builds[3])
+    assert up > calls.index(builds[-1])
     schema = [i for i, c in enumerate(calls) if " exec -T collector " in f" {c} " and "init_schema" in c]
     assert len(schema) == 1 and schema[0] > up, "up -d 뒤 스키마 적용(QA-016)"
     assert calls.index("compose up -d --no-deps --force-recreate --wait --wait-timeout 60 caddy") > schema[0]
@@ -253,7 +256,7 @@ def test_deploy는_gate_없이_하나씩_빌드하고_Vultr_덧붙임으로_기�
 
 
 _CHROME_BUILD = re.compile(r"compose build --pull --build-arg CHROME_REFRESH=(\d{4}-W\d{2}) --build-arg OS_PKG_REFRESH=(\S+) browser")
-_OS_BUILD = re.compile(r"compose build --pull --build-arg OS_PKG_REFRESH=(?:\S+) (backend|frontend|collector)")
+_OS_BUILD = re.compile(r"compose build --pull --build-arg OS_PKG_REFRESH=(?:\S+) (backend|frontend|collector|caddy)")
 
 
 def test_QA_1004_브라우저_이미지의_Chrome_층은_빌드_인자가_바뀌면_다시_받는다():
@@ -277,21 +280,21 @@ def test_QA_1004_deploy는_browser_빌드에_ISO_주를_넘겨_주에_한_번_Ch
     week.add(datetime.now(timezone.utc).strftime("%G-W%V"))             # 주가 바뀌는 순간에 돌아도 둘 중 하나
     assert result.returncode == 0, result.stderr
     builds = [c for c in _docker_calls(fakes) if c.startswith("compose build")]
-    assert not any("CHROME_REFRESH" in b for b in builds[:3]), "다른 이미지에는 Chrome 인자를 넘기지 않음"
-    assert len(builds) == 4 and _CHROME_BUILD.fullmatch(builds[3]), builds
+    assert not any("CHROME_REFRESH" in b for b in builds[:3] + builds[4:]), "다른 이미지에는 Chrome 인자를 넘기지 않음"
+    assert len(builds) == 5 and _CHROME_BUILD.fullmatch(builds[3]), builds
     assert _CHROME_BUILD.fullmatch(builds[3]).group(1) in week
     assert any(f"Chrome 새로 받기 주기 값 {w}" in result.stdout for w in week), "끝 요약에 주기 값 한 줄(Chrome 판은 찍지 않음 — ADR 0046)"
 
 
 # --------------------------------------------------------------------------- deploy.sh — 주간 유지보수가 쓰는 길(ADR 0053)
-def test_ADR0053_deploy는_네_이미지의_OS_패키지_층에_ISO_주를_넘기고_주기_값을_알린다(server, fakes):
+def test_ADR0053_deploy는_다섯_이미지의_OS_패키지_층에_ISO_주를_넘기고_주기_값을_알린다(server, fakes):
     week = {datetime.now(timezone.utc).strftime("%G-W%V")}
     result = _deploy(server, fakes)
     week.add(datetime.now(timezone.utc).strftime("%G-W%V"))
     assert result.returncode == 0, result.stderr
     builds = [c for c in _docker_calls(fakes) if c.startswith("compose build")]
     values = [b.split("OS_PKG_REFRESH=")[1].split()[0] for b in builds]
-    assert len(builds) == 4 and len(set(values)) == 1 and values[0] in week, builds
+    assert len(builds) == 5 and len(set(values)) == 1 and values[0] in week, builds
     assert f"이미지 OS 패키지: 새로 받기 주기 값 {values[0]}" in result.stdout
 
 
@@ -299,7 +302,7 @@ def test_ADR0053_deploy는_OS_PKG_REFRESH가_있으면_그_값을_넘기고_모�
     result = _deploy(server, fakes, OS_PKG_REFRESH="2026-12-05")
     assert result.returncode == 0, result.stderr
     builds = [c for c in _docker_calls(fakes) if c.startswith("compose build")]
-    assert len(builds) == 4 and all("--build-arg OS_PKG_REFRESH=2026-12-05 " in b for b in builds), builds
+    assert len(builds) == 5 and all("--build-arg OS_PKG_REFRESH=2026-12-05 " in b for b in builds), builds
     fakes[1].write_text("", encoding="utf-8")
     bad = _deploy(server, fakes, OS_PKG_REFRESH="x y;rm")
     assert bad.returncode != 0 and "OS_PKG_REFRESH" in bad.stderr
@@ -319,7 +322,7 @@ def test_ADR0053_deploy_no_fetch는_코드를_받지_않고_서버_폴더의_판
     assert tools._git(here, "rev-parse", "HEAD") == head, "병합하지 않음"
     assert tools._git(here, "rev-parse", "origin/main") == remote, "fetch도 하지 않음"
     assert "코드를 받습니다" not in result.stdout and "코드를 받지 않습니다(--no-fetch" in result.stdout
-    assert len([c for c in _docker_calls(fakes) if c.startswith("compose build")]) == 4
+    assert len([c for c in _docker_calls(fakes) if c.startswith("compose build")]) == 5
     short = tools._git(here, "rev-parse", "--short", "HEAD")
     assert all(f"APP_VERSION=main@{short}" in line for line in tools._calls(fakes) if not line.startswith("logger ")), \
         "버전은 서버 폴더의 판"
@@ -463,7 +466,7 @@ def test_QA145_deploy는_받은_main의_deploy_sh가_바뀌었으면_새_판으�
     assert result.returncode == 0, result.stderr
     assert "새 판 deploy.sh" in result.stdout
     assert result.stdout.count("코드를 받습니다") == 2, "옛 판이 받은 뒤 새 판으로 한 번만 다시 돈다(되풀이 없음)"
-    assert len([c for c in _docker_calls(fakes) if c.startswith("compose build")]) == 4, "빌드는 새 판에서 한 번만"
+    assert len([c for c in _docker_calls(fakes) if c.startswith("compose build")]) == 5, "빌드는 새 판에서 한 번만"
 
 
 def test_QA145_deploy는_받은_main의_가드_파일만_바뀌어도_새_판으로_다시_돈다(server, fakes):
@@ -477,7 +480,7 @@ def test_QA145_deploy는_받은_main의_가드_파일만_바뀌어도_새_판으
     assert result.returncode == 0, result.stderr
     assert "새 판 가드" in result.stdout
     assert result.stdout.count("코드를 받습니다") == 2, "옛 판이 받은 뒤 새 판으로 한 번만 다시 돈다"
-    assert len([c for c in _docker_calls(fakes) if c.startswith("compose build")]) == 4
+    assert len([c for c in _docker_calls(fakes) if c.startswith("compose build")]) == 5
 
 
 def test_QA118_deploy의_스키마_적용이_10번_모두_실패하면_알리고_0이_아닌_값으로_끝난다(server, fakes):
@@ -770,7 +773,7 @@ def test_deploy는_빌드하는_동안_거래_창에_들어오면_기동_직전�
     assert result.returncode != 0
     assert "빌드하는 동안" in result.stderr
     calls = _docker_calls(rt_fakes)
-    assert len(_builds(calls)) == 4 and len(_dump_calls(calls)) == 1, "빌드·배포 전 덤프까지는 함"
+    assert len(_builds(calls)) == 5 and len(_dump_calls(calls)) == 1, "빌드·배포 전 덤프까지는 함"
     assert not any(c.startswith("compose up") for c in calls), "돌던 컨테이너 그대로"
 
 
@@ -827,7 +830,7 @@ def test_RT2_COL_1_deploy는_장_시간_변경일에_빌드하는_동안_옮긴_
     assert result.returncode != 0
     assert "빌드하는 동안" in result.stderr and "09:45~16:35" in result.stderr
     calls = _docker_calls(rt_fakes)
-    assert len(_builds(calls)) == 4 and len(_dump_calls(calls)) == 1, "빌드·배포 전 덤프까지는 함"
+    assert len(_builds(calls)) == 5 and len(_dump_calls(calls)) == 1, "빌드·배포 전 덤프까지는 함"
     assert not any(c.startswith("compose up") for c in calls), "돌던 컨테이너 그대로"
 
 

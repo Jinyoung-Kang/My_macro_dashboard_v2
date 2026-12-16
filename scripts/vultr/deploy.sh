@@ -26,9 +26,10 @@
 #      상태는 postgres의 real_trade_config를 읽기만 하고(표가 없으면 통과), 읽지 못하면 경고만 하고 계속합니다.
 #      장 시간 변경일(같은 psql 호출로 읽는 모의 설정 kr.calendar.openTimeOverrides의 오늘 값 — 예 수능 10:00~16:30)은 개장 −15분 ~
 #      마감 +5분, 그 설정을 읽지 못했거나 모양이 틀리면 보수 창(평일 08:45~16:35)으로 봅니다.
-#   4. 이미지를 하나씩 빌드: backend → frontend → collector → browser(베이스 이미지 보안 패치까지 --pull). browser는 차단 통과 수집 계층의
+#   4. 이미지를 하나씩 빌드: backend → frontend → collector → browser → caddy(베이스 이미지 보안 패치까지 --pull). browser는 차단 통과 수집 계층의
 #      브라우저 컨테이너(ADR 0026 — Chrome 안정 채널은 주에 한 번, ISO 주가 바뀐 뒤 첫 배포에서 새로 받음: --build-arg CHROME_REFRESH, QA-1004).
-#      4 GB라 동시에 빌드하면 메모리가 모자랍니다(make up은 한꺼번에 빌드). caddy·postgres 이미지도 새로 받습니다.
+#      4 GB라 동시에 빌드하면 메모리가 모자랍니다(make up은 한꺼번에 빌드). caddy는 공식 이미지 위에 OS 패키지 층 하나를 얹은 이미지이고
+#      (deploy/vultr/caddy.Dockerfile — 공식 이미지가 드물게 다시 만들어져서, ADR 0053 기록 2026-12-16), postgres 이미지는 새로 받습니다.
 #      이미지 안 OS 패키지를 올리는 층(apk·apt upgrade)도 주에 한 번 새로 만듭니다 — --build-arg OS_PKG_REFRESH(기본 ISO 주, 환경변수로 바꿈 —
 #      주간 유지보수는 그날 날짜를 넘겨 토요일마다 새로 만듦). 층 캐시가 있으면 --pull도 그 층을 다시 쓰기 때문입니다(QA-263, ADR 0053).
 #   5. 배포 전 DB 덤프 backups/pre-deploy-YYYYmmdd-HHMMSS.sql(서버에만, 최근 BACKUP_KEEP개). 뜨지 못하면 배포하지 않습니다(QA-200).
@@ -160,12 +161,12 @@ realtrade_guard before-build
 # browser 이미지의 Chrome 설치 층은 층 캐시가 있으면 다시 받지 않습니다(--pull은 FROM 이미지만 다시 봄 — 베이스 이미지나 pinned.txt가 바뀔 때만
 # 새로 받던 것, QA-1004). ISO 주를 빌드 인자로 넘겨 주가 바뀐 뒤 첫 배포에서 그 층을 새로 만듭니다(매번 새로 받으면 4 GB 서버의 배포가 느려짐).
 chrome_refresh="$(date -u +%G-W%V)"
-# 이미지 안 OS 패키지 층(backend·frontend의 apk upgrade, collector·browser의 apt-get upgrade)도 같은 방식입니다 — 베이스 digest와 그 줄이 같으면 --pull도
+# 이미지 안 OS 패키지 층(backend·frontend·caddy의 apk upgrade, collector·browser의 apt-get upgrade)도 같은 방식입니다 — 베이스 digest와 그 줄이 같으면 --pull도
 # 캐시된 층을 다시 써서, 배포가 잦아도 그 층을 처음 만든 날의 패키지에 머뭅니다(QA-263의 남은 한계). 기본은 ISO 주이고, 주간 유지보수
 # (maintenance.sh)는 그날 날짜를 넘겨 토요일마다 새로 만듭니다(ADR 0053). 값은 빌드 인자로만 쓰여 글자를 좁혀 둡니다.
 os_refresh="${OS_PKG_REFRESH:-$chrome_refresh}"
 [[ "$os_refresh" =~ ^[0-9A-Za-z._-]{1,40}$ ]] || die "OS_PKG_REFRESH의 모양이 틀립니다(영문·숫자·._- 40자까지 — 예 2026-W49)."
-for service in backend frontend collector browser; do
+for service in backend frontend collector browser caddy; do
     echo "빌드: $service"
     if [ "$service" = browser ]; then
         docker compose build --pull --build-arg "CHROME_REFRESH=$chrome_refresh" --build-arg "OS_PKG_REFRESH=$os_refresh" "$service"
@@ -173,7 +174,7 @@ for service in backend frontend collector browser; do
         docker compose build --pull --build-arg "OS_PKG_REFRESH=$os_refresh" "$service"
     fi
 done
-docker compose pull --quiet caddy postgres
+docker compose pull --quiet postgres
 
 # ---------------------------------------------------------------- 5) 배포 전 덤프(QA-200)
 # up이 컨테이너를 바꾸고 수집기가 기동하며 새 마이그레이션을 적용하기 전의 DB를 한 번 떠 둡니다. 배포가 장부를 망가뜨린 것을 곧바로

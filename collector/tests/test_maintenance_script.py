@@ -355,7 +355,7 @@ def test_ADR0053_순서대로_올리고_Tailscale은_이미지_뒤에_따로_올
     assert "root=1 NR=l FE=noninteractive" in calls[pkgs] and "root=1 NR=l" in calls[ts], "sudo로, needrestart는 목록만"
     builds = [c for c in calls if c.startswith("compose build")]
     today = time.strftime("%Y-%m-%d", time.gmtime())
-    assert len(builds) == 4 and all(f"OS_PKG_REFRESH={today}" in b for b in builds), "이미지 안 OS 패키지 층을 그날 새로 만듦"
+    assert len(builds) == 5 and all(f"OS_PKG_REFRESH={today}" in b for b in builds), "이미지 안 OS 패키지 층을 그날 새로 만듦"
     assert not [c for c in calls if c.startswith("systemctl reboot")], "재부팅 필요 표시가 없으면 재부팅하지 않음"
     assert "restart" not in " ".join(c for c in calls if c.startswith("compose ")), "어긋나지 않으면 복구(재시작)도 없음"
 
@@ -378,7 +378,7 @@ def test_ADR0053_올릴_것이_없어도_이미지는_다시_빌드하고_ERROR_
     [msg] = maint.messages()
     assert "✓ 2 패키지: 올릴 Docker·Git 없음" in msg and "✓ 4 Tailscale: 올릴 것 없음, 확인 넷 통과" in msg
     assert "ERROR 줄 3개" in msg and "남은 보류" in msg and "없음" in msg
-    assert len([c for c in maint.calls() if c.startswith("compose build")]) == 4
+    assert len([c for c in maint.calls() if c.startswith("compose build")]) == 5
 
 
 @pytest.mark.parametrize("fail,stopped,never", [

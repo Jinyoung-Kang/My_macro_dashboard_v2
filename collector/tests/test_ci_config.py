@@ -38,6 +38,23 @@ def test_QA108_pip_audit는_이미지와_같은_constraints_고정판을_감사�
     assert "requirements.txt" not in audit
 
 
+def test_ADR0053_이미지_잡은_caddy_이미지를_빌드해_서버와_같은_설정으로_Caddyfile을_검사한다():
+    """
+    앞단 caddy는 공식 이미지 위에 OS 패키지 층을 얹어 서버에서 빌드합니다(ADR 0053 기록 2026-12-16). 그 Dockerfile이 깨지거나 층을 얹다 실행 파일의
+    파일 권한이 어긋나면 배포 때 앞문이 뜨지 않으므로, CI가 그 이미지를 빌드해 compose 서비스의 설정 그대로(권한 제한·Caddyfile 붙이기) 한 번 실행합니다.
+    """
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    runs = [s.get("run") or "" for s in workflow["jobs"]["images"]["steps"]]
+    script = next(run for run in runs if "build caddy" in run)
+    after = script[script.index("build caddy"):]
+    lines = [line.strip() for line in after.splitlines()[1:] if line.strip() and not line.strip().startswith("#")]
+    command = " ".join(line.rstrip("\\").strip() for line in lines)
+    check = command[:command.index("--adapter caddyfile")]
+    assert check.startswith("docker compose ") and " run --rm --no-deps " in check and " caddy caddy validate " in check, check
+    assert "caddy:2-alpine" not in script, "공식 이미지가 아니라 빌드한 이미지로 검사"
+    assert not any(loose in check for loose in (" -p ", "--publish", "--service-ports", "--privileged", "--cap-add"))
+
+
 def test_QA414_이미지_잡은_브라우저_이미지를_빌드한_바로_뒤에_나가는_길_확인을_돌린다():
     """
     브라우저 컨테이너의 나가는 길(ADR 0026 덧붙임)은 실제 Chrome으로만 확인되는 부분이 있습니다(Chrome이 정말 프록시로만 나가는가 — Chrome은
