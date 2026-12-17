@@ -10,6 +10,8 @@ tests/test_paper_tasks.py
   5. 유니버스 = 13F 이름 매핑 티커 ∪ 후보 기관 CUSIP 매핑 티커(장외 라인 포함) ∪ PAPER_ETFS, 중복 없음.
   6. 10년 이력은 동부 마감 + 15분(16:15) 전이면 오늘 세션의 봉을 쓰지 않습니다 — 백엔드가 이 값을 확정 종가로 믿고 사후 체결합니다.
      관측치(paper.quotes)는 장중 마지막 봉이 곧 관측치라 그대로 둡니다.
+  7. 새 응답의 끝 봉 날짜가 직전 저장본보다 앞이면(QA-1054 — 야후가 뉴욕 20시 뒤 가장 최근 세션의 봉을 빼고 답함) 직전 저장본의
+     확정 봉을 이어 붙입니다. isStale은 붙이지 않고(실제 확정 종가) 이은 날짜만 carriedTail 칸에 적습니다.
 """
 from __future__ import annotations
 
@@ -237,6 +239,38 @@ def test_시세는_장중에도_오늘_봉을_그대로_둔다(store, monkeypatc
 
     saved = store.read_snapshot(catalog.SNAP_PAPER_QUOTES).payload["tickers"]
     assert saved["AAA"]["dates"][-1] == "2026-10-23" and saved["AAA"]["close"][-1] == 101.0
+
+
+# --- 끝 봉이 뒤로 간 응답(QA-1054) ---------------------------------------------------------------------------------
+# 2026-12-16: 10:17 ~ 22:17 KST 수집 열세 번 동안 612종목의 12-15 봉이 응답에 없었고, 저장본이 그대로 덮여 그 밤 미국 정기 결정이
+# 확정 종가 없이 났습니다(계좌2는 건너뜀). 평소에도 뉴욕 20:17·21:17 수집 두 번에 같은 일이 있습니다.
+_BEFORE = {"dates": ["2026-12-11", "2026-12-14", "2026-12-15"], "close": [705.29, 697.43, 688.57]}
+_BEHIND = {"dates": ["2026-12-11", "2026-12-14"], "close": [705.29, 697.43]}
+
+
+def _seed_quotes(store, tickers: dict, collected_at: datetime) -> None:
+    """직전 저장본을 넣고 받은 시각을 정합니다(put_snapshot은 늘 now()를 적음)."""
+    store.put_snapshot(catalog.SNAP_PAPER_QUOTES, {"period": "3mo", "tickers": tickers, "universe": sorted(tickers)})
+    with store.connection() as conn:
+        conn.execute("UPDATE snapshots SET collected_at = %s WHERE name = %s", (collected_at, catalog.SNAP_PAPER_QUOTES))
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1054 — 끝 봉 날짜가 뒤로 간 응답이 직전 저장본의 확정 봉을 덮어 지움(수정 전)")
+def test_시세_끝_봉이_뒤로_간_응답은_직전_저장본의_확정_봉을_잇는다(store, monkeypatch, two_tickers, ny_clock):
+    # 직전 저장본은 12-15 17:17 ET(마감 + 15분 뒤)에 받아 12-15 봉이 확정 종가입니다. 20:17 ET 응답에는 AAA의 그 봉이 없습니다.
+    _seed_quotes(store, {"AAA": _BEFORE, "BBB": _BEFORE}, datetime(2026, 12, 15, 17, 17, tzinfo=_NY))
+    now = ny_clock(2026, 12, 15, 20, 17)
+    monkeypatch.setattr(tasks.sector_service, "collect_daily_closes",
+                        lambda tickers, period="2y": {"tickers": {"AAA": _BEHIND, "BBB": _BEFORE}, "error": None})
+
+    detail = paper_tasks.task_paper_quotes()
+
+    saved = store.read_snapshot(catalog.SNAP_PAPER_QUOTES).payload["tickers"]
+    assert saved["AAA"]["dates"] == _BEFORE["dates"] and saved["AAA"]["close"] == _BEFORE["close"]
+    assert "isStale" not in saved["AAA"]          # 실제 확정 종가 — 장부가 체결·평가에서 빼면 안 됩니다
+    assert saved["AAA"]["carriedTail"] == {"dates": ["2026-12-15"], "since": now.isoformat()}
+    assert saved["BBB"] == _BEFORE                # 다 받은 종목은 받은 그대로
+    assert detail == "2/2 티커 · 끝 봉 이음 1개(2026-12-15)"
 
 
 def test_유니버스는_매핑표_티커와_PAPER_ETFS를_중복_없이_담는다():
