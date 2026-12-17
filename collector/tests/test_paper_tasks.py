@@ -255,7 +255,6 @@ def _seed_quotes(store, tickers: dict, collected_at: datetime) -> None:
         conn.execute("UPDATE snapshots SET collected_at = %s WHERE name = %s", (collected_at, catalog.SNAP_PAPER_QUOTES))
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1054 — 끝 봉 날짜가 뒤로 간 응답이 직전 저장본의 확정 봉을 덮어 지움(수정 전)")
 def test_시세_끝_봉이_뒤로_간_응답은_직전_저장본의_확정_봉을_잇는다(store, monkeypatch, two_tickers, ny_clock):
     # 직전 저장본은 12-15 17:17 ET(마감 + 15분 뒤)에 받아 12-15 봉이 확정 종가입니다. 20:17 ET 응답에는 AAA의 그 봉이 없습니다.
     _seed_quotes(store, {"AAA": _BEFORE, "BBB": _BEFORE}, datetime(2026, 12, 15, 17, 17, tzinfo=_NY))
@@ -271,6 +270,104 @@ def test_시세_끝_봉이_뒤로_간_응답은_직전_저장본의_확정_봉�
     assert saved["AAA"]["carriedTail"] == {"dates": ["2026-12-15"], "since": now.isoformat()}
     assert saved["BBB"] == _BEFORE                # 다 받은 종목은 받은 그대로
     assert detail == "2/2 티커 · 끝 봉 이음 1개(2026-12-15)"
+
+
+def _run_behind(store, monkeypatch, before: dict, collected_at: datetime, fresh: dict = _BEHIND) -> tuple[dict, str]:
+    """직전 저장본(AAA·BBB 같은 값)을 넣고, AAA만 끝 봉이 뒤로 간 응답으로 한 번 돌린 뒤 AAA 저장 항목과 detail을 돌려줍니다."""
+    _seed_quotes(store, {"AAA": before, "BBB": before}, collected_at)
+    monkeypatch.setattr(tasks.sector_service, "collect_daily_closes",
+                        lambda tickers, period="2y": {"tickers": {"AAA": fresh, "BBB": _BEFORE}, "error": None})
+    detail = paper_tasks.task_paper_quotes()
+    return store.read_snapshot(catalog.SNAP_PAPER_QUOTES).payload["tickers"]["AAA"], detail
+
+
+def test_시세_장중에_받은_봉은_잇지_않는다(store, monkeypatch, two_tickers, ny_clock):
+    # 직전 저장본을 12-15 15:17 ET(장중)에 받았으면 12-15 봉은 그 시각의 지연 시세입니다. 이으면 백엔드가 새 수집 시각을 보고
+    # 그 장중 값을 확정 종가로 읽습니다.
+    ny_clock(2026, 12, 15, 16, 17)
+    saved, detail = _run_behind(store, monkeypatch, _BEFORE, datetime(2026, 12, 15, 15, 17, tzinfo=_NY))
+
+    assert saved == _BEHIND
+    assert detail == "2/2 티커"
+
+
+def test_시세_개장_전에_받은_오늘_날짜_봉은_잇지_않는다(store, monkeypatch, two_tickers, ny_clock):
+    # 12-15 08:17 ET에 받은 저장본에 12-15 날짜 봉이 있으면 그날 종가일 수 없습니다(헛봉) — 12-14 봉까지만 확정입니다.
+    ny_clock(2026, 12, 15, 9, 17)
+    saved, _ = _run_behind(store, monkeypatch, _BEFORE, datetime(2026, 12, 15, 8, 17, tzinfo=_NY))
+
+    assert saved == _BEHIND
+
+
+def test_시세_수정주가가_다시_매겨진_티커는_잇지_않는다(store, monkeypatch, two_tickers, ny_clock):
+    # 배당락·분할로 과거 종가가 바뀌어 왔으면 옛 기준의 끝 봉을 새 기준 시계열에 붙이지 않습니다.
+    ny_clock(2026, 12, 15, 20, 17)
+    adjusted = {"dates": _BEHIND["dates"], "close": [701.76, 693.94]}
+    saved, detail = _run_behind(store, monkeypatch, _BEFORE, datetime(2026, 12, 15, 17, 17, tzinfo=_NY), fresh=adjusted)
+
+    assert saved == adjusted
+    assert detail == "2/2 티커"
+
+
+def test_시세_이어_쓴_isStale_항목에서는_끝_봉을_잇지_않는다(store, monkeypatch, two_tickers, ny_clock):
+    # isStale 항목은 더 앞선 저장본의 값이라 그 끝 봉을 언제 받았는지 모릅니다.
+    ny_clock(2026, 12, 15, 20, 17)
+    stale = {**_BEFORE, "isStale": True, "staleReason": "수집 실패", "staleSince": "2026-12-15T20:17:00+00:00"}
+    saved, _ = _run_behind(store, monkeypatch, stale, datetime(2026, 12, 15, 17, 17, tzinfo=_NY))
+
+    assert saved == _BEHIND
+
+
+def test_시세_끝_봉_잇기는_처음_이은_시각을_지키고_3일이_지나면_그만둔다(store, monkeypatch, two_tickers, ny_clock):
+    first = datetime(2026, 12, 15, 20, 17, tzinfo=_NY)
+    carried = {**_BEFORE, "carriedTail": {"dates": ["2026-12-15"], "since": first.isoformat()}}
+
+    # 한 시간 뒤에도 그 봉이 없으면 다시 잇되 처음 이은 시각은 그대로입니다(직전 저장본 = 이은 저장본, 받은 시각 20:17 ET).
+    ny_clock(2026, 12, 15, 21, 17)
+    saved, detail = _run_behind(store, monkeypatch, carried, first)
+    assert saved["dates"] == _BEFORE["dates"] and saved["carriedTail"]["since"] == first.isoformat()
+    assert "끝 봉 이음 1개(2026-12-15)" in detail
+
+    # 3일이 지나도록 오지 않는 봉은 더 잇지 않습니다(야후가 지운 봉을 계속 들고 있지 않게).
+    ny_clock(2026, 12, 18, 20, 18)
+    saved, detail = _run_behind(store, monkeypatch, carried, datetime(2026, 12, 18, 19, 17, tzinfo=_NY))
+    assert saved == _BEHIND
+    assert detail == "2/2 티커"
+
+
+def test_시세_그_날짜의_봉이_다시_오면_표시_없이_받은_그대로(store, monkeypatch, two_tickers, ny_clock):
+    first = datetime(2026, 12, 15, 20, 17, tzinfo=_NY)
+    carried = {**_BEFORE, "carriedTail": {"dates": ["2026-12-15"], "since": first.isoformat()}}
+    ny_clock(2026, 12, 15, 22, 17)
+    saved, detail = _run_behind(store, monkeypatch, carried, datetime(2026, 12, 15, 21, 17, tzinfo=_NY), fresh=_BEFORE)
+
+    assert saved == _BEFORE
+    assert detail == "2/2 티커"
+
+
+def test_시세_끝_봉이_여러_개_뒤로_가면_확정인_봉만_잇는다(store, monkeypatch, two_tickers, ny_clock):
+    # 직전 저장본은 12-16 15:17 ET(장중)에 받음: 12-15 봉은 확정, 12-16 봉은 장중 값. 응답이 12-14에서 끝나면 12-15 봉만 잇습니다.
+    ny_clock(2026, 12, 16, 16, 17)
+    before = {"dates": _BEFORE["dates"] + ["2026-12-16"], "close": _BEFORE["close"] + [690.0]}
+    saved, detail = _run_behind(store, monkeypatch, before, datetime(2026, 12, 16, 15, 17, tzinfo=_NY))
+
+    assert saved["dates"] == _BEFORE["dates"] and saved["close"] == _BEFORE["close"]
+    assert saved["carriedTail"]["dates"] == ["2026-12-15"]
+    assert "끝 봉 이음 1개(2026-12-15)" in detail
+
+
+def test_시세_끝_봉_잇기의_실행_기록은_개수와_날짜만_적는다(store, monkeypatch, ny_clock):
+    # 유니버스 전체가 뒤로 가도(2026-12-16 — 612종목) 이름을 늘어놓지 않습니다(상태 화면 detail 길이).
+    names = tuple(f"T{i:03d}" for i in range(300))
+    monkeypatch.setattr(paper_universe, "tradable", lambda: names)
+    _seed_quotes(store, {name: _BEFORE for name in names}, datetime(2026, 12, 15, 17, 17, tzinfo=_NY))
+    ny_clock(2026, 12, 15, 20, 17)
+    monkeypatch.setattr(tasks.sector_service, "collect_daily_closes",
+                        lambda tickers, period="2y": {"tickers": {name: _BEHIND for name in names}, "error": None})
+
+    detail = paper_tasks.task_paper_quotes()
+
+    assert detail == "300/300 티커 · 끝 봉 이음 300개(2026-12-15)"
 
 
 def test_유니버스는_매핑표_티커와_PAPER_ETFS를_중복_없이_담는다():

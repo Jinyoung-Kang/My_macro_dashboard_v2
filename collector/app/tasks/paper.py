@@ -14,13 +14,14 @@ app/tasks/paper.py
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from .. import catalog, paper_universe, store
 from ..services import sector as sector_service
 
-from .base import EmptyResult, _reason_suffix, carried_suffix, carry_over_missing, previous_payload
+from .base import EmptyResult, _parse_time, _reason_suffix, carried_suffix, carry_over_missing
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,14 @@ FINAL_DELAY = timedelta(minutes=15)
 # 10년 이력을 한 번에 받는 티커 수. yf.download는 받은 표 전체를 메모리에 올리므로(10년 ≈ 2,500행 × 티커) 유니버스가
 # 1b에서 600여 종목으로 늘어 한 번에 다 받지 않게 나눕니다. 120개면 지금 유니버스(615개)는 여섯 번에 나눠 받습니다.
 HISTORY_CHUNK = 120
+
+# 끝 봉 잇기(QA-1054) — 새 응답의 끝 봉 날짜가 직전 저장본보다 앞일 때 직전 저장본의 확정 봉을 이어 붙이는 상한과 표시 칸.
+# 야후는 뉴욕 20시(시간외 거래 끝) 뒤 한두 시간, 길게는 다음 날 개장 전까지 가장 최근 세션의 일봉을 빼고 답합니다(2026-12-16에 열세 번).
+# 상한은 이어받기(CARRY_OVER_MAX_AGE)와 같은 3일 — 끝내 오지 않는 봉(야후가 지운 봉)을 계속 잇지 않게 합니다.
+TAIL_CARRY_MAX_AGE = timedelta(days=3)
+TAIL_KEY = "carriedTail"
+# 겹치는 날짜의 종가가 이만큼 안에서 같아야 잇습니다. 배당·분할로 수정주가가 다시 매겨진 종목은 옛 기준의 봉을 붙이면 값이 섞입니다.
+_TAIL_REL_TOL = 1e-6
 
 # 실행 결과에 이름까지 적는 '받지 못한 티커' 수. 상태 화면 detail 길이(1000자)를 넘기지 않게 몇 개만 적습니다.
 _MISSING_SHOWN = 5
@@ -62,6 +71,78 @@ def _now() -> datetime:
     return datetime.now(NEW_YORK)
 
 
+def _day(value) -> str:
+    """봉 날짜의 앞 10자(YYYY-MM-DD) — 시각이 붙은 표기가 와도 같은 날짜로 견줍니다."""
+    return str(value)[:10]
+
+
+def _same_closes(before: dict[str, object], fresh: dict[str, object]) -> bool:
+    """두 시계열이 겹치는 날짜에서 종가가 같은가(겹치는 날짜가 없거나 값을 견줄 수 없으면 거짓)."""
+    common = [day for day in fresh if day in before]
+    if not common:
+        return False
+    try:
+        return all(math.isclose(float(before[day]), float(fresh[day]), rel_tol=_TAIL_REL_TOL) for day in common)
+    except (TypeError, ValueError):
+        return False
+
+
+def carry_final_tail(frames: dict, previous: dict | None, previous_collected_at: datetime | None,
+                     now: datetime) -> dict[str, list[str]]:
+    """
+    새로 받은 봉의 끝 날짜가 직전 저장본보다 앞인 티커에 **직전 저장본의 확정 봉**을 이어 붙입니다(QA-1054).
+
+    잇는 조건(티커마다 따로 — 하나라도 어긋나면 받은 그대로 둡니다):
+      - 직전 저장본의 그 티커가 새로 받은 것이었음(isStale로 이어 쓴 항목은 언제 받은 값인지 모름).
+      - 이을 봉이 직전 저장본을 **받은 시각에 이미 확정 종가**였음(그 시각 기준 ``latest_final_date`` 이하). 장중에 받은 봉을 이으면
+        백엔드가 새 수집 시각을 보고 그 장중 값을 확정 종가로 읽습니다 — 그래서 그런 봉은 잇지 않습니다.
+      - 겹치는 날짜의 종가가 같음(수정주가가 다시 매겨지지 않았음).
+      - 처음 이은 지 ``TAIL_CARRY_MAX_AGE`` 안.
+    이은 항목에는 ``isStale``을 붙이지 않습니다 — 값이 실제 확정 종가라 장부가 체결·평가·세션 판정에서 빼면 안 됩니다.
+    대신 백엔드가 읽지 않는 칸 ``carriedTail``(이은 날짜·처음 이은 시각)을 둡니다. 새 응답에 그 날짜 이상의 봉이 오면 이 함수가
+    손대지 않으므로 칸도 사라집니다. 끝 봉만 다룹니다(가운데 날짜가 빈 응답은 범위 밖).
+
+    :param frames: 이번에 받은 항목(티커 → {dates, close}). 이 사전을 고칩니다
+    :param previous_collected_at: 직전 저장본을 받은 시각(시간대 있음). 모르면 잇지 않습니다
+    :return: 이은 티커 → 이은 날짜
+    """
+    if not previous or previous_collected_at is None or previous_collected_at.tzinfo is None:
+        return {}
+    final_through = latest_final_date(previous_collected_at)
+    carried: dict[str, list[str]] = {}
+    for ticker, frame in list(frames.items()):
+        before = previous.get(ticker)
+        if not isinstance(before, dict) or not _has_bars(before) or before.get("isStale"):
+            continue
+        dates, closes = frame.get("dates") or [], frame.get("close") or []
+        old_dates, old_closes = before.get("dates") or [], before.get("close") or []
+        if not dates or len(dates) != len(closes) or len(old_dates) != len(old_closes):
+            continue
+        last = _day(dates[-1])
+        tail = [(day, close) for day, close in zip(old_dates, old_closes) if last < _day(day) <= final_through]
+        if not tail:
+            continue
+        if not _same_closes({_day(d): c for d, c in zip(old_dates, old_closes)}, {_day(d): c for d, c in zip(dates, closes)}):
+            continue
+        mark = before.get(TAIL_KEY)
+        since = (_parse_time(mark.get("since")) if isinstance(mark, dict) else None) or now
+        if now - since > TAIL_CARRY_MAX_AGE:
+            continue
+        days = [day for day, _ in tail]
+        frames[ticker] = {**frame, "dates": list(dates) + days, "close": list(closes) + [close for _, close in tail],
+                          TAIL_KEY: {"dates": [_day(day) for day in days], "since": since.isoformat()}}
+        carried[ticker] = [_day(day) for day in days]
+    return carried
+
+
+def _tail_suffix(tails: dict[str, list[str]]) -> str:
+    """끝 봉을 이은 티커 수와 날짜 — 이름은 적지 않습니다(유니버스 전체일 수 있어 상태 화면 detail 길이를 넘음)."""
+    if not tails:
+        return ""
+    days = sorted({day for carried in tails.values() for day in carried})
+    return f" · 끝 봉 이음 {len(tails)}개({', '.join(days)})"
+
+
 def _held_back_suffix(held_back: set[str]) -> str:
     if not held_back:
         return ""
@@ -83,6 +164,8 @@ def task_paper_quotes() -> str:
     빠진 티커는 직전 저장본의 같은 티커로 잇고 ``isStale``을 붙입니다 — 장부는 isStale 봉으로 체결하지 않고,
     보유 평가는 마지막으로 본 값으로 하되 '가격 없음'으로 표시합니다. 이어받을 값도 없으면 그 티커는 저장본에서 빠집니다
     (0으로 채우지 않습니다). 전부 실패하면 EmptyResult로 저장본을 그대로 둡니다.
+
+    받은 티커의 끝 봉 날짜가 직전 저장본보다 앞이면 직전 저장본의 확정 봉을 이어 붙입니다(``carry_final_tail`` — QA-1054).
     """
     tickers = paper_universe.tradable()
     raw = sector_service.collect_daily_closes(tickers, period=catalog.PAPER_QUOTES_PERIOD)
@@ -96,10 +179,11 @@ def task_paper_quotes() -> str:
         )
 
     fresh_count = len(frames)
-    carried = carry_over_missing(
-        frames, previous_payload(catalog.SNAP_PAPER_QUOTES).get("tickers"), tickers,
-        raw.get("error"), _has_bars,
-    )
+    snapshot = store.read_snapshot(catalog.SNAP_PAPER_QUOTES)
+    previous = snapshot.payload.get("tickers") if snapshot and isinstance(snapshot.payload, dict) else None
+    previous = previous if isinstance(previous, dict) else None
+    tails = carry_final_tail(frames, previous, snapshot.collected_at if snapshot else None, _now())
+    carried = carry_over_missing(frames, previous, tickers, raw.get("error"), _has_bars)
     store.put_snapshot(catalog.SNAP_PAPER_QUOTES, {
         "period": catalog.PAPER_QUOTES_PERIOD,
         "tickers": frames,
@@ -107,7 +191,7 @@ def task_paper_quotes() -> str:
         "universe": list(tickers),
     })
     missing = [ticker for ticker in tickers if ticker not in frames]
-    detail = f"{fresh_count}/{len(tickers)} 티커" + carried_suffix(carried) + _missing_suffix(missing)
+    detail = f"{fresh_count}/{len(tickers)} 티커" + _tail_suffix(tails) + carried_suffix(carried) + _missing_suffix(missing)
     if fresh_count < len(tickers) and raw.get("error"):
         detail += f" — 실패: {raw['error']}"
     return detail
