@@ -31,6 +31,12 @@ import java.util.regex.Pattern;
  *
  * <p>해결 버전 칸은 조각마다 {@code V} 또는 {@code V 이상}이고, 칸 전체가 {@code -}·{@code 없음}·{@code 미정}·{@code 해당 없음}·{@code N/A}면
  * '해결 버전 없음'({@link Fixed#none()})입니다. 그 밖({@code Oracle 보안 패치 적용}·{@code 8u513 (1.8.0_513-b04)})은 해석 실패입니다.
+ *
+ * <p>해결 버전 조각 뒤의 판 표시 {@code (Enterprise)}는 읽되 최소 해결 버전으로 치지 않습니다(QA-1055 — Spring 공지의
+ * {@code 4.1.3, 4.1.2.1(Enterprise)} 꼴). 상용 지원 판에만 나오는 해결 버전이고 이 스택은 공개 판을 쓰므로, 그 버전을 기준으로 삼으면
+ * 공개 판의 해결 버전보다 낮은 설치 버전이 패치됨이 됩니다. 판 표시가 붙은 조각뿐인 칸({@code 3.5.18(Enterprise)})은 공개 판의 해결 버전이
+ * 없는 것이라 '해결 버전 없음'으로 읽습니다(패치됨으로 내리지 않음). 아는 판 표시는 이 하나뿐이고, 다른 괄호({@code (FIPS)}·
+ * {@code (platform-hotfix)}·{@code (예정)}·괄호 안의 버전)는 그대로 해석 실패입니다.
  */
 public record VersionRange(List<Interval> intervals) {
 
@@ -89,7 +95,7 @@ public record VersionRange(List<Interval> intervals) {
     }
 
     /**
-     * 해결 버전 칸. {@code minimums}가 비면 '해결 버전 없음'({@code -} 등)입니다.
+     * 해결 버전 칸. {@code minimums}가 비면 '해결 버전 없음'입니다({@code -} 등, 또는 해결 버전이 다른 판 {@code (Enterprise)}에만 있음 — QA-1055).
      */
     public record Fixed(List<Version> minimums) {
 
@@ -114,6 +120,8 @@ public record VersionRange(List<Interval> intervals) {
     /** 조각 끝의 '버전'을 뗀 뒤에 맞춥니다('모든 버전' → '모든'). */
     private static final Pattern ALL = Pattern.compile("모든|전체|전|(?i:all(?:\\s+versions?)?)");
     private static final Pattern FIXED_PIECE = Pattern.compile(V + "(?:\\s*이상)?");
+    /** 다른 판(상용 지원 판)의 해결 버전 조각 — 읽기만 하고 최소 해결 버전에 넣지 않음(QA-1055). 아는 판 표시는 Enterprise 하나. */
+    private static final Pattern FIXED_OTHER_EDITION = Pattern.compile(V + "\\s*\\((?i:enterprise)\\)(?:\\s*이상)?");
     private static final Pattern FIXED_NONE = Pattern.compile("[-–—]|없음|미정|해당\\s*없음|(?i:n/?a)");
 
     /** 조각 나누기: 쉼표류·세미콜론·줄바꿈, 그리고 뒤에 이전·이후·이하·이상이 오지 않는 '및'. */
@@ -201,12 +209,20 @@ public record VersionRange(List<Interval> intervals) {
         if (FIXED_NONE.matcher(whole).matches()) {
             return Optional.of(new Fixed(List.of()));
         }
-        List<String> pieces = pieces(cell, piece -> FIXED_PIECE.matcher(piece).matches());
+        List<String> pieces = pieces(cell, VersionRange::readableFixedPiece);
         if (pieces.isEmpty()) {
             return Optional.empty();
         }
         List<Version> out = new ArrayList<>();
         for (String piece : pieces) {
+            Matcher other = FIXED_OTHER_EDITION.matcher(piece);
+            if (other.matches()) {
+                // 다른 판의 해결 버전 — 버전이 읽히는지만 보고 기준에는 넣지 않습니다.
+                if (VersionOrder.parse(other.group(1)).isEmpty()) {
+                    return Optional.empty();
+                }
+                continue;
+            }
             Matcher m = FIXED_PIECE.matcher(piece);
             if (!m.matches()) {
                 return Optional.empty();
@@ -286,6 +302,10 @@ public record VersionRange(List<Interval> intervals) {
             }
         }
         return true;
+    }
+
+    private static boolean readableFixedPiece(String piece) {
+        return FIXED_PIECE.matcher(piece).matches() || FIXED_OTHER_EDITION.matcher(piece).matches();
     }
 
     private static boolean readableInterval(String piece) {

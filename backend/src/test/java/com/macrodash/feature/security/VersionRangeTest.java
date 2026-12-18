@@ -1,7 +1,6 @@
 package com.macrodash.feature.security;
 
 import com.macrodash.feature.security.VersionOrder.Version;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -99,7 +98,6 @@ class VersionRangeTest {
     }
 
     @Test
-    @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
     @DisplayName("QA-1055 실제 Spring 공지 해결 칸 — 'V, W(Enterprise)'는 판 표시가 없는 V만 최소 해결 버전, 'W(Enterprise)'뿐이면 해결 버전 없음")
     void realFixedEnterpriseEdition() {
         assertThat(VersionRange.parseFixed("4.1.3, 4.1.2.1(Enterprise)").orElseThrow().minimums()).containsExactly(v("4.1.3"));
@@ -109,7 +107,6 @@ class VersionRangeTest {
     }
 
     @Test
-    @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
     @DisplayName("QA-1055 판 표시의 합성 모양 — 빈칸·대소문자·'이상'·줄바꿈을 받고, 순서가 바뀌어도 판 표시가 붙은 버전은 최소 해결 버전이 아님")
     void fixedEnterpriseEditionShapes() {
         assertThat(VersionRange.parseFixed("1.2.9 (enterprise) 이상, 1.3.0 이상").orElseThrow().minimums()).containsExactly(v("1.3.0"));

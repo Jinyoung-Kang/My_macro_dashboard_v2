@@ -15,7 +15,6 @@ import com.macrodash.feature.security.Verdict.Reason;
 import com.macrodash.feature.security.Verdict.Status;
 import com.macrodash.feature.security.Verdict.TrackerCve;
 import com.macrodash.feature.security.Verdict.TrackerStatus;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -417,7 +416,6 @@ class NoticeJudgeTest {
         }
 
         @Test
-        @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
         @DisplayName("QA-1055 해결 칸 'V, W(Enterprise)' — 판 표시가 없는 해결 버전 이상이면 패치됨(칸을 못 읽어 확인 필요로 남지 않음)")
         void fixedWithEnterpriseEditionIsRead() {
             List<Row> r = rows(EDITION_ROWS);
@@ -429,7 +427,6 @@ class NoticeJudgeTest {
         }
 
         @Test
-        @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
         @DisplayName("QA-1055 Enterprise 판의 해결 버전은 기준이 아님 — 그 버전 이상이어도 공개 판 해결 버전 미만이면 패치됨이 아님(표 밖)")
         void enterpriseEditionVersionIsNotTheBar() {
             Verdict v = judge(rows(EDITION_ROWS), springBoot("41.1.2.5"));
@@ -438,7 +435,6 @@ class NoticeJudgeTest {
         }
 
         @Test
-        @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
         @DisplayName("QA-1055 해결 버전이 Enterprise 판뿐인 행 — 그 버전 이상이어도 패치됨으로 내리지 않음(표 밖), 영향 구간 안은 해당 그대로")
         void enterpriseOnlyFixIsNeverPatched() {
             List<Row> r = rows(EDITION_ROWS);
