@@ -1,6 +1,7 @@
 package com.macrodash.feature.security;
 
 import com.macrodash.feature.security.VersionOrder.Version;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -94,6 +95,36 @@ class VersionRangeTest {
     @ValueSource(strings = {"Oracle 보안 패치 적용", "8u513 (1.8.0_513-b04)", "8u513-perf (1.8.0_513-perf-b4)", "37.3.0.1 (R37)"})
     @DisplayName("실제 공지 해결 칸 가운데 숫자 버전이 아닌 것은 해석 실패")
     void realFixedFailures(String cell) {
+        assertThat(VersionRange.parseFixed(cell)).isEmpty();
+    }
+
+    @Test
+    @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
+    @DisplayName("QA-1055 실제 Spring 공지 해결 칸 — 'V, W(Enterprise)'는 판 표시가 없는 V만 최소 해결 버전, 'W(Enterprise)'뿐이면 해결 버전 없음")
+    void realFixedEnterpriseEdition() {
+        assertThat(VersionRange.parseFixed("4.1.3, 4.1.2.1(Enterprise)").orElseThrow().minimums()).containsExactly(v("4.1.3"));
+        assertThat(VersionRange.parseFixed("4.0.10, 4.0.9.1(Enterprise)").orElseThrow().minimums()).containsExactly(v("4.0.10"));
+        assertThat(VersionRange.parseFixed("3.5.18(Enterprise)").orElseThrow().none()).isTrue();
+        assertThat(VersionRange.parseFixed("2.7.36(Enterprise)").orElseThrow().none()).isTrue();
+    }
+
+    @Test
+    @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
+    @DisplayName("QA-1055 판 표시의 합성 모양 — 빈칸·대소문자·'이상'·줄바꿈을 받고, 순서가 바뀌어도 판 표시가 붙은 버전은 최소 해결 버전이 아님")
+    void fixedEnterpriseEditionShapes() {
+        assertThat(VersionRange.parseFixed("1.2.9 (enterprise) 이상, 1.3.0 이상").orElseThrow().minimums()).containsExactly(v("1.3.0"));
+        assertThat(VersionRange.parseFixed("1.2.9(ENTERPRISE), 1.3.0, 2.0.1").orElseThrow().minimums())
+                .containsExactly(v("1.3.0"), v("2.0.1"));
+        assertThat(VersionRange.parseFixed("1.3.0,\n1.2.9(Enterprise)").orElseThrow().minimums()).containsExactly(v("1.3.0"));
+        assertThat(VersionRange.parseFixed("1.3.0\n1.2.9(Enterprise)").orElseThrow().minimums()).containsExactly(v("1.3.0"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1.3.0, 1.2.9(FIPS)", "1.3.0(예정)", "1.2.9(Enterprise", "(Enterprise)", "1.2.9(Enterprise) 이하",
+            "1.2.9(Enterprise 1.3)", "1.2.9(Enterprise)(Enterprise)", "14.1-73.58(FIPS) 이상", "12.4.3-03670 (platform-hotfix) 이상",
+            "미배포(차기 정기 업데이트 예정)"})
+    @DisplayName("아는 판 표시(Enterprise)가 아닌 괄호는 그대로 해석 실패(QA-1055 지킴 — 수정 전에도 같음)")
+    void fixedOtherParenthesesStillFail(String cell) {
         assertThat(VersionRange.parseFixed(cell)).isEmpty();
     }
 

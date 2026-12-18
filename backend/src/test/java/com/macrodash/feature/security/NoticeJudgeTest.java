@@ -15,6 +15,7 @@ import com.macrodash.feature.security.Verdict.Reason;
 import com.macrodash.feature.security.Verdict.Status;
 import com.macrodash.feature.security.Verdict.TrackerCve;
 import com.macrodash.feature.security.Verdict.TrackerStatus;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -402,6 +403,58 @@ class NoticeJudgeTest {
             assertThat(judge(r, inventory(comp("frontend", "runtime", "node", "v31.1.0"))).status()).isEqualTo(Status.AFFECTED);
             assertThat(judge(r, inventory(comp("frontend", "runtime", "node", "v32.0.0"))).reasons())
                     .containsExactly(Reason.OUT_OF_TABLE);
+        }
+
+        /** Spring 공지 꼴 — 해결 칸에 공개 판과 Enterprise(상용 지원) 판의 해결 버전이 함께 적힘(버전은 가짜). */
+        private static final String[] EDITION_ROWS = {
+                "Spring Boot|41.1.0 이상 41.1.2 이하|41.1.3, 41.1.2.1(Enterprise)",
+                "Spring Boot|41.0.0 이상 41.0.9 이하|41.0.10, 41.0.9.1(Enterprise)",
+                "Spring Boot|35.5.0 이상 35.5.17 이하|35.5.18(Enterprise)",
+                "Spring Boot|32.7.35 이하|32.7.36(Enterprise)"};
+
+        private static EnvInventory springBoot(String version) {
+            return inventory(comp("backend", "maven", "spring-boot", version));
+        }
+
+        @Test
+        @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
+        @DisplayName("QA-1055 해결 칸 'V, W(Enterprise)' — 판 표시가 없는 해결 버전 이상이면 패치됨(칸을 못 읽어 확인 필요로 남지 않음)")
+        void fixedWithEnterpriseEditionIsRead() {
+            List<Row> r = rows(EDITION_ROWS);
+            Verdict patched = judge(r, springBoot("41.1.3"));
+            assertThat(patched.status()).isEqualTo(Status.PATCHED);
+            assertThat(patched.reasons()).isEmpty();
+            assertThat(patched.matches()).extracting(Match::otherFamily).containsExactly(false, true, true, true);
+            assertThat(judge(r, springBoot("41.1.4")).status()).isEqualTo(Status.PATCHED);
+        }
+
+        @Test
+        @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
+        @DisplayName("QA-1055 Enterprise 판의 해결 버전은 기준이 아님 — 그 버전 이상이어도 공개 판 해결 버전 미만이면 패치됨이 아님(표 밖)")
+        void enterpriseEditionVersionIsNotTheBar() {
+            Verdict v = judge(rows(EDITION_ROWS), springBoot("41.1.2.5"));
+            assertThat(v.status()).isEqualTo(Status.CHECK);
+            assertThat(v.reasons()).containsExactly(Reason.OUT_OF_TABLE);
+        }
+
+        @Test
+        @Disabled("QA-1055 수정 전 — 해결 칸의 판 표시 (Enterprise)를 읽지 못함")
+        @DisplayName("QA-1055 해결 버전이 Enterprise 판뿐인 행 — 그 버전 이상이어도 패치됨으로 내리지 않음(표 밖), 영향 구간 안은 해당 그대로")
+        void enterpriseOnlyFixIsNeverPatched() {
+            List<Row> r = rows(EDITION_ROWS);
+            Verdict v = judge(r, springBoot("35.5.18"));
+            assertThat(v.status()).isEqualTo(Status.CHECK);
+            assertThat(v.reasons()).containsExactly(Reason.OUT_OF_TABLE);
+            assertThat(judge(r, springBoot("35.5.20")).status()).isEqualTo(Status.CHECK);
+        }
+
+        @Test
+        @DisplayName("해결 칸에 판 표시가 있어도 영향 구간 안이면 해당(QA-1055 지킴 — 수정 전에도 같음)")
+        void editionRowsStillAffectedInsideRange() {
+            List<Row> r = rows(EDITION_ROWS);
+            assertThat(judge(r, springBoot("41.1.2")).status()).isEqualTo(Status.AFFECTED);
+            assertThat(judge(r, springBoot("35.5.17")).status()).isEqualTo(Status.AFFECTED);
+            assertThat(judge(r, springBoot("32.7.35")).status()).isEqualTo(Status.AFFECTED);
         }
     }
 
