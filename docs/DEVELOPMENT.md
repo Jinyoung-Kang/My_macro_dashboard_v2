@@ -948,7 +948,9 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
 (crontab -l 2>/dev/null; echo '40 6,8 7 12 * /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/remind.sh 2026-12-07-hold-release') | crontab -   # 12-07 15:40(·17:40) KST
 ```
 
-- **지금 예약**(2026-12-07 02:47 KST 배포 `main@6b45d513` 뒤 등록 — cron 여덟 줄, 등록 전 crontab 사본은 서버 `backups/crontab-before-remind-20261207.bak`, cron과 같은 환경(`env -i`)의 시험 전송 한 통 성공. '이미 했는지' 확인은 2026-12-08 17:42 KST 배포 `main@20ae6f69`부터 — 같은 환경의 `--check`로 남은 다섯 이름이 모두 '아직'으로 읽힘. 날짜는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절의 켜는 순서(안)입니다. 순서가 밀리면 글 파일 이름과 cron 줄을 함께 고쳐 다시 배포합니다. 12-10 프레임 v20 알림은 2026-12-09에 더한 아홉째 줄입니다 — 2026-12-09 17:22 KST 배포 `main@490e8f89` 뒤 등록, 사본 `backups/crontab-before-remind-20261209.bak`):
+- **지금 예약**: 없습니다 — 2026-12-18 19:30 KST에 정리했습니다(사용자 요청 "알림 예약 정리해 줘"). 서버 crontab의 `remind.sh` 아홉 줄을 지웠고(남은 일곱 줄은 그대로 — 지우기 전 사본은 서버 `backups/crontab-before-clean-20261218.bak`),
+  지난 글과 조건 파일 열넷을 저장소에서 지웠습니다(서버 폴더의 것은 다음 배포 때 사라짐 — 그때까지 남아 있어도 보내는 cron 줄이 없음). 스크립트와 시험은 다음 예약을 위해 그대로 둡니다.
+- **지난 예약**(2026-12-07 02:47 KST 배포 `main@6b45d513` 뒤 등록 — cron 여덟 줄, 등록 전 crontab 사본은 서버 `backups/crontab-before-remind-20261207.bak`, cron과 같은 환경(`env -i`)의 시험 전송 한 통 성공. '이미 했는지' 확인은 2026-12-08 17:42 KST 배포 `main@20ae6f69`부터 — 같은 환경의 `--check`로 남은 다섯 이름이 모두 '아직'으로 읽힘. 날짜는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절의 켜는 순서(안)입니다. 순서가 밀리면 글 파일 이름과 cron 줄을 함께 고쳐 다시 배포합니다. 12-10 프레임 v20 알림은 2026-12-09에 더한 아홉째 줄입니다 — 2026-12-09 17:22 KST 배포 `main@490e8f89` 뒤 등록, 사본 `backups/crontab-before-remind-20261209.bak`):
 
 | 보내는 때(KST) | 이름 | 할 일 | 이미 했는지(`.done`) |
 |---|---|---|---|
