@@ -307,3 +307,10 @@
 - 지키는 방법(시험): `SecurityAckTest`(건수 옮김·거르기·무효·409/404/400·취소·경로), `AccessPolicyTest`·`RouteInventoryTest`(운영자 전용 두 경로),
   `test_migrations.py`의 V47, `test_table_ownership.py`(백엔드 표), 화면 `securityScreen.test.tsx`의 '확인함 표시' 넷·`security.test.ts`의 '확인함 표시' 셋.
 
+## 덧붙임 — 해결 버전 칸의 판 표시 `(Enterprise)`(2026-12-18, QA-1055)
+
+- Spring 공지의 해결 버전 칸 `4.1.3, 4.1.2.1(Enterprise)` 꼴을 읽습니다([결함 기록](../qa/2026-12-18-defects.md)). 판 표시가 붙은 조각은 **읽되 최소 해결 버전으로 치지 않습니다** —
+  이 스택은 공개 판을 쓰므로 판 표시 없는 버전만 기준입니다. 판 표시가 붙은 조각뿐인 칸은 '해결 버전 없음'(`-`와 같음)이라 패치됨으로 내리지 않습니다.
+- 아는 판 표시는 `Enterprise` 하나입니다. 다른 괄호(`(FIPS)`·`(platform-hotfix)`·`(예정)`·괄호 안의 버전)는 그대로 해석 실패(`PARSE_FAILED`)입니다 — 새 판 표시는 뜻을 확인하고 이름으로 하나씩 더합니다.
+- 지키는 방법(시험): `VersionRangeTest`의 `realFixedEnterpriseEdition`·`fixedEnterpriseEditionShapes`·`fixedOtherParenthesesStillFail`, `NoticeJudgeTest`의 `fixedWithEnterpriseEditionIsRead`·
+  `enterpriseEditionVersionIsNotTheBar`·`enterpriseOnlyFixIsNeverPatched`·`editionRowsStillAffectedInsideRange`.
