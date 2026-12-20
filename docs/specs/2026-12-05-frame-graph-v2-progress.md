@@ -332,6 +332,8 @@
 ### 규칙 인용 칸 첫 효과 확인 (2026-12-17 18:44 KST 읽기)
 - 12-17 아침 한국 정기 결정 둘(#498·#499): 설정 35·그래프 rev 5, `frame_activation` = `{"mode": "FULL", "unknownRefs": []}`, 응답 `frameRefs` 11·9개, `paper_frame_refs` `CITED` 11·9줄, 둘 다 NO_TRADE·형식 오류 없음.
 - 그 세션의 장중 판단 넷과 12-16 밤 미국 결정에는 `frame_activation`·인용 기록이 없다(그대로). 프레임 탭 '규칙 인용' 카드의 표시는 보지 않았다.
+- 카드 표시 확인(2026-12-21 05:39 KST, 운영 화면 `/paper/kr/framework` — 읽기만): '인용된 원칙·규칙 17개 / 전체 212개 · 그래프 판 rev 5(프레임 v22 기준) · 문장 안 참조 350쌍'과 노드 17줄이 많이 인용된 순으로 뜬다.
+  그래프 응답의 `usage`와 `paper_frame_refs`의 노드별 결정 수가 17개 모두 같다(인용이 있는 결정은 한국 정기 결정 넷). 자세한 것은 [ADR 0018 끝](../adr/0018-paper-trading-guardrails.md)의 '12-21 새벽 확인'.
 
 ### 미국 펼치기 SHADOW 켬 (2026-12-17 18:51 KST — 설정 v36, 사용자가 화면에서 저장)
 - `frameActivation` = `SHADOW`. 바뀐 키는 그 하나이고 본문의 나머지는 v35와 같다(저장 전 18:44·저장 뒤 18:52 읽기 — 전문은 ADR 0018 끝). `frameActivationBook`은 키 없음(NONE), 한국은 OFF 그대로. 프레임 v22·그래프 rev 5·대기 제안 0.
