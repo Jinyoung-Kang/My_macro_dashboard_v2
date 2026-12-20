@@ -590,7 +590,7 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
 |---|---|---|
 | 한국 거래 창(실제 매매가 꺼져 있지 않으면 `deploy.sh`가 멈춤) | 평일 08:45~15:35 KST, 장 시간 변경일은 `kr.calendar.openTimeOverrides` | 아래 '배포' 둘째 항목 |
 | 미국 정규장(장중 감시·고정 장중 판단) | 09:30~16:00 ET — KST로 23:30~06:00(서머타임 22:30~05:00). 조기 폐장일(독립기념일 전날·추수감사절 다음 날·12-24)은 13:00 ET 마감 | `backend/…/analytics/UsMarketCalendar.java`(휴장일·`closeTime`) |
-| 정기 결정·장중 판단 고정 시각·마감 브리핑 | 설정 `decisionTimeKst`·`decisionBeforeOpenMinutes`·`intradayFixed`·`briefing.afterCloseMinutes`(한국은 `kr.`) | [ADR 0039](adr/0039-fixed-intraday-preopen-briefing.md), 화면의 모의 매매 설정 |
+| 정기 결정·장중 판단 고정 시각·마감 브리핑 | 설정 `decisionTimeKst`·`decisionBeforeOpenMinutes`·`intradayFixed`·`intradayFixedTimes`·`briefing.afterCloseMinutes`(한국은 `kr.`) | [ADR 0039](adr/0039-fixed-intraday-preopen-briefing.md), 화면의 모의 매매 설정 |
 | 주간 복기 | 일요일 21:00(미국)·22:00(한국) KST | `backend/…/feature/paper/PaperReviewJob.java` |
 | 서버 cron | 백업 매일 08:00·일 23:00 · 재부팅 점검(디스크 점검 포함) 16:10 · 버전 목록 16:20·07:20 · 백업 복원 확인 토 09:30 · 주간 유지보수 토 17:30(KST) · 할 일 알림(예약한 날만 — 글만 보냄, 이미 한 일은 건너뜀) | 아래 '백업'·'재부팅 뒤 확인'·'디스크'·'버전 목록'·'백업 복원 확인'·'주간 유지보수'·'할 일 알림' |
 
