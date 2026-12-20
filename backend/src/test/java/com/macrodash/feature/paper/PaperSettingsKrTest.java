@@ -97,7 +97,7 @@ class PaperSettingsKrTest {
                 "kr.decisionDeadlineKst", "kr.calendar.extraClosures", "kr.calendar.openTimeOverrides", "kr.news.enabled",
                 "kr.continuity", "kr.reviewErrors", "kr.intradayValues", "kr.intradaySkipUnchanged", "kr.frameRefs", "kr.frameActivation",
                 "kr.frameActivationBook", "kr.info.packet", "kr.news.maxPerDay", "kr.news.keywords", "kr.news.feeds", "kr.news.aliases", "kr.claude2.riskProfile",
-                "kr.claude2.checkpoints", "kr.intradayMaxPerSession", "kr.intradayMinPerSession", "kr.intradayFixed",
+                "kr.claude2.checkpoints", "kr.intradayMaxPerSession", "kr.intradayMinPerSession", "kr.intradayFixed", "kr.intradayFixedTimes",
                 "kr.decisionBeforeOpenMinutes", "kr.briefing.enabled", "kr.briefing.afterCloseMinutes", "kr.intradayEvents",
                 "kr.claude.freeTiming", "kr.claude2.freeTiming");
 

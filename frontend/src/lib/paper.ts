@@ -394,7 +394,7 @@ const US_INTRADAY =
   "장중 판단(세션당 최대 intradayMaxPerSession회, 개장 10분 뒤 ~ 마감 30분 전 — intradayMinPerSession이 1이면 세션 중간까지 예약이 없을 때 "
   + "한 번 보장, intradayEvents를 켜면 보유·지수 급변 때 가장 이른 예약을 당김)은 기준 시각이 남은 대기 주문을 그대로 두거나 장중 시장가·그날 "
   + "남은 지정 시각 주문으로 바꿉니다(그날 종가는 받지 않음 — ADR 0050). intradayFixed(고정 일정 판, ADR 0039)를 켜면 예약을 받지 않고 코드가 개장 1시간 뒤·마감 "
-  + "40분 전에 한 번씩 부르며, 사건은 보유·지수 하락과 스탑 근접만 판단을 하나 더합니다.";
+  + "40분 전에 한 번씩 부르며(intradayFixedTimes가 CLOSE_ONLY면 마감 40분 전 한 번만), 사건은 보유·지수 하락과 스탑 근접만 판단을 하나 더합니다.";
 
 /** 미국 자유 시점 판의 켠 판 체결(두 Claude 계좌 공통 — 백엔드 FreeTiming·UsTimedFills, 판 ft-3 — ADR 0050). */
 const US_FREE_FILL =
@@ -410,11 +410,15 @@ const US_CLAUDE_FILL =
   + "체결합니다. " + US_FREE_FILL + "(다음 관측치도 없음 — 켜기 전에 만든 대기 주문만 그 시점으로 체결). 켠 판에서는 장중 확인(claude.checkpoint)을 "
   + "쓰지 않고, " + US_INTRADAY;
 
+/** 장중 판단 고정 일정의 시각(intradayFixedTimes — ADR 0039 덧붙임 2026-12-21)의 지금 값 이름표. */
+const FIXED_TIMES_LABELS = { OPEN_AND_CLOSE: "개장 1시간 뒤·마감 40분 전(두 번)", CLOSE_ONLY: "마감 40분 전만(한 번)" };
+
 /** 미국 장중 판단 설정 행(자유 시점 판을 켠 Claude 계좌만 읽음). intradayEffort는 두 시장 공용이고 없으면 effort입니다. */
 const US_INTRADAY_SETTINGS: AccountSettingSpec[] = [
   { key: "intradayMaxPerSession", label: "장중 판단 최대(세션당, 켠 판)", unit: "회" },
   { key: "intradayMinPerSession", label: "장중 판단 보장(세션당, 켠 판)", unit: "회" },
   { key: "intradayFixed", label: "장중 판단 고정 일정(개장 1시간 뒤·마감 40분 전 — 예약 받지 않음, 켠 판)" },
+  { key: "intradayFixedTimes", label: "고정 일정의 시각(켠 판)", labels: FIXED_TIMES_LABELS },
   { key: "intradayEvents", label: "장중 판단 사건 당김(켠 판)" },
   { key: "intradayEffort", label: "장중 판단 effort(두 시장 공용 — 없으면 effort)" },
 ];

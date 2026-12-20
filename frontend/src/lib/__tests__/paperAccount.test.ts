@@ -142,6 +142,9 @@ describe("Claude 계좌 설명 — 체결 시점이 자유 시점 판 스위치�
     expect(rows["kr.claude.freeTiming"]).toBe("예");
     expect(rows["kr.intradayMaxPerSession"]).toBe("3회");
     expect(rows.intradayEffort).toBe("—");
+    const fixedTimes = Object.fromEntries(accountSettingRows("kr_claude", { kr: { intradayFixedTimes: "CLOSE_ONLY" } })
+      .map((row) => [row.key, row.value]));
+    expect(fixedTimes["kr.intradayFixedTimes"]).toBe("마감 40분 전만(한 번)");
   });
 
   it("한국 결정 탭 설명은 계좌 코드로 그 계좌의 스위치를 적고 '다음 KR 거래일 시가에 체결합니다'라 단정하지 않음", () => {
@@ -161,7 +164,7 @@ describe("Claude 계좌 설명 — 체결 시점이 자유 시점 판 스위치�
     expect(first).toContain("intradayMaxPerSession");
     expect(text("claude2", "buy")).toContain("claude2.freeTiming");
     expect(keys("claude")).toEqual(expect.arrayContaining(["claude.freeTiming", "intradayMaxPerSession", "intradayMinPerSession",
-      "intradayEvents", "intradayEffort"]));
+      "intradayEvents", "intradayEffort", "intradayFixedTimes"]));
     expect(keys("claude2")).toEqual(expect.arrayContaining(["claude2.freeTiming", "intradayMaxPerSession"]));
   });
 });

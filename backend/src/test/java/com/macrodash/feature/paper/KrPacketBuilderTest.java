@@ -1428,6 +1428,18 @@ class KrPacketBuilderTest {
         String without = fixed.text().replace(MAPPER.writeValueAsString(intraday), "X");
         assertThat(without).as("그 밖은 그대로").isEqualTo(off.text().replace(MAPPER.writeValueAsString(offIntraday), "X"));
 
+        // 마감 전 한 시각만(ADR 0039 덧붙임 2026-12-21): fixed가 14:50 하나와 한 번 규칙, 기본값을 적으면 두 시각 판 그대로.
+        kr.put("intradayFixedTimes", IntradayFixedTimes.CLOSE_ONLY);
+        Packet closeOnly = builder.forFree(PaperBooks.KR_CLAUDE).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D);
+        JsonNode once = find(closeOnly.body(), "intraday");
+        assertThat(once.get("fixed").get("timesKst")).extracting(JsonNode::asString).containsExactly("14:50");
+        assertThat(once.get("fixed").get("rule").asString()).isEqualTo(IntradayScheduler.FIXED_RULE_CLOSE_ONLY);
+        assertThat(closeOnly.text().replace(MAPPER.writeValueAsString(once), "X")).as("그 밖은 그대로")
+                .isEqualTo(off.text().replace(MAPPER.writeValueAsString(offIntraday), "X"));
+        kr.put("intradayFixedTimes", IntradayFixedTimes.OPEN_AND_CLOSE);
+        assertThat(builder.forFree(PaperBooks.KR_CLAUDE).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D).text())
+                .as("기본값을 적어도 두 시각 판 그대로").isEqualTo(fixed.text());
+
         kr.put("intradayFixed", false).put("decisionBeforeOpenMinutes", 120);
         Packet pre = builder.forFree(PaperBooks.KR_CLAUDE).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D);
         JsonNode at = pre.body().get(PacketBuilder.BASIS).get("decisionAt");

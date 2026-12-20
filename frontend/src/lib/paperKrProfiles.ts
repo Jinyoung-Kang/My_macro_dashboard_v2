@@ -53,7 +53,7 @@ const KR_INTRADAY =
   "장중 판단(세션당 최대 kr.intradayMaxPerSession회, 개장 10분 뒤 ~ 종가 단일가 30분 전 — kr.intradayMinPerSession이 1이면 세션 중간까지 "
   + "예약이 없을 때 한 번 보장, kr.intradayEvents를 켜면 보유·지수 급변 때 가장 이른 예약을 당김)은 기준 시각이 남은 대기 주문을 그대로 두거나 "
   + "장중 시장가·그날 남은 지정 시각 주문으로 바꿉니다(그날 종가는 받지 않음 — ADR 0050). kr.intradayFixed(고정 일정 판, ADR 0039)를 켜면 예약을 받지 않고 코드가 개장 "
-  + "1시간 뒤·마감 40분 전에 한 번씩 부르며, 사건은 보유·지수 하락과 스탑 근접만 판단을 하나 더합니다.";
+  + "1시간 뒤·마감 40분 전에 한 번씩 부르며(kr.intradayFixedTimes가 CLOSE_ONLY면 마감 40분 전 한 번만), 사건은 보유·지수 하락과 스탑 근접만 판단을 하나 더합니다.";
 
 /**
  * 한국 Claude 계좌1의 체결 문장 — 자유 시점 판 스위치 kr.claude.freeTiming(ADR 0027 결정 2·ADR 0031 결정 2, 백엔드 FreeTiming·ClaudeBookProfile)의 두
@@ -85,11 +85,15 @@ const KR_FRAME_ACTIVATION_SETTINGS: AccountProfile["settings"] = [
   { key: "frameActivationTokenBudget", label: "펼치기 예산(두 시장 공유 — 조건·연결로 더 싣는 규칙)", unit: "토큰" },
 ];
 
+/** 장중 판단 고정 일정의 시각(kr.intradayFixedTimes — ADR 0039 덧붙임 2026-12-21)의 지금 값 이름표. */
+const KR_FIXED_TIMES_LABELS = { OPEN_AND_CLOSE: "개장 1시간 뒤·마감 40분 전(두 번)", CLOSE_ONLY: "마감 40분 전만(한 번)" };
+
 /** 한국 장중 판단 설정 행(자유 시점 판을 켠 Claude 계좌만 읽음) — 두 Claude 계좌가 같은 키를 씁니다. intradayEffort는 두 시장 공용이고 없으면 effort입니다. */
 const KR_INTRADAY_SETTINGS: AccountProfile["settings"] = [
   { key: "kr.intradayMaxPerSession", label: "장중 판단 최대(세션당, 켠 판)", unit: "회" },
   { key: "kr.intradayMinPerSession", label: "장중 판단 보장(세션당, 켠 판)", unit: "회" },
   { key: "kr.intradayFixed", label: "장중 판단 고정 일정(개장 1시간 뒤·마감 40분 전 — 예약 받지 않음, 켠 판)" },
+  { key: "kr.intradayFixedTimes", label: "고정 일정의 시각(켠 판)", labels: KR_FIXED_TIMES_LABELS },
   { key: "kr.intradayEvents", label: "장중 판단 사건 당김(켠 판)" },
   { key: "intradayEffort", label: "장중 판단 effort(두 시장 공용 — 없으면 effort)" },
 ];

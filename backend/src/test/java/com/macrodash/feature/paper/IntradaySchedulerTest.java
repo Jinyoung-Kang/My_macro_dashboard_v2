@@ -372,4 +372,71 @@ class IntradaySchedulerTest {
         assertThat(CheckpointPacket.originNote(false, two.origin(), two.question())).contains("고정 시각의 판단").contains("nextCheckpoint");
         assertThat(CheckpointPacket.originNote(false, IntradayPlan.ORIGIN_GUARANTEE, IntradayScheduler.GUARANTEE_QUESTION)).contains("보장 판단");
     }
+
+    // ------------------------------------------------------------------ 마감 전 한 시각만(ADR 0039 덧붙임 2026-12-21 — intradayFixedTimes)
+
+    @Test
+    @DisplayName("마감 전 한 시각만(CLOSE_ONLY): 미국 15:20 ET, 한국 14:50 KST, 미국 조기 폐장일 12:20, 한국 장 시간 변경일 15:50 — 결정 패킷의 고정 칸은 "
+            + "그 한 시각과 한 번 규칙. 기본(OPEN_AND_CLOSE)은 두 시각 판 그대로")
+    void closeOnlyFixedTimes() {
+        assertThat(IntradayScheduler.fixedTimes(MON, US, false, true)).containsExactly(et(MON, 15, 20, 0));
+        assertThat(IntradayScheduler.fixedTimes(KR_DAY, KR, true, true)).containsExactly(kst(KR_DAY, 14, 50, 0));
+        LocalDate early = LocalDate.of(2026, 11, 27);
+        assertThat(IntradayScheduler.fixedTimes(early, US, false, true)).containsExactly(et(early, 12, 20, 0));
+        LocalDate exam = LocalDate.of(2026, 11, 19);
+        TradingCalendar shifted = new KrxCalendar(KrPaperMarket.holidaysByYear(KrFixtures.holidaysPayload(2026, 2027)), List.of(),
+                Map.of(exam, new KrxCalendar.Hours(LocalTime.of(10, 0), LocalTime.of(16, 30))));
+        assertThat(IntradayScheduler.fixedTimes(exam, shifted, true, true)).containsExactly(kst(exam, 15, 50, 0));
+        assertThat(IntradayScheduler.fixedTimes(MON, US, false, false)).isEqualTo(IntradayScheduler.fixedTimes(MON, US, false));
+
+        Map<String, Object> us = IntradayScheduler.fixedView(MON, US, false, true);
+        assertThat(us.get("timesEt")).isEqualTo(List.of("15:20"));
+        assertThat(us.get("rule")).isEqualTo(IntradayScheduler.FIXED_RULE_CLOSE_ONLY);
+        assertThat((String) us.get("rule")).contains("마감 40분 전").contains("하루 한 번").doesNotContain("개장");
+        Map<String, Object> kr = IntradayScheduler.fixedView(KR_DAY, KR, true, true);
+        assertThat(kr.get("timesKst")).isEqualTo(List.of("14:50"));
+        assertThat(IntradayScheduler.fixedView(MON, US, false, false)).isEqualTo(IntradayScheduler.fixedView(MON, US, false));
+    }
+
+    @Test
+    @DisplayName("마감 전 한 시각만: 개장 1시간 뒤에는 넣지 않고 마감 전 시각에만 넣으며 그 행의 질문은 하루 한 번의 것 — 사건이 남겨 둘 고정 몫은 1")
+    void closeOnlyFixedTimeRules() {
+        assertThat(IntradayScheduler.fixedTime(List.of(), MON, US, false, et(MON, 10, 30, 0), 3, true)).as("개장 1시간 뒤는 없음").isNull();
+        assertThat(IntradayScheduler.fixedTime(List.of(), MON, US, false, et(MON, 15, 18, 0), 3, true))
+                .isEqualTo(new IntradayScheduler.Fixed(LocalTime.of(15, 20), 0, true));
+        assertThat(IntradayScheduler.fixedTime(List.of(), KR_DAY, KR, true, kst(KR_DAY, 14, 48, 30), 3, true)).as("한국 — 범위 끝 14:50 그대로")
+                .isEqualTo(new IntradayScheduler.Fixed(LocalTime.of(14, 50), 0, true));
+        assertThat(IntradayScheduler.fixedTime(List.of(), MON, US, false, et(MON, 15, 50, 30), 3, true)).as("30분 넘게 놓침").isNull();
+        List<IntradayPlan> morningEvent = List.of(row(1, LocalTime.of(9, 50), PaperBooks.CHECKPOINT_DONE, IntradayPlan.ORIGIN_EVENT));
+        assertThat(IntradayScheduler.fixedTime(morningEvent, MON, US, false, et(MON, 15, 18, 0), 3, true)).as("앞선 사건 판단은 그 시각대를 채우지 않음")
+                .isEqualTo(new IntradayScheduler.Fixed(LocalTime.of(15, 20), 0, true));
+
+        assertThat(IntradayScheduler.fixedPending(List.of(), MON, US, false, et(MON, 9, 45, 0), true)).isEqualTo(1);
+        List<IntradayPlan> served = List.of(row(1, LocalTime.of(15, 20), PaperBooks.CHECKPOINT_DONE, IntradayPlan.ORIGIN_GUARANTEE));
+        assertThat(IntradayScheduler.fixedPending(served, MON, US, false, et(MON, 15, 30, 0), true)).isZero();
+
+        IntradayPlan plan = IntradayScheduler.fixedRow(PaperBooks.CLAUDE, MON, 1, new IntradayScheduler.Fixed(LocalTime.of(15, 20), 0, true), false, 7L);
+        assertThat(plan.question()).isEqualTo(IntradayScheduler.FIXED_QUESTION_CLOSE_ONLY)
+                .as("화면의 고정 시각 판별 머리(lib/paperIntradayLabels)").startsWith("코드가 정한 고정 시각의 판단");
+        assertThat(CheckpointPacket.originNote(false, plan.origin(), plan.question())).contains("하루 한 번, 마감 40분 전").contains("nextCheckpoint")
+                .doesNotContain("개장");
+    }
+
+    @Test
+    @DisplayName("고정 일정 판 + intradayFixedTimes=CLOSE_ONLY: 개장 1시간 뒤에는 넣지 않고 마감 40분 전에 한 행만 넣는다(질문은 하루 한 번의 것)")
+    void closeOnlyScheduleInsertsOneRow() {
+        body().put(IntradayPolicy.US_FIXED, true).put(IntradayPolicy.US_MIN, 0).put(IntradayFixedTimes.US_KEY, IntradayFixedTimes.CLOSE_ONLY);
+        long source = freeDecision(PaperBooks.CLAUDE, FRI, PacketBuilder.VARIANT_FREE);
+        assertThat(guarantee(et(MON, 10, 28, 20))).as("개장 1시간 뒤 시각은 없음").isEmpty();
+        assertThat(guarantee(et(MON, 12, 30, 0))).as("세션 중간 보장도 없음").isEmpty();
+        assertThat(store.intradayPlans(PaperBooks.CLAUDE, MON)).isEmpty();
+
+        Map<String, String> close = guarantee(et(MON, 15, 18, 20));
+        assertThat(close).containsExactly(Map.entry("claude 2026-11-09 #1", "PLANNED GUARANTEE 15:20 ET"));
+        IntradayPlan one = store.intradayPlans(PaperBooks.CLAUDE, MON).get(0);
+        assertThat(one.question()).isEqualTo(IntradayScheduler.FIXED_QUESTION_CLOSE_ONLY);
+        assertThat(one.origin()).isEqualTo(IntradayPlan.ORIGIN_GUARANTEE);
+        assertThat(one.sourceDecisionId()).isEqualTo(source);
+        assertThat(guarantee(et(MON, 15, 21, 0))).as("같은 시각대에 두 번 넣지 않음").isEmpty();
+    }
 }

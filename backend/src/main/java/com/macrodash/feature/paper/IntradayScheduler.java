@@ -267,7 +267,8 @@ final class IntradayScheduler {
         return Optional.ofNullable(latest);
     }
 
-    // ------------------------------------------------------------------ 고정 두 시각(ADR 0039 — 설정 intradayFixed·kr.intradayFixed)
+    // ------------------------------------------------------------------ 고정 두 시각(ADR 0039 — 설정 intradayFixed·kr.intradayFixed,
+    //                                                                     마감 전 한 시각만은 intradayFixedTimes·kr.intradayFixedTimes — 덧붙임 2026-12-21)
 
     /** 고정 판단 하나 — 개장 이만큼 뒤. */
     static final Duration FIXED_AFTER_OPEN = Duration.ofMinutes(60);
@@ -288,6 +289,16 @@ final class IntradayScheduler {
     static final String FIXED_RULE = "이 계좌의 장중 판단은 코드가 이 시각들(개장 " + FIXED_AFTER_OPEN.toMinutes() + "분 뒤·마감 "
             + FIXED_BEFORE_CLOSE.toMinutes() + "분 전)에 한 번씩 부른다 — 예약(checkpoints·nextCheckpoint)은 받지 않는다. 그 시각을 "
             + FIXED_GRACE.toMinutes() + "분 넘게 놓치면 나중에 대신 부르지 않고 재시도도 없다. 사건(events)이 있으면 세션당 횟수 안에서 판단을 하나 더한다";
+    /**
+     * 고정 판단 행의 질문(마감 40분 전 한 시각만 — {@value IntradayFixedTimes#CLOSE_ONLY}). 두 시각 판 질문과 같은 머리("코드가 정한 고정 시각의 판단")로
+     * 시작해야 화면이 그 행을 '고정 시각'으로 가릅니다(frontend lib/paperIntradayLabels — 머리로 판별).
+     */
+    static final String FIXED_QUESTION_CLOSE_ONLY = "코드가 정한 고정 시각의 판단(하루 한 번, 마감 40분 전) — 마감 전에 그 세션 결정이 남긴 조건과 대기 "
+            + "주문·보유를 점검한다";
+    /** 결정 패킷의 고정 일정 규칙 한 줄(마감 40분 전 한 시각만 — {@value IntradayFixedTimes#CLOSE_ONLY}). */
+    static final String FIXED_RULE_CLOSE_ONLY = "이 계좌의 장중 판단은 코드가 이 시각(마감 " + FIXED_BEFORE_CLOSE.toMinutes()
+            + "분 전)에 하루 한 번 부른다 — 예약(checkpoints·nextCheckpoint)은 받지 않는다. 그 시각을 " + FIXED_GRACE.toMinutes()
+            + "분 넘게 놓치면 나중에 대신 부르지 않고 재시도도 없다. 사건(events)이 있으면 세션당 횟수 안에서 판단을 하나 더한다";
 
     /**
      * 그 세션의 고정 판단 시각 둘 — 개장 + {@link #FIXED_AFTER_OPEN}, 정규장 마감 − {@link #FIXED_BEFORE_CLOSE}(조기 폐장·장 시간 변경일은 그날 개장·
@@ -295,9 +306,20 @@ final class IntradayScheduler {
      * (아주 짧은 세션) 앞의 하나만입니다.
      */
     static List<Instant> fixedTimes(LocalDate session, TradingCalendar calendar, boolean korea) {
+        return fixedTimes(session, calendar, korea, false);
+    }
+
+    /**
+     * {@link #fixedTimes(LocalDate, TradingCalendar, boolean)}에 고정 시각 고르기({@link IntradayFixedTimes})를 더한 것 — {@code closeOnly}면 마감 −
+     * {@link #FIXED_BEFORE_CLOSE} 한 시각만(받는 범위 밖이면 그 끝으로 자름), 아니면 두 시각 그대로.
+     */
+    static List<Instant> fixedTimes(LocalDate session, TradingCalendar calendar, boolean korea, boolean closeOnly) {
         IntradayRequest.Window window = IntradayRequest.window(session, calendar, korea);
-        Instant first = clamp(calendar.openInstant(session).plus(FIXED_AFTER_OPEN), window);
         Instant second = clamp(calendar.closeInstant(session).minus(FIXED_BEFORE_CLOSE), window);
+        if (closeOnly) {
+            return List.of(second);
+        }
+        Instant first = clamp(calendar.openInstant(session).plus(FIXED_AFTER_OPEN), window);
         if (Duration.between(first, second).compareTo(IntradayRequest.MIN_GAP) < 0) {
             return List.of(first);
         }
@@ -308,8 +330,16 @@ final class IntradayScheduler {
         return at.isBefore(window.first()) ? window.first() : at.isAfter(window.last()) ? window.last() : at;
     }
 
-    /** 넣을 고정 판단 — 시각(그 시장 현지 시각)과 몇 번째 고정 시각인가(0 = 개장 뒤, 1 = 마감 전). */
-    record Fixed(LocalTime at, int index) {
+    /**
+     * 넣을 고정 판단 — 시각(그 시장 현지 시각)과 몇 번째 고정 시각인가(두 시각 판은 0 = 개장 뒤, 1 = 마감 전), 마감 전 한 시각만의 판인가
+     * ({@code closeOnly} — 그때 index는 늘 0).
+     */
+    record Fixed(LocalTime at, int index, boolean closeOnly) {
+
+        /** 두 시각 판의 고정 판단. */
+        Fixed(LocalTime at, int index) {
+            this(at, index, false);
+        }
     }
 
     /**
@@ -323,10 +353,16 @@ final class IntradayScheduler {
      * @param max 세션당 장중 판단 횟수(설정 — 코드가 부를 수 있는 순번 수를 넘지 않게 자름)
      */
     static Fixed fixedTime(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, boolean korea, Instant now, int max) {
+        return fixedTime(rows, session, calendar, korea, now, max, false);
+    }
+
+    /** {@link #fixedTime(List, LocalDate, TradingCalendar, boolean, Instant, int)}에 고정 시각 고르기({@link IntradayFixedTimes})를 더한 것. */
+    static Fixed fixedTime(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, boolean korea, Instant now, int max,
+                           boolean closeOnly) {
         if (max < 1) {
             return null;
         }
-        List<Instant> times = fixedTimes(session, calendar, korea);
+        List<Instant> times = fixedTimes(session, calendar, korea, closeOnly);
         int index = -1;
         for (int i = 0; i < times.size(); i++) {
             if (!now.isBefore(times.get(i).minus(FIXED_LEAD))) {
@@ -362,7 +398,7 @@ final class IntradayScheduler {
         if (!IntradayRequest.window(session, calendar, korea).accepts(at)) {
             return null;
         }
-        return new Fixed(at.atZone(calendar.zone()).toLocalTime(), index);
+        return new Fixed(at.atZone(calendar.zone()).toLocalTime(), index, closeOnly);
     }
 
     /** 그 고정 시각의 시각대(G − {@link #FIXED_LEAD} ~ 다음 고정 시각의 그 시각 전)에 판단 행이 이미 있는가(닫힌 SUPERSEDED 행은 빼고). */
@@ -379,7 +415,13 @@ final class IntradayScheduler {
      * 있는 시각은 세지 않습니다.
      */
     static int fixedPending(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, boolean korea, Instant now) {
-        List<Instant> times = fixedTimes(session, calendar, korea);
+        return fixedPending(rows, session, calendar, korea, now, false);
+    }
+
+    /** {@link #fixedPending(List, LocalDate, TradingCalendar, boolean, Instant)}에 고정 시각 고르기({@link IntradayFixedTimes})를 더한 것. */
+    static int fixedPending(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, boolean korea, Instant now,
+                            boolean closeOnly) {
+        List<Instant> times = fixedTimes(session, calendar, korea, closeOnly);
         int pending = 0;
         for (int i = 0; i < times.size(); i++) {
             if (now.isAfter(times.get(i).plus(FIXED_GRACE))) {
@@ -395,7 +437,8 @@ final class IntradayScheduler {
     /** 고정 판단 행 — 보장 행과 같은 모양(출처 {@value PaperStore.IntradayPlan#ORIGIN_GUARANTEE}, 수동 아님, 감시 목록 없음)에 질문만 고정 시각의 것. */
     static IntradayPlan fixedRow(String code, LocalDate session, int slot, Fixed fixed, boolean korea, long sourceDecisionId) {
         return IntradayPlan.planned(code, session, slot, fixed.at(), feed(korea), List.of(),
-                fixed.index() == 0 ? FIXED_QUESTION_OPEN : FIXED_QUESTION_CLOSE, variant(korea), false, sourceDecisionId, null,
+                fixed.closeOnly() ? FIXED_QUESTION_CLOSE_ONLY : fixed.index() == 0 ? FIXED_QUESTION_OPEN : FIXED_QUESTION_CLOSE, variant(korea),
+                false, sourceDecisionId, null,
                 IntradayPlan.ORIGIN_GUARANTEE, null);
     }
 
@@ -405,9 +448,17 @@ final class IntradayScheduler {
      * @param session 결정의 목표 세션
      */
     static Map<String, Object> fixedView(LocalDate session, TradingCalendar calendar, boolean korea) {
+        return fixedView(session, calendar, korea, false);
+    }
+
+    /**
+     * {@link #fixedView(LocalDate, TradingCalendar, boolean)}에 고정 시각 고르기({@link IntradayFixedTimes})를 더한 것 — {@code closeOnly}면 시각 하나와
+     * {@link #FIXED_RULE_CLOSE_ONLY}, 아니면 두 시각 판 그대로(바이트까지 같음).
+     */
+    static Map<String, Object> fixedView(LocalDate session, TradingCalendar calendar, boolean korea, boolean closeOnly) {
         List<String> local = new ArrayList<>();
         List<String> kst = new ArrayList<>();
-        for (Instant at : fixedTimes(session, calendar, korea)) {
+        for (Instant at : fixedTimes(session, calendar, korea, closeOnly)) {
             local.add(FreeTiming.label(at.atZone(calendar.zone()).toLocalTime()));
             kst.add(Kst.stamp(at));
         }
@@ -418,7 +469,7 @@ final class IntradayScheduler {
             out.put("timesEt", local);
             out.put("timesKst", kst);
         }
-        out.put("rule", FIXED_RULE);
+        out.put("rule", closeOnly ? FIXED_RULE_CLOSE_ONLY : FIXED_RULE);
         return out;
     }
 
@@ -520,13 +571,15 @@ final class IntradayScheduler {
         Instant g;
         Instant last;
         Instant firstFixed;
+        // 고정 시각 고르기(ADR 0039 덧붙임 — 시장마다 하나의 설정): 마감 전 한 시각만이면 그 시각이 첫 고정 시각.
+        boolean closeOnly = IntradayFixedTimes.closeOnly(row.body(), korea);
         try {
             if (!calendar.isTradingDay(session)) {
                 return out;
             }
             g = guaranteeAt(session, calendar, korea);
             last = IntradayRequest.window(session, calendar, korea).last();
-            firstFixed = fixedTimes(session, calendar, korea).get(0).minus(FIXED_LEAD);
+            firstFixed = fixedTimes(session, calendar, korea, closeOnly).get(0).minus(FIXED_LEAD);
         } catch (CalendarUnavailableException e) {
             return out;   // 그 해 공휴일을 모름 — 장중 판단 작업·결정도 그 세션을 부르지 않음
         }
@@ -545,7 +598,7 @@ final class IntradayScheduler {
                 continue;
             }
             List<IntradayPlan> seen = store.intradayPlans(code, session);
-            if (fixed ? fixedTime(seen, session, calendar, korea, now, max) == null
+            if (fixed ? fixedTime(seen, session, calendar, korea, now, max, closeOnly) == null
                     : min < 1 || guaranteeTime(seen, session, calendar, korea, now, min, max) == null) {
                 continue;
             }
@@ -561,7 +614,7 @@ final class IntradayScheduler {
                 List<IntradayPlan> rows = store.intradayPlans(code, session);
                 IntradayPlan plan;
                 if (fixed) {
-                    Fixed slot = fixedTime(rows, session, calendar, korea, now, max);
+                    Fixed slot = fixedTime(rows, session, calendar, korea, now, max, closeOnly);
                     if (slot == null) {
                         return null;
                     }
@@ -951,7 +1004,8 @@ final class IntradayScheduler {
             }
             Decision decision = sessionDecision(code, session, calendar).orElse(null);
             String blocked = decision == null ? NO_DECISION : gate.blocked(code, decision);
-            int eventMax = fixed ? Math.min(max, RuleBookService.INTRADAY_MAX) - fixedPending(seen, session, calendar, korea, now) : max;
+            int eventMax = fixed ? Math.min(max, RuleBookService.INTRADAY_MAX)
+                    - fixedPending(seen, session, calendar, korea, now, IntradayFixedTimes.closeOnly(row.body(), korea)) : max;
             EventOutcome outcome = ledger.exclusively(() -> store.atomically(() -> applyEvents(code, session, calendar, korea, now, eventMax,
                     fresh, decision, blocked)));
             if (outcome.step() == EventStep.WAIT) {

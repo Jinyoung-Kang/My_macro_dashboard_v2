@@ -225,6 +225,18 @@ final class ExecutionSection {
     static Map<String, Object> build(LocalDate asOf, List<String> timings, TradingCalendar calendar, double slippageBp,
                                      boolean record, PaperStore store, String book, boolean checkpoints, boolean free,
                                      int intradayMax, int intradayMin, boolean intradayEvents, boolean intradayFixed) {
+        return build(asOf, timings, calendar, slippageBp, record, store, book, checkpoints, free, intradayMax, intradayMin, intradayEvents,
+                intradayFixed, false);
+    }
+
+    /**
+     * 위 조립에 고정 시각 고르기({@link IntradayFixedTimes} — ADR 0039 덧붙임 2026-12-21)를 더한 것 — {@code fixedCloseOnly}면 {@code intraday.fixed}가
+     * 마감 40분 전 한 시각과 그 규칙 문장({@link IntradayScheduler#FIXED_RULE_CLOSE_ONLY}). 거짓이면 두 시각 판 그대로(바이트까지 같음).
+     */
+    static Map<String, Object> build(LocalDate asOf, List<String> timings, TradingCalendar calendar, double slippageBp,
+                                     boolean record, PaperStore store, String book, boolean checkpoints, boolean free,
+                                     int intradayMax, int intradayMin, boolean intradayEvents, boolean intradayFixed,
+                                     boolean fixedCloseOnly) {
         LocalDate session = calendar.nextTradingDay(asOf);
         Instant open = calendar.openInstant(session);
         Instant close = calendar.closeInstant(session);
@@ -304,7 +316,7 @@ final class ExecutionSection {
         }
         if (free) {
             out.put("intraday", intradayOptions(session, calendar, intradayMax, intradayMin, intradayEvents,
-                    lagSummary(store.recentIntradayLags(book, FEED_MINUTE, RECENT_LAG_SESSIONS)), intradayFixed));
+                    lagSummary(store.recentIntradayLags(book, FEED_MINUTE, RECENT_LAG_SESSIONS)), intradayFixed, fixedCloseOnly));
         }
         return out;
     }
@@ -321,7 +333,7 @@ final class ExecutionSection {
      * 피드 뜻·감시 상한·최근 잰 지연 요약·규칙.
      */
     private static Map<String, Object> intradayOptions(LocalDate session, TradingCalendar calendar, int max, int min, boolean events,
-                                                       Map<String, Object> recentLag, boolean fixed) {
+                                                       Map<String, Object> recentLag, boolean fixed, boolean closeOnly) {
         IntradayRequest.Window window = IntradayRequest.window(session, calendar, false);
         Map<String, Object> out = new LinkedHashMap<>();
         // 고정 일정 판(ADR 0039): 예약을 받지 않으므로 예약 횟수는 0이고(고정 문단의 '0이면 받지 않는다'), 코드가 부르는 시각은 fixed 칸에.
@@ -329,7 +341,7 @@ final class ExecutionSection {
         out.put("minPerSession", fixed ? 0 : min);
         out.put("guarantee", max < 1 || fixed ? null : IntradayScheduler.guaranteeView(session, calendar, false, min));
         if (fixed && max >= 1) {
-            out.put("fixed", IntradayScheduler.fixedView(session, calendar, false));
+            out.put("fixed", IntradayScheduler.fixedView(session, calendar, false, closeOnly));
         }
         out.put("events", IntradayScheduler.eventsView(false, max >= 1 && events, fixed));
         out.put("firstEt", et(window.first(), calendar));

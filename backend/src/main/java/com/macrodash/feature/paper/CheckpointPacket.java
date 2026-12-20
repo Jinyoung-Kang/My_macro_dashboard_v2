@@ -205,6 +205,10 @@ final class CheckpointPacket {
      * 고정 시각의 것이라, 그 행에는 '보장'이 아니라 '고정 시각' 설명을 답니다.
      */
     static String originNote(boolean manual, String origin, String question) {
+        if (!manual && PaperStore.IntradayPlan.ORIGIN_GUARANTEE.equals(origin) && IntradayScheduler.FIXED_QUESTION_CLOSE_ONLY.equals(question)) {
+            // 마감 전 한 시각만의 판(ADR 0039 덧붙임 2026-12-21) — 두 시각 판의 문장은 아래 그대로(바이트까지 같음).
+            return "코드가 정한 고정 시각의 판단이다(하루 한 번, 마감 40분 전) — 예약한 판단이 아니고, 이 판단 뒤의 예약(nextCheckpoint)도 받지 않는다";
+        }
         if (!manual && PaperStore.IntradayPlan.ORIGIN_GUARANTEE.equals(origin)
                 && (IntradayScheduler.FIXED_QUESTION_OPEN.equals(question) || IntradayScheduler.FIXED_QUESTION_CLOSE.equals(question))) {
             return "코드가 정한 고정 시각의 판단이다(개장 1시간 뒤·마감 40분 전) — 예약한 판단이 아니고, 이 판단 뒤의 예약(nextCheckpoint)도 받지 않는다";

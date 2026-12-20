@@ -718,7 +718,8 @@ public class PacketBuilder {
                     FreeTimingSettings.from(in.settingsBody()).intradayMax(book.code()),
                     IntradayPolicy.from(in.settingsBody()).minPerSession(book.code()),
                     IntradayScheduler.eventsOn(in.settingsBody(), book.code(), false),
-                    book.freeTiming() && IntradayPolicy.from(in.settingsBody()).fixed(book.code())));
+                    book.freeTiming() && IntradayPolicy.from(in.settingsBody()).fixed(book.code()),
+                    IntradayFixedTimes.closeOnly(in.settingsBody(), false)));
         }
 
         JsonNode body = toNode(root);

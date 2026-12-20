@@ -3934,6 +3934,22 @@ class PacketBuilderTest {
         ((ObjectNode) b.get(PacketBuilder.EXECUTION)).remove("intraday");
         assertThat(b).as("그 밖은 그대로").isEqualTo(a);
 
+        // 마감 전 한 시각만(ADR 0039 덧붙임 2026-12-21): intraday.fixed만 한 시각·한 번 규칙으로, 사건을 끄면 events는 null.
+        settings.put(IntradayFixedTimes.US_KEY, IntradayFixedTimes.CLOSE_ONLY).put(IntradayPolicy.US_EVENTS, false);
+        Packet closeOnly = builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE_FT, RuleBookService.SCHEDULED, 0);
+        JsonNode once = closeOnly.body().get(PacketBuilder.EXECUTION).get("intraday");
+        assertThat(once.get("fixed").get("timesEt")).extracting(JsonNode::asString).containsExactly("15:20");
+        assertThat(once.get("fixed").get("timesKst")).hasSize(1);
+        assertThat(once.get("fixed").get("rule").asString()).isEqualTo(IntradayScheduler.FIXED_RULE_CLOSE_ONLY);
+        assertThat(once.get("events").isNull()).as("사건 끔").isTrue();
+        assertThat(once.get("maxPerSession").asInt()).isZero();
+        JsonNode c = closeOnly.body().deepCopy();
+        ((ObjectNode) c.get(PacketBuilder.EXECUTION)).remove("intraday");
+        assertThat(c).as("그 밖은 그대로").isEqualTo(a);
+        settings.put(IntradayFixedTimes.US_KEY, IntradayFixedTimes.OPEN_AND_CLOSE).put(IntradayPolicy.US_EVENTS, true);
+        assertThat(builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE_FT, RuleBookService.SCHEDULED, 0).text())
+                .as("기본값을 적어도 두 시각 판 그대로").isEqualTo(fixed.text());
+
         settings.put(IntradayPolicy.US_FIXED, false).put(DecisionTiming.US_KEY, 45);
         Packet pre = builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE_FT, RuleBookService.SCHEDULED, 0);
         JsonNode at = pre.body().get(PacketBuilder.BASIS).get("decisionAt");

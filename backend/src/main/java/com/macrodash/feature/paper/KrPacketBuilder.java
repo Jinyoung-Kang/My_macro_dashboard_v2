@@ -659,7 +659,8 @@ final class KrPacketBuilder {
             intraday.put("minPerSession", fixed ? 0 : min);
             intraday.put("guarantee", max < 1 || fixed ? null : IntradayScheduler.guaranteeView(next, calendar, true, min));
             if (fixed && max >= 1) {
-                intraday.put("fixed", IntradayScheduler.fixedView(next, calendar, true));
+                intraday.put("fixed", IntradayScheduler.fixedView(next, calendar, true,
+                        IntradayFixedTimes.closeOnly(run.settingsBody(), true)));
             }
             intraday.put("events", IntradayScheduler.eventsView(true, max >= 1
                     && IntradayScheduler.eventsOn(run.settingsBody(), book, true), fixed));

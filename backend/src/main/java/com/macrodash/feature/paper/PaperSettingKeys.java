@@ -354,6 +354,10 @@ final class PaperSettingKeys {
                     "미국 장중 판단 고정 일정(ADR 0039, 기본 꺼짐 — 자유 시점 판을 켠 계좌만) — 켜면 코드가 개장 1시간 뒤·마감 40분 전에 한 번씩 "
                             + "부르고(조기 폐장일은 그날 마감 기준), 결정·판단의 예약은 받지 않음. 사건(intradayEvents)은 보유·지수 하락과 스탑 "
                             + "근접만 판단을 하나 더함(고정 몫의 순번은 남김). 끄면 지금 그대로(예약·보장·사건)"),
+            choice(IntradayFixedTimes.US_KEY, IntradayFixedTimes.OPTIONS, false,
+                    "미국 장중 판단 고정 일정의 시각(ADR 0039 덧붙임 2026-12-21, 기본 OPEN_AND_CLOSE — intradayFixed를 켠 계좌만) — "
+                            + "OPEN_AND_CLOSE는 개장 1시간 뒤·마감 40분 전 두 번(지금 그대로), CLOSE_ONLY는 마감 40분 전 한 번만(조기 폐장일은 그날 "
+                            + "마감 기준). 결정 패킷의 고정 일정 칸(intraday.fixed)이 그 시각과 규칙으로 바뀜. 사건(intradayEvents)은 따로"),
             integer(DecisionTiming.US_KEY, 0, DecisionTiming.MAX_MINUTES, false,
                     "미국 정기 결정을 다음 개장 몇 분 전에 낼지(ADR 0039, 기본 0 = 꺼짐 — decisionTimeKst의 KST 시각 그대로). 1 이상이면 세션 D의 "
                             + "결정을 D 다음 거래일 개장 그 분 전에 냄(주말·휴장·서머타임에 그대로 맞음, " + DecisionTiming.US_MIN_MINUTES
@@ -516,6 +520,10 @@ final class PaperSettingKeys {
             of(IntradayPolicy.KR_FIXED, Type.BOOLEAN, false,
                     "한국 장중 판단 고정 일정(ADR 0039, 기본 꺼짐 — 자유 시점 판을 켠 계좌만) — 켜면 코드가 개장 1시간 뒤·마감 40분 전에 한 번씩 "
                             + "부르고 예약은 받지 않음. 사건(kr.intradayEvents)은 보유·지수 하락과 스탑 근접만 판단을 하나 더함. 끄면 지금 그대로"),
+            choice(IntradayFixedTimes.KR_KEY, IntradayFixedTimes.OPTIONS, false,
+                    "한국 장중 판단 고정 일정의 시각(ADR 0039 덧붙임 2026-12-21, 기본 OPEN_AND_CLOSE — kr.intradayFixed를 켠 계좌만) — "
+                            + "OPEN_AND_CLOSE는 개장 1시간 뒤·마감 40분 전 두 번(지금 그대로), CLOSE_ONLY는 마감 40분 전 한 번만(장 시간 변경일은 "
+                            + "그날 마감 기준). 결정 패킷의 고정 일정 칸이 그 시각과 규칙으로 바뀜. 사건(kr.intradayEvents)은 따로"),
             integer(DecisionTiming.KR_KEY, 0, DecisionTiming.MAX_MINUTES, false,
                     "한국 정기 결정을 다음 개장 몇 분 전에 낼지(ADR 0039, 기본 0 = 꺼짐 — kr.decisionTimeKst의 KST 시각 그대로). 1 이상이면 세션 D의 "
                             + "결정을 D 다음 거래일 개장 그 분 전에 내고 기한은 개장 30분 전(" + DecisionTiming.KR_MIN_MINUTES

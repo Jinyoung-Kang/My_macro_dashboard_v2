@@ -88,6 +88,28 @@ describe("장중 판단 묶음", () => {
     ]);
   });
 
+  it("마감 전 한 시각만(ADR 0039 덧붙임 2026-12-21 — CLOSE_ONLY)의 고정 행도 '고정 시각'으로 적는다", () => {
+    const view = intradayBookView(
+      {
+        session: "2026-12-22",
+        maxPerSession: 3,
+        books: [
+          {
+            book: "kr_claude",
+            freeTiming: true,
+            plans: [
+              { slot: 1, at: "14:50", feed: "MINUTE", status: "PLANNED", origin: "GUARANTEE",
+                question: "코드가 정한 고정 시각의 판단(하루 한 번, 마감 40분 전) — 마감 전에 그 세션 결정이 남긴 조건과 대기 주문·보유를 점검한다" },
+            ],
+          },
+        ],
+      },
+      "kr_claude",
+      "KR",
+    );
+    expect(view?.rows[0].text).toBe("1번째 · 14:50 KST · 감시 1분봉 · 고정 시각");
+  });
+
   it("셋째 판단·호출 이유(ADR 0031): 다음 예약·코드 보장·사건은 줄에 적고(결정의 예약은 따로 적지 않음), 사건 내용과 원래 시각을 한 줄로, 보장·사건 스위치는 요약에", () => {
     const view = intradayBookView(
       {
