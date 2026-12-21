@@ -142,8 +142,8 @@ describe("표기 — 모르면 —", () => {
     expect(sessionLabel(null)).toBe("—");
     expect(kstShort("2026-11-06T13:41:00Z")).toBe("11/06 22:41");
     expect(notifiedText({ notifiedMorningAt: null })).toBe("보내기 전");
-    expect(notifiedText({ notifiedMorningAt: "2026-11-09T08:00:30+09:00", notifiedMiddayAt: "2026-11-09T12:15:00+09:00", notifiedPrecloseAt: "2026-11-09T15:00:00+09:00" }))
-      .toBe("아침 11/09 08:00 · 장 중반 11/09 12:15 · 마감 전 11/09 15:00");
+    expect(notifiedText({ notifiedMorningAt: "2026-11-09T08:30:30+09:00", notifiedMiddayAt: "2026-11-09T12:15:00+09:00", notifiedPrecloseAt: "2026-11-09T15:00:00+09:00" }))
+      .toBe("아침 11/09 08:30 · 장 중반 11/09 12:15 · 마감 전 11/09 15:00");
   });
 
   it("가격 모르는 종목 — 코드 글자·{symbol, name} 모두, 없으면 null", () => {

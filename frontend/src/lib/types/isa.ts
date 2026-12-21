@@ -122,7 +122,7 @@ export interface IsaInstructions {
    * 매매 지시는 만들지 않음 — QA-381 후속. 개장 전에 잔고를 고쳐 나머지를 채우면 null).
    */
   reason?: string | null;
-  /** 지시를 만든 뒤 잔고가 바뀌었는데 다시 계산하지 않음(그 세션 08:00 뒤의 쓰기) — 화면은 수량을 다시 확인하라고 경고합니다. */
+  /** 지시를 만든 뒤 잔고가 바뀌었는데 다시 계산하지 않음(그 세션 08:30 뒤의 쓰기) — 화면은 수량을 다시 확인하라고 경고합니다. */
   ledgerChanged?: boolean | null;
   /** 개장 10분 뒤 시각 맞추기 지시면 그 시각(ISO — 보통 09:10, ADR 0033), 시가 지시면 null. */
   targetAt?: string | null;

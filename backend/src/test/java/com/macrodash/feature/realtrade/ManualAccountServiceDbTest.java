@@ -1027,7 +1027,7 @@ class ManualAccountServiceDbTest {
     }
 
     @Test
-    @DisplayName("지시 없는 매매 — 다음 세션 08:00 전이면 그 세션의 지시를 지워 고친 잔고로 다시 만들게 함(다른 잔고 쓰기와 같음)")
+    @DisplayName("지시 없는 매매 — 다음 세션 08:30 전이면 그 세션의 지시를 지워 고친 잔고로 다시 만들게 함(다른 잔고 쓰기와 같음)")
     void recordTradeInvalidatesUpcomingSession() {
         startSynthetic();
         LocalDate tomorrow = MONDAY.plusDays(1);

@@ -61,8 +61,8 @@ import java.util.regex.Pattern;
  *       내역 행은 지웁니다(지시 없이 적은 매매는 다시 열 지시가 없음).</li>
  *   <li><b>건너뜀</b>({@link #skipInstruction}·{@link #skipStopInstruction}): 매매하지 않은 지시를 잔고에 쓰지 않고 닫습니다. 스탑 지시는 정기 작업이 닫지 않으므로
  *       '확인'과 이것만이 대기 중을 끝냅니다(QA-990).</li>
- *   <li><b>고친 잔고로 다음 지시</b>: 잔고를 바꾸는 쓰기는 같은 잠금 안에서 다음 세션 S의 지시가 이미 있으면 S 08:00(KST) 전에는 S의 PLANNED 지시와 세션 행을 지워 정기
- *       작업이 다시 만들게 하고, 08:00 뒤에는 이미 주문을 냈을 수 있어 지우지 않고 '지시 뒤 잔고가 바뀜'({@code instructions.ledgerChanged})만 남깁니다.</li>
+ *   <li><b>고친 잔고로 다음 지시</b>: 잔고를 바꾸는 쓰기는 같은 잠금 안에서 다음 세션 S의 지시가 이미 있으면 S 08:30(KST) 전에는 S의 PLANNED 지시와 세션 행을 지워 정기
+ *       작업이 다시 만들게 하고, 08:30 뒤에는 이미 주문을 냈을 수 있어 지우지 않고 '지시 뒤 잔고가 바뀜'({@code instructions.ledgerChanged})만 남깁니다.</li>
  *   <li>평가는 마지막 가격({@link PaperMirrorService#lastPrices})으로 — 모르는 종목은 평가에서 빼고 {@code unpriced}로 알리며, 그때 손익은 비웁니다(없는 숫자를 만들지
  *       않음).</li>
  *   <li>거절은 {@code {ok:false, error, message}}(400 {@code invalid-request}, 404 {@code not-found}, 409 {@code already-started}·{@code not-started}·

@@ -34,7 +34,7 @@ final class ManualAccountNotices {
     private static final String CONFIRM_GUIDE = "매매했으면 ISA 계좌 탭에서 '확인'을 누르세요 — 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.";
 
     /**
-     * 지시 글(개장 전 08:00 한 통). {@code at}이 있으면 시각 맞추기 지시(ADR 0033 결정 7 — 제목 'MM/DD(요일) HH:MM 매매 지시', 끝줄 'HH:MM 이후 시장가'), 없으면 시가 지시 글.
+     * 지시 글(개장 전 08:30 한 통). {@code at}이 있으면 시각 맞추기 지시(ADR 0033 결정 7 — 제목 'MM/DD(요일) HH:MM 매매 지시', 끝줄 'HH:MM 이후 시장가'), 없으면 시가 지시 글.
      *
      * @param session 매매할 세션(제목의 날짜)
      * @param open    그 세션 개장 시각(KST 벽시계 — 장전 동시호가 안내), 모르면 null(기본 09:00)

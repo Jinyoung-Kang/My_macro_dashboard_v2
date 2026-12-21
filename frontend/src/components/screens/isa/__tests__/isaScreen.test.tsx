@@ -56,11 +56,11 @@ const KR_OVERVIEW = {
 const ITEMS = [
   {
     id: 7, symbol: "222220", name: "합성화학", side: "SELL", quantity: 3, refPrice: 53_000, weightPct: 48.2, status: "PLANNED",
-    notifiedMorningAt: "2026-11-09T08:00:30+09:00",
+    notifiedMorningAt: "2026-11-09T08:30:30+09:00",
   },
   {
     id: 8, symbol: "111110", name: "합성전자", side: "BUY", quantity: 4, refPrice: 12_500, weightPct: 25.5, status: "RECORDED", recordedByUser: true,
-    notifiedMorningAt: "2026-11-09T08:00:30+09:00",
+    notifiedMorningAt: "2026-11-09T08:30:30+09:00",
   },
 ];
 

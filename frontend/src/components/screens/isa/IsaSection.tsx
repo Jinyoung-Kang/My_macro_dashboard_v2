@@ -239,7 +239,7 @@ export function IsaSection() {
         <Card title="ISA 계좌 — 시작 전" source={ISA_SOURCE} actions={<Freshness refreshError={refreshError} />}>
           <div className="flex flex-col gap-3 text-sm text-text-2">
             <p>
-              증권사 앱의 오늘 총평가금액과 들고 있는 종목을 적으면 시작됩니다. 그 뒤 한국 규칙 계좌의 밤 결정(22:30)마다 다음 세션의 매매 지시를 만들어 이 화면과 텔레그램(08:00)으로 알립니다.
+              증권사 앱의 오늘 총평가금액과 들고 있는 종목을 적으면 시작됩니다. 그 뒤 한국 규칙 계좌의 밤 결정(22:30)마다 다음 세션의 매매 지시를 만들어 이 화면과 텔레그램(08:30)으로 알립니다.
               시작은 한 번만 됩니다.
             </p>
             <div>

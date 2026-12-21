@@ -359,7 +359,7 @@ export function kstShort(value: string | null | undefined): string {
   return match ? `${match[1]}/${match[2]} ${match[3]}` : full;
 }
 
-/** 알림 칸 — "아침 11/09 08:00 · 장 중반 11/09 12:15 · 마감 전 11/09 15:00", 보낸 적이 없으면 "보내기 전". */
+/** 알림 칸 — "아침 11/09 08:30 · 장 중반 11/09 12:15 · 마감 전 11/09 15:00", 보낸 적이 없으면 "보내기 전". */
 export function notifiedText(item: Pick<IsaInstructionItem, "notifiedMorningAt" | "notifiedMiddayAt" | "notifiedPrecloseAt">): string {
   const parts: string[] = [];
   if (item.notifiedMorningAt) parts.push(`아침 ${kstShort(item.notifiedMorningAt)}`);

@@ -193,7 +193,7 @@ function DirectTradeForm({
       </p>
       {warning && <p className="text-xs text-warn">{warning}</p>}
       <p className="text-xs leading-relaxed text-text-3">
-        {"세금은 매도에 자동으로 계산합니다. 시각은 지금으로 적고, 잘못 적었으면 매매 내역의 '고치기'·'되돌리기'를 쓰세요. 다음 세션 지시가 이미 있으면 그날 08:00 전에는 고친 잔고로 다시 만듭니다."}
+        {"세금은 매도에 자동으로 계산합니다. 시각은 지금으로 적고, 잘못 적었으면 매매 내역의 '고치기'·'되돌리기'를 쓰세요. 다음 세션 지시가 이미 있으면 그날 08:30 전에는 고친 잔고로 다시 만듭니다."}
       </p>
 
       {!checked.ok && (
