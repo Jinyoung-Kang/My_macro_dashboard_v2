@@ -194,6 +194,12 @@ public class AiService {
     static final long STRUCTURED_MAX_TOKENS = 16_000L;
 
     /**
+     * 스키마를 끝내 맞추지 못한 채 끝난 응답의 중단 사유(Sonnet 5.6·Opus 5.6부터 — HTTP 200, 과금됨). 설치된 SDK(2.75.0)의
+     * {@link StopReason}에는 아직 상수가 없어 문자열로 견줍니다.
+     */
+    static final String SCHEMA_ENFORCEMENT_FAILED = "schema_enforcement_failed";
+
+    /**
      * 부르는 쪽이 정할 수 있는 구조화 출력 응답 한도의 위 끝(토큰). 스트리밍이 아닌 요청이라 응답이 길면 한 연결이 오래 열립니다 — 한도를 다 써도
      * 10분 안에 끝나는 크기까지만 받습니다. 더 큰 한도는 스트리밍({@link #STRUCTURED_STREAMING_MAX_TOKENS_CEILING})으로만.
      */
@@ -970,7 +976,7 @@ public class AiService {
      * @param text             응답의 텍스트 블록을 이어 붙인 것(사고 블록 제외). 받은 것이 없으면 null — 실패여도 받은 텍스트는
      *                         남깁니다(출력 한도로 잘린 JSON 등, 결정 기록의 원문용)
      * @param stopReason       API의 {@code stop_reason} 원문(예: end_turn·refusal·max_tokens). 응답이 없으면 null
-     * @param errorKind        NOT_ALLOWED · NO_KEY · UNAUTHORIZED · FORBIDDEN · NOT_FOUND · RATE_LIMIT · HTTP · IO · TIMEOUT ·
+     * @param errorKind        NOT_ALLOWED · NO_KEY · UNAUTHORIZED · FORBIDDEN · NOT_FOUND · RATE_LIMIT · HTTP · IO · TIMEOUT · SCHEMA ·
      *                         REFUSAL · EMPTY · MAX_TOKENS. 성공이면 null. NOT_ALLOWED·NO_KEY는 요청을 보내지 않은 것
      * @param error            사람이 읽는 실패 사유(한국어, 키·요청 주소 없음). 성공이면 null
      * @param charged          모델에 닿아 과금됐을 수 있는가(실패여도 true일 수 있음, QA-021)
@@ -1008,7 +1014,8 @@ public class AiService {
      * 메시지에 있어 같은 프레임 판의 재호출(재시도·미리보기)이 캐시를 읽습니다.
      *
      * <p>출력 한도로 끝났으면({@code max_tokens}) 텍스트가 있어도 실패({@code MAX_TOKENS})입니다 — 잘린 JSON은 스키마를
-     * 지킬 수 없습니다. 받은 텍스트는 {@code text}에 남깁니다.
+     * 지킬 수 없습니다. 받은 텍스트는 {@code text}에 남깁니다. 스키마를 끝내 맞추지 못한 채 끝난 응답({@value #SCHEMA_ENFORCEMENT_FAILED})도
+     * 같은 까닭으로 실패({@code SCHEMA})입니다 — 다시 보내면 성공할 수 있어 부른 쪽의 재시도 정책을 따릅니다.
      *
      * @param model          모델 ID(설정에서 고른 것 — 검사는 설정 쪽, S1~S3)
      * @param system         시스템 프롬프트(프레임 렌더링). 비었으면 보내지 않습니다
@@ -1168,6 +1175,10 @@ public class AiService {
                 error = kept == null
                         ? "출력 한도(%d 토큰)에 걸려 답을 쓰기 전에 끝났습니다".formatted(maxTokens)
                         : "출력 한도(%d 토큰)에 걸려 응답이 중간에 잘렸습니다".formatted(maxTokens);
+            } else if (SCHEMA_ENFORCEMENT_FAILED.equals(stopText)) {
+                // Sonnet 5.6·Opus 5.6의 새 중단 사유(HTTP 200·과금). 본문은 비었거나 중간에 잘린 JSON이라 답으로 쓰지 않습니다.
+                kind = "SCHEMA";
+                error = "응답을 스키마에 맞추지 못한 채 끝났습니다(" + SCHEMA_ENFORCEMENT_FAILED + ")";
             } else if (kept == null) {
                 kind = "EMPTY";
                 error = "응답 텍스트 추출 실패 (stop_reason=" + stopText + ")";

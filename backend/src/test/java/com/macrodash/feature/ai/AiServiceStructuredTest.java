@@ -39,7 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AiServiceStructuredTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final String MODEL = "claude-sonnet-5-5";
+    private static final String MODEL = "claude-sonnet-5-6";
     private static final String KEY = "sk-ant-test-STRUCTUREDKEY";
 
     /** 결정 스키마를 닮은 작은 스키마 — 형 배열·pattern(역슬래시)·한글 enum·중첩 객체가 그대로 가는지 봅니다. */
@@ -159,7 +159,7 @@ class AiServiceStructuredTest {
 
     private static String message(String content, String stopReason, String extra, String usage) {
         return """
-                {"id":"msg_test","type":"message","role":"assistant","model":"claude-sonnet-5-5",
+                {"id":"msg_test","type":"message","role":"assistant","model":"claude-sonnet-5-6",
                  "content":%s,"stop_reason":"%s","stop_sequence":null%s,
                  "usage":%s}
                 """.formatted(content, stopReason, extra, usage);
@@ -353,6 +353,27 @@ class AiServiceStructuredTest {
         assertThat(result.charged()).isTrue();
         assertThat(result.text()).isEqualTo("{\"schemaVersion\":2,\"stance\":\"RIS");
         assertThat(result.error()).contains("출력 한도", "16000");
+    }
+
+    @Test
+    @DisplayName("스키마를 맞추지 못한 채 끝나면(schema_enforcement_failed — Sonnet 5.6부터) 텍스트가 있어도 없어도 SCHEMA·과금됨, 다시 보내지 않는다(재시도는 부른 쪽)")
+    void schemaEnforcementFailureIsNotAnAnswer() throws Exception {
+        String base = startServer(200, message(textBlock("{\"schemaVersion\":2,\"stance\":\"RIS"), "schema_enforcement_failed", "", USAGE));
+        AiService.StructuredResult cut = service(base, KEY).structured(MODEL, "프레임", "패킷", schema(), "high", 60);
+        assertThat(cut.ok()).isFalse();
+        assertThat(cut.errorKind()).isEqualTo("SCHEMA");
+        assertThat(cut.stopReason()).isEqualTo("schema_enforcement_failed");
+        assertThat(cut.charged()).isTrue();
+        assertThat(cut.text()).as("받은 글은 원문으로만").isEqualTo("{\"schemaVersion\":2,\"stance\":\"RIS");
+        assertThat(cut.outputTokens()).isEqualTo(3_100L);
+        assertThat(hits.get()).isEqualTo(1);
+        stop();
+
+        base = startServer(200, message("[]", "schema_enforcement_failed", "", USAGE));
+        AiService.StructuredResult empty = service(base, KEY).structuredStreaming(MODEL, "프레임", "패킷", schema(), "high", 60, 64_000);
+        assertThat(empty.errorKind()).as("빈 응답(EMPTY)과 구분").isEqualTo("SCHEMA");
+        assertThat(empty.text()).isNull();
+        assertThat(empty.charged()).isTrue();
     }
 
     @Test
