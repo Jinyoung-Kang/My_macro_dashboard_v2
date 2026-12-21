@@ -304,7 +304,7 @@ def test_remind의_시험_전송은_날짜와_상관없이_머리를_붙여_보�
     assert result.returncode == 0, result.stderr
     assert result.stdout == f"✓ 시험 전송: {NAME}\n"
     assert _sends(fakes) == 1
-    assert "text=[시험 전송 — 실제 알림은 2026-12-07 에 옵니다]\n\n" + TEXT.rstrip("\n") in _log(fakes)
+    assert "text=[시험 전송] 실제 알림은 2026-12-07에 옵니다.\n\n" + TEXT.rstrip("\n") in _log(fakes)
     assert not _sent(root).exists(), "시험 전송은 그날의 실제 알림을 막지 않습니다"
     assert _remind(root, fakes, NAME).returncode == 0
     assert _sends(fakes) == 2

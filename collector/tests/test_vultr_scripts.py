@@ -903,6 +903,11 @@ def _with_telegram(root: Path) -> None:
         env_file.write(f"TELEGRAM_BOT_TOKEN={TG_TOKEN}\nTELEGRAM_CHAT_ID={TG_CHAT}\n")
 
 
+def _texts(fakes) -> list[str]:
+    """보낸 글 — 여러 줄이라 기록 파일에서 'text=' 뒤를 통째로 자릅니다(뒤따르는 다른 가짜 명령의 줄이 붙을 수 있음)."""
+    return fakes[1].read_text(encoding="utf-8").split("text=")[1:]
+
+
 def _curl_config(fakes) -> str:
     path = fakes[1].with_suffix(".curl-config")
     return path.read_text(encoding="utf-8") if path.exists() else ""
@@ -915,8 +920,9 @@ def test_QA199_backup_s3는_실패하면_서버_env의_텔레그램_봇으로_�
     curls = [c for c in tools._calls(fakes) if c.startswith("curl ")]
     assert len(curls) == 1, "실패 한 번에 한 줄"
     assert "--max-time" in curls[0] and "-K -" in curls[0]
-    assert "text=" in curls[0] and "백업 실패" in curls[0] and "S3 올리기" in curls[0], "무엇이 실패했는지 한 줄로"
+    assert "text=[운영 서버] 백업 실패" in curls[0]
     log = fakes[1].read_text(encoding="utf-8")
+    assert "text=[운영 서버] 백업 실패\n\n사유\nS3 올리기" in log, "제목 다음에 무엇이 실패했는지"
     assert TG_TOKEN not in log and TG_CHAT not in log, "토큰·채팅 ID가 curl 인자(서버 ps)에 남았습니다"
     assert TG_TOKEN not in result.stdout + result.stderr and SECRET not in result.stdout + result.stderr
     config = _curl_config(fakes)
@@ -927,7 +933,7 @@ def test_backup_s3_실패_알림은_따라_할_실행_단계를_함께_보낸다
     _with_telegram(backup_root)
     assert _backup(backup_root, fakes, FAKE_AWS_RC="1").returncode == 1
     sent = fakes[1].read_text(encoding="utf-8")
-    for step in ("실행:", "journalctl -t my-macro-backup --since today", "cd ~/My_macro_dashboard_v2 && bash scripts/vultr/backup-s3.sh",
+    for step in ("\n\n할 일\n1. ", "journalctl -t my-macro-backup --since today", "cd ~/My_macro_dashboard_v2 && bash scripts/vultr/backup-s3.sh",
                  "백업 실패 확인해 줘"):
         assert step in sent, step
     assert TG_TOKEN not in sent
@@ -989,7 +995,7 @@ def test_QA199_backup_s3는_make_backup이_실패해도_알리고_마지막_성�
     result = _backup(backup_root, fakes, FAKE_MAKE_RC="1")
     assert result.returncode == 1
     curls = [c for c in tools._calls(fakes) if c.startswith("curl ")]
-    assert len(curls) == 1 and "make backup" in curls[0]
+    assert len(curls) == 1 and _texts(fakes)[0].startswith("[운영 서버] 백업 실패\n\n사유\nmake backup — ")
     assert (backup_root / "backups/.last-s3-ok").read_text(encoding="utf-8") == "1 x db/vultr/old.sql\n"
 
 
@@ -1597,9 +1603,9 @@ def test_reboot_check는_재부팅이_필요하면_패키지와_권장_시각을
     assert result.returncode == 0, result.stderr
     curls = _curls(fakes)
     assert len(curls) == 1 and "-K -" in curls[0] and "--max-time" in curls[0]
-    assert "재부팅 필요(패키지: linux-base, linux-image-6.8.0-150-generic)" in curls[0], "패키지는 겹치지 않게 한 번씩"
-    assert "16:00~22:00 KST" in curls[0] and curls[0].count("my-macro 서버 — 경고:") == 1
     log = fakes[1].read_text(encoding="utf-8")
+    assert "text=[운영 서버] 재부팅 필요\n\n사유\n• 재부팅 필요(패키지: linux-base, linux-image-6.8.0-150-generic)\n\n" in log, "패키지는 겹치지 않게 한 번씩"
+    assert "할 일 — 재부팅(16:00~22:00 KST)\n1. " in log
     assert TG_TOKEN not in log and TG_CHAT not in log, "토큰·채팅 ID가 curl 인자(서버 ps)에 남았습니다"
     assert f'url = "https://api.telegram.org/bot{TG_TOKEN}/sendMessage"' in _curl_config(fakes)
     assert TG_TOKEN not in result.stdout + result.stderr and SECRET not in result.stdout + result.stderr
@@ -1710,16 +1716,16 @@ def test_QA417_reboot_check는_끝내_못_읽으면_지금과_같은_경고를_�
 def test_reboot_check_알림은_재부팅이면_따라_할_실행_단계를_함께_보낸다(reboot_root, fakes, tmp_path):
     assert _reboot_check(reboot_root, fakes, **_reboot_flag(tmp_path, "libc6")).returncode == 0
     sent = fakes[1].read_text(encoding="utf-8")   # 알림 글은 여러 줄 — 기록 파일 전체에서 봅니다
-    for step in ("실행(재부팅 — 16:00~22:00 KST):", "Server > Restart", "ssh ubuntu@my-macro-app 다음 sudo reboot",
+    for step in ("할 일 — 재부팅(16:00~22:00 KST)", "Server > Restart", "   ssh ubuntu@my-macro-app\n   sudo reboot",
                  "bash scripts/vultr/reboot-check.sh --summary", "sudo bash scripts/vultr/tailscale-up.sh", "재부팅해 줘"):
         assert step in sent, step
-    assert "실행(Livepatch 확인)" not in sent
+    assert "할 일 — Livepatch 확인" not in sent
 
 
 def test_reboot_check_알림은_Livepatch만_이상하면_확인_단계만_보낸다(reboot_root, fakes):
     assert _reboot_check(reboot_root, fakes, FAKE_LP_JSON=_livepatch_json(supported="unsupported")).returncode == 0
     sent = fakes[1].read_text(encoding="utf-8")
-    assert "실행(Livepatch 확인):" in sent and "canonical-livepatch status; pro status" in sent and "Livepatch 확인해 줘" in sent
+    assert "text=[운영 서버] Livepatch 확인 필요\n\n사유\n• " in sent and "할 일 — Livepatch 확인\n1. " in sent and "canonical-livepatch status; pro status" in sent and "Livepatch 확인해 줘" in sent
     assert "sudo reboot" not in sent
 
 
@@ -1815,15 +1821,15 @@ def test_disk_check는_임계를_넘으면_등급과_쓰는_자리를_운영_봇
     assert result.returncode == 0, result.stderr
     curls = _curls(fakes)
     assert len(curls) == 1 and "-K -" in curls[0] and "--max-time" in curls[0]
-    assert f"text=my-macro 서버 — 디스크 {word}: {pct}% 사용(여유 " in curls[0] and "inode 3%" in curls[0]
-    assert f"({why} — 임계 경고 80% · 위험 90%)" in curls[0]
     sent = fakes[1].read_text(encoding="utf-8")
-    for part in ("Docker(docker system df):", "  Images 9.9GB(회수 가능 1.1GB (11%))", "  Local Volumes 7.7GB(회수 가능 0B (0%))",
-                 "  Build Cache 61.2GB(회수 가능 56.8GB)", "backups/: ", "실행:",
+    assert f"text=[운영 서버] 디스크 {word}\n\n지금 상태\n• 디스크 {pct}% 사용(여유 " in sent and "\n• inode 3%\n" in sent
+    assert f"• 넘은 기준: {why} (경고 80% · 위험 90%)" in sent
+    for part in ("Docker가 쓰는 자리\n", "• Images 9.9GB (회수 가능 1.1GB (11%))", "• Local Volumes 7.7GB (회수 가능 0B (0%))",
+                 "• Build Cache 61.2GB (회수 가능 56.8GB)", "백업 폴더(backups/)\n• ", "\n\n할 일\n1. ",
                  "cd ~/My_macro_dashboard_v2 && bash scripts/vultr/disk-check.sh --summary && docker system df",
                  "docker builder prune -f --max-used-space 15GB", "볼륨·쓰는 이미지·backups/는 지우지 않습니다", "디스크 확인해 줘"):
         assert part in sent, part
-    assert "backups/: 읽지 못함" not in sent
+    assert "읽지 못함" not in sent
     assert TG_TOKEN not in sent and TG_CHAT not in sent, "토큰·채팅 ID가 명령 인자(서버 ps)에 남았습니다"
     assert f'url = "https://api.telegram.org/bot{TG_TOKEN}/sendMessage"' in _curl_config(fakes) and f"chat_id={TG_CHAT}" in _curl_config(fakes)
     assert TG_TOKEN not in result.stdout + result.stderr and SECRET not in sent + result.stdout + result.stderr
@@ -1837,13 +1843,14 @@ def test_disk_check는_디스크가_남아도_inode만_높으면_알린다(disk_
     assert _disk_check(disk_root, fakes, FAKE_DF_PCT="40", FAKE_DF_IPCT=ipct).returncode == 0
     curls = _curls(fakes)
     assert len(curls) == 1
-    assert f"디스크 {word}: 40% 사용(여유 72.0GB) · inode {ipct}% (inode {'90' if word == '위험' else '80'}% 이상 — " in curls[0]
+    assert _texts(fakes)[0].startswith(f"[운영 서버] 디스크 {word}\n\n지금 상태\n• 디스크 40% 사용(여유 72.0GB)\n• inode {ipct}%\n"
+                                       f"• 넘은 기준: inode {'90' if word == '위험' else '80'}% 이상 (")
 
 
 def test_disk_check는_디스크와_inode가_함께_넘으면_둘_다_적고_높은_등급으로_알린다(disk_root, fakes):
     assert _disk_check(disk_root, fakes, FAKE_DF_PCT="85", FAKE_DF_IPCT="91").returncode == 0
     curls = _curls(fakes)
-    assert len(curls) == 1 and "디스크 위험: " in curls[0] and "(디스크 80% 이상 · inode 90% 이상 — " in curls[0]
+    assert len(curls) == 1 and _texts(fakes)[0].startswith("[운영 서버] 디스크 위험\n") and "• 넘은 기준: 디스크 80% 이상 · inode 90% 이상 (" in _texts(fakes)[0]
 
 
 def test_disk_check는_같은_KST_날짜에_두_번_보내지_않고_다음_날은_다시_보낸다(disk_root, fakes):
@@ -1876,7 +1883,7 @@ def test_disk_check의_하루_한_번은_KST_날짜로_센다(disk_root, fakes):
 def test_disk_check는_경고로_보낸_날_위험으로_오르면_한_번_더_보내고_내려온_것은_다시_보내지_않는다(disk_root, fakes):
     assert _disk_check(disk_root, fakes, FAKE_DF_PCT="82").returncode == 0
     assert _disk_check(disk_root, fakes, FAKE_DF_PCT="93").returncode == 0
-    assert len(_curls(fakes)) == 2 and "디스크 위험: " in _curls(fakes)[1]
+    assert len(_curls(fakes)) == 2 and _texts(fakes)[1].startswith("[운영 서버] 디스크 위험\n")
     assert _disk_check(disk_root, fakes, FAKE_DF_PCT="85").returncode == 0
     assert _disk_check(disk_root, fakes, FAKE_DF_PCT="95").returncode == 0
     assert len(_curls(fakes)) == 2
@@ -1904,12 +1911,12 @@ def test_disk_check는_텔레그램_값이_하나라도_없으면_보내지_않�
 def test_disk_check는_docker_크기를_읽지_못해도_그렇게_적어_알린다(disk_root, fakes):
     assert _disk_check(disk_root, fakes, FAKE_DF_PCT="91", FAKE_DOCKER_FAIL="system df").returncode == 0
     assert len(_curls(fakes)) == 1
-    assert "Docker(docker system df):\n  읽지 못함\n" in fakes[1].read_text(encoding="utf-8")
+    assert "Docker가 쓰는 자리\n• 읽지 못함\n" in fakes[1].read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(("extra", "sent"), [
-    (dict(DISK_WARN_PCT="70", DISK_CRIT_PCT="75"), "디스크 위험: 76% 사용"),
-    (dict(DISK_WARN_PCT="70"), "디스크 경고: 76% 사용"),
+    (dict(DISK_WARN_PCT="70", DISK_CRIT_PCT="75"), "위험"),
+    (dict(DISK_WARN_PCT="70"), "경고"),
     (dict(DISK_WARN_PCT="95", DISK_CRIT_PCT="99"), None),
     (dict(DISK_WARN_PCT="95", DISK_CRIT_PCT="60"), None),          # 경고 > 위험 — 기본값(80·90)
     (dict(DISK_WARN_PCT="0", DISK_CRIT_PCT="많이"), None),          # 모양이 틀림 — 기본값
@@ -1917,7 +1924,7 @@ def test_disk_check는_docker_크기를_읽지_못해도_그렇게_적어_알린
 def test_disk_check의_임계는_DISK_WARN_PCT와_DISK_CRIT_PCT를_따른다(disk_root, fakes, extra, sent):
     assert _disk_check(disk_root, fakes, FAKE_DF_PCT="76", **extra).returncode == 0
     curls = _curls(fakes)
-    assert (len(curls) == 1 and sent in curls[0]) if sent else curls == []
+    assert (len(curls) == 1 and f"text=[운영 서버] 디스크 {sent}" in curls[0]) if sent else curls == []
 
 
 def test_disk_check의_임계는_env_파일에서도_읽고_환경변수가_먼저다(disk_root, fakes):
@@ -1978,12 +1985,12 @@ def test_reboot_check의_cron_길은_디스크_점검도_불러_임계를_넘으
     result = _reboot_check(reboot_root, fakes, FAKE_DF_PCT="91")
     assert result.returncode == 0 and result.stdout == "" and result.stderr == ""
     curls = _curls(fakes)
-    assert len(curls) == 1 and "디스크 위험: 91% 사용" in curls[0]
+    assert len(curls) == 1 and _texts(fakes)[0].startswith("[운영 서버] 디스크 위험\n\n지금 상태\n• 디스크 91% 사용")
     assert len([c for c in tools._calls(fakes) if c.startswith("logger -t my-macro-reboot-check")]) == 1, "재부팅 점검의 기록은 그대로"
     # 재부팅 알림과 디스크 알림은 따로 한 통씩, 보낸 기록도 따로입니다.
     assert _reboot_check(reboot_root, fakes, FAKE_DF_PCT="91", **_reboot_flag(tmp_path, "linux-base")).returncode == 0
     curls = _curls(fakes)
-    assert len(curls) == 2 and "재부팅 필요(패키지: linux-base)" in curls[1] and "디스크" not in curls[1]
+    assert len(curls) == 2 and "• 재부팅 필요(패키지: linux-base)" in _texts(fakes)[1] and "디스크" not in _texts(fakes)[1]
     assert (reboot_root / "backups/.disk-check-sent").is_file() and (reboot_root / "backups/.reboot-check-sent").is_file()
 
 
@@ -2007,7 +2014,7 @@ def test_reboot_check는_디스크_점검이_없거나_실패해도_동작과_�
     assert len(logs) == 1 and "재부팅 필요 없음" in logs[0]
     assert _reboot_check(reboot_root, fakes, FAKE_DF_PCT="95", **_reboot_flag(tmp_path, "linux-base")).returncode == 0
     curls = _curls(fakes)
-    assert len(curls) == 1 and "재부팅 필요(패키지: linux-base)" in curls[0]
+    assert len(curls) == 1 and "• 재부팅 필요(패키지: linux-base)" in _texts(fakes)[0]
     failed = [c for c in tools._calls(fakes) if c.startswith("logger -t my-macro-disk-check") and "실패" in c]
     assert len(failed) == (0 if broken == "없음" else 2), "실패는 디스크 점검의 태그로 syslog에만"
 

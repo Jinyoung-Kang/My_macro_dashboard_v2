@@ -769,7 +769,7 @@ journalctl -t my-macro-backup --since yesterday       # 결과(실패는 err)
 
 올라가는 곳은 백업 버킷의 `db/vultr/`(60일 만료는 `db/` 접두어의 수명주기 — 2026-11-03에 버킷 전체에서 좁힘, `archive/`는 만료 없음)입니다. 서버의 IAM 사용자는 `db/vultr/`에만 쓰고 `db/`는 읽기만 합니다.
 
-- 실패하면(QA-199) syslog err와 함께 서버 `.env`의 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`, 운영 봇)으로 'my-macro 서버 — 백업 실패: …' 한 줄과 할 일('실행:' — 원인 보기·다시 올리기 명령, 2026-11-13)을 보냅니다.
+- 실패하면(QA-199) syslog err와 함께 서버 `.env`의 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`, 운영 봇)으로 '[운영 서버] 백업 실패' 글 한 통(사유와 '할 일' — 원인 보기·다시 올리기 명령)을 보냅니다.
   둘 중 하나라도 비면 보내지 않습니다. 토큰은 curl 인자가 아니라 stdin 설정으로 넘깁니다.
 - 성공하면 `backups/.last-s3-ok`(유닉스 초 · UTC 시각 · 올린 키)를 남기고, 서버의 `make status`와 `deploy.sh` 끝 요약이 그 나이를 찍습니다 — 36시간이 넘으면 '경고'
   (cron이 빠진 경우는 텔레그램 알림도 없어 여기서만 보임). 기록이 없으면 `deploy.sh`만 '경고'하고 `make status`는 아무것도 찍지 않습니다(PC에는 S3 cron이 없음).
@@ -793,7 +793,7 @@ journalctl -t my-macro-restore-check --since '8 days ago'   # 결과(실패는 e
   10% 넘게 줄지 않음) → 최근 자료 시각(`snapshots.collected_at`의 최댓값이 덤프 시각 앞 24시간 안) → 실제 계좌 표 13개(`real_trade_*`·`manual_*`)는 `count(*)`만.
 - 정상이면 알리지 않고 syslog 한 줄과 `backups/.last-restore-ok`(권한 600 — 첫 줄 유닉스 초·UTC 시각·키, 다음 줄부터 다음 실행이 견줄 크기·행 수)만 남깁니다.
   실제 계좌 표의 건수는 이 파일에만 있고 알림·syslog에는 '읽힘'만 실립니다. psql·aws의 오류 글은 어디에도 싣지 않습니다(행 값·버킷 이름이 섞일 수 있음).
-- 실패하면 운영 봇으로 'my-macro 서버 — 백업 복원 확인 실패: <사유 코드> (<키>)'와 할 일('실행:')을 보내고 1로 끝납니다. 사유 코드:
+- 실패하면 운영 봇으로 '[운영 서버] 백업 복원 확인 실패' 글 한 통(사유 코드·덤프의 키·'할 일')을 보내고 1로 끝납니다. 사유 코드:
 
   | 코드 | 뜻 |
   |---|---|
@@ -829,7 +829,7 @@ journalctl -t my-macro-restore-check --since '8 days ago'   # 결과(실패는 e
 
 - **빌드 캐시 상한**: `deploy.sh`가 성공한 배포의 끝에서 캐시를 `BUILD_CACHE_MAX`(기본 15GB)까지 줄입니다(위 '배포'의 정리).
 - **알림**: `scripts/vultr/disk-check.sh`가 `df -P /`·`df -Pi /`의 디스크·inode 사용률을 보고 80% 이상이면 '경고', 90% 이상이면 '위험'으로
-  운영 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`)에 알립니다 — 사용률·여유·`docker system df`의 종류별 크기·`backups/` 크기와 할 일 '실행:'.
+  운영 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`)에 알립니다 — 사용률·여유·`docker system df`의 종류별 크기·`backups/` 크기와 '할 일'.
   같은 KST 날짜에는 한 번만 보내고(경고로 보낸 날 위험으로 오르면 한 번 더, 보낸 기록 `backups/.disk-check-sent`), 임계 아래면 syslog에만 남깁니다
   (`journalctl -t my-macro-disk-check`). cron 줄은 따로 없습니다 — 매일 16:10 KST의 `reboot-check.sh` cron이 먼저 이것을 부릅니다(그 cron이 빠지면 함께 빠짐).
   임계는 `DISK_WARN_PCT`·`DISK_CRIT_PCT`(환경변수 → 서버 `.env` → 기본 80·90)로 바꿉니다. 이 스크립트는 아무것도 지우지 않습니다.
@@ -865,7 +865,7 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
 
 재부팅이 필요해지면(`/var/run/reboot-required`) 또는 Livepatch가 지금 커널을 지원하지 않거나 점검·적용이 실패하거나 지원 기한이 30일 안이거나 마지막 점검이
 48시간보다 오래되면 `scripts/vultr/reboot-check.sh`가 매일 16:10 KST에(알리기만 — 재부팅은 사람이 권장 창 16:00~22:00 KST에, [ADR 0023](adr/0023-vultr-deployment.md)) 운영 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`)으로 사유·패키지·권장 재부팅
-시각과 할 일('실행:' — 재부팅이면 아래 재부팅·확인·DNS 복구 명령, Livepatch만이면 확인 명령, 2026-11-13)을 한 통 보냅니다(같은 날 같은 글은 한 번, 이상이 없으면
+시각과 '할 일'(재부팅이면 아래 재부팅·확인·DNS 복구 명령, Livepatch만이면 확인 명령, 2026-11-13)을 한 통 보냅니다(같은 날 같은 글은 한 번, 이상이 없으면
 보내지 않음 — syslog `journalctl -t my-macro-reboot-check`). Livepatch 상태는 root가 아니면 `sudo -n`으로 읽고(cron에는 사용자 세션 버스가 없어 root가 아닌 사용자의 snap 실행이 실패함 — QA-417 후속), 세 번까지 다시 묻고, 끝내 못 읽으면 마지막 오류의 첫 줄을 사유에 적습니다(QA-417). 그래서 서버의 ubuntu에는 비밀번호 없는 sudo가 있어야 합니다(`bootstrap.sh`). 같은 판정을 `deploy.sh` 끝 요약과 서버의
 `make status`가 한 줄로 찍습니다. cron 등록(서버 ubuntu — 서버 시간대는 UTC, 여러 번 돌려도 한 줄):
 
@@ -878,7 +878,7 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
 
 ### 주간 유지보수 (cron, 토 17:30 KST — [ADR 0053](adr/0053-weekly-server-maintenance.md))
 
-`scripts/vultr/maintenance.sh`가 토요일에 한 번, 손으로 하던 순서를 돌립니다. 실패하면 그 단계에서 멈추고 운영 텔레그램 봇으로 멈춘 단계와 할 일('실행:')을 보내며, 자동으로 되돌리지 않습니다.
+`scripts/vultr/maintenance.sh`가 토요일에 한 번, 손으로 하던 순서를 돌립니다. 실패하면 그 단계에서 멈추고 운영 텔레그램 봇으로 멈춘 단계와 '할 일'을 보내며, 자동으로 되돌리지 않습니다.
 
 0. 점검 — 걸리면 아무것도 바꾸지 않고 '건너뜀'으로 알림: 잠금(`backups/.deploy.lock` — 배포와 같은 잠금), 도는 복원 확인·S3 백업, 서버 폴더의 판이 마지막으로 끝까지 배포한 판
    (`backups/.last-deploy-ok`)인지(빌드 실패·기동 직전 가드로 멈춘 배포를 토요일에 띄우지 않음 — `deploy.sh`를 끝까지 돌리면 풀림), `sudo -n`, 실제 매매 가드(`deploy.sh`와 같은 함수
@@ -920,7 +920,7 @@ cron 등록(서버 ubuntu — 서버 시간대는 UTC, 08:30 UTC = 토 17:30 KST
 (crontab -l 2>/dev/null | grep -v 'scripts/vultr/maintenance.sh'; echo '30 8 * * 6 /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/maintenance.sh'; echo '@reboot /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/maintenance.sh --after-reboot') | crontab -
 ```
 
-실패 알림을 받았을 때: 알림의 '실행:'을 따르고(멈춘 단계마다 다름), 고친 뒤 위 systemd 단위로 다시 돌리거나 다음 토요일을 기다립니다. 같은 실행 안에서 재시도하지 않으므로
+실패 알림을 받았을 때: 알림의 '할 일'을 따르고(멈춘 단계마다 다름), 고친 뒤 위 systemd 단위로 다시 돌리거나 다음 토요일을 기다립니다. 같은 실행 안에서 재시도하지 않으므로
 단계 1(백업)·2(apt)에서 멈췄으면 컨테이너는 그대로이고, 3(이미지)에서 멈췄으면 `docker compose ps`로 내려간 서비스를 보고 `bash scripts/vultr/deploy.sh --no-fetch`로 다시 띄웁니다.
 
 ### 할 일 알림 (cron, 예약한 날만 — 2026-12-07)

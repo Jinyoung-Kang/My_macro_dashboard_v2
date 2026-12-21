@@ -73,6 +73,7 @@ unsent="$BACKUP_DIR/.maintenance-unsent"
 reboot_flag="${REBOOT_REQUIRED_FILE:-/var/run/reboot-required}"
 resolv="${RESOLV_CONF:-/etc/resolv.conf}"
 
+NL=$'\n   '          # 할 일 글에서 명령을 다음 줄(세 칸 들여)에 적을 때
 report=()          # 보고의 단계 줄(✓·✗·건너뜀 — 버전 없음)
 pending_after=""   # 끝난 뒤 남은 보류 이름
 log_file=""
@@ -94,32 +95,32 @@ join_names() {
 }
 
 # ---------------------------------------------------------------- 보고(텔레그램 한 통 + syslog)
-# $1 = ok | failed | skipped, $2 = 제목 끝(예 "3 이미지에서 멈춤"), $3… = 할 일 줄
+# $1 = ok | failed | skipped, $2 = 제목 끝(예 "3 이미지에서 멈춤" — 건너뜀이면 '; '로 이은 사유), $3… = 할 일(명령은 NL로 다음 줄에)
 finish() {
     local result="$1" headline="$2"
     shift 2
     local text prefix="" rc=0
     case "$result" in
-        ok) text="my-macro 서버 — 주간 유지보수 ✓ $headline" ;;
-        failed) text="my-macro 서버 — 주간 유지보수 ✗ $headline" ;;
-        *) text="my-macro 서버 — 주간 유지보수 건너뜀: $headline" ;;
+        ok) text="[운영 서버] 주간 유지보수 ✓ $headline" ;;
+        failed) text="[운영 서버] 주간 유지보수 ✗ $headline" ;;
+        *) text=$'[운영 서버] 주간 유지보수 건너뜀\n\n사유\n• '"${headline//; /$'\n• '}" ;;
     esac
     if [ "${#report[@]}" -gt 0 ]; then
-        text+=$'\n'"$(printf '%s\n' "${report[@]}")"
+        text+=$'\n\n단계\n'"$(printf '%s\n' "${report[@]}")"
     fi
-    [ -z "$pending_after" ] || text+=$'\n'"남은 보류(올리지 않음 — 배포판 보안 수정은 자동 업데이트): $pending_after"
+    [ -z "$pending_after" ] || text+=$'\n\n남은 보류(올리지 않음 — 배포판 보안 수정은 자동 업데이트)\n'"$pending_after"
     if [ "$#" -gt 0 ]; then
-        text+=$'\n\n실행:'
+        text+=$'\n\n할 일'
         local i=1 line
         for line in "$@"; do
             text+=$'\n'"$i. $line"
             i=$((i + 1))
         done
-        text+=$'\n'"직접 하기 어려우면 Claude Code에 \"주간 유지보수 확인해 줘\"라고 하면 됩니다."
+        text+=$'\n\n'"직접 하기 어려우면 Claude Code에 \"주간 유지보수 확인해 줘\"라고 하면 됩니다."
     fi
-    [ -z "$log_file" ] || text+=$'\n'"(자세한 출력: ${log_file#"$PROJECT_ROOT"/} · journalctl -t $tag)"
+    [ -z "$log_file" ] || text+=$'\n\n자세한 출력\n'"${log_file#"$PROJECT_ROOT"/}"$'\n'"journalctl -t $tag"
     if [ -s "$unsent" ]; then
-        prefix="지난 주간 유지보수 보고를 보내지 못해 함께 보냅니다:"$'\n'"$(cat "$unsent")"$'\n\n'
+        prefix="지난 주간 유지보수 보고를 보내지 못해 함께 보냅니다:"$'\n\n'"$(cat "$unsent")"$'\n\n'
     fi
     case "$result" in
         failed) syslog "끝: 실패 — $headline" err ;;
@@ -289,9 +290,9 @@ final_checks_and_report() {
         bash scripts/vultr/inventory.sh || true
         pending_after="$(join_names "$(upgradable_names | tr '\n' ' ')")"
         finish failed "6 확인에서 어긋남" \
-            "상태 보기 — 셸: ssh ubuntu@my-macro-app(안 되면 비상용 ssh -i ~/.ssh/id_ed25519_vultr ubuntu@<서버 IP>) 다음 cd ~/My_macro_dashboard_v2 && getent hosts api.telegram.org && docker compose ps && bash scripts/vultr/reboot-check.sh --summary" \
-            "이름 조회·Tailscale이 어긋났으면 DEVELOPMENT §7 '재부팅 뒤 확인'(sudo bash scripts/vultr/tailscale-up.sh 뒤 docker compose restart backend collector frontend browser caddy)" \
-            "컨테이너가 어긋났으면 docker compose logs <서비스> 뒤 bash scripts/vultr/deploy.sh --no-fetch"
+            "상태 보기${NL}ssh ubuntu@my-macro-app (안 되면 비상용 ssh -i ~/.ssh/id_ed25519_vultr ubuntu@<서버 IP>)${NL}cd ~/My_macro_dashboard_v2 && getent hosts api.telegram.org && docker compose ps && bash scripts/vultr/reboot-check.sh --summary" \
+            "이름 조회·Tailscale이 어긋났으면(DEVELOPMENT §7 '재부팅 뒤 확인')${NL}sudo bash scripts/vultr/tailscale-up.sh${NL}docker compose restart backend collector frontend browser caddy" \
+            "컨테이너가 어긋났으면${NL}docker compose logs <서비스>${NL}bash scripts/vultr/deploy.sh --no-fetch"
     fi
     step "✓ 6 확인: Tailscale·이름 조회·컨테이너 모두 건강·백엔드·스키마·재부팅 점검${recovered:+(복구 한 번 씀)}"
     step "참고: 기동 뒤 5분의 ERROR 줄 ${errors:-0}개"
@@ -418,7 +419,8 @@ fi
 
 if [ "${#checks[@]}" -gt 0 ]; then
     finish skipped "$(printf '%s; ' "${checks[@]}" | sed 's/; $//')" \
-        "까닭을 고친 뒤(서버 폴더의 판이 다르면 bash scripts/vultr/deploy.sh로 배포를 끝까지) 다음 토요일을 기다리거나 손으로: sudo systemd-run --uid=ubuntu --gid=ubuntu --setenv=HOME=/home/ubuntu --unit=my-macro-maintenance-manual bash /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/maintenance.sh"
+        "사유를 고치기(서버 폴더의 판이 다르면 배포를 끝까지)${NL}bash scripts/vultr/deploy.sh" \
+        "다음 토요일을 기다리거나 손으로 실행${NL}sudo systemd-run --uid=ubuntu --gid=ubuntu --setenv=HOME=/home/ubuntu --unit=my-macro-maintenance-manual bash /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/maintenance.sh"
 fi
 syslog "시작: 서버 폴더의 판 main@$head_short"
 step "✓ 0 점검: 잠금·판(main@$head_short)·sudo·실제 매매 가드"
@@ -426,15 +428,15 @@ step "✓ 0 점검: 잠금·판(main@$head_short)·sudo·실제 매매 가드"
 # ---------------------------------------------------------------- 1) S3 백업
 log "1 S3 백업"
 bash scripts/vultr/backup-s3.sh ||
-    fail_stop "✗ 1 S3 백업" "원인 보기 — 셸: journalctl -t my-macro-backup --since today" \
-        "고친 뒤 다시: sudo systemd-run --uid=ubuntu --gid=ubuntu --setenv=HOME=/home/ubuntu --unit=my-macro-maintenance-manual bash /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/maintenance.sh"
+    fail_stop "✗ 1 S3 백업" "원인 보기${NL}journalctl -t my-macro-backup --since today" \
+        "고친 뒤 다시${NL}sudo systemd-run --uid=ubuntu --gid=ubuntu --setenv=HOME=/home/ubuntu --unit=my-macro-maintenance-manual bash /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/maintenance.sh"
 step "✓ 1 S3 백업"
 
 # ---------------------------------------------------------------- 2) Docker·Git 올림
 log "2 apt-get update · Docker·Git 보류"
 guard_ok || fail_stop "✗ 2 패키지: 실제 매매 가드에 걸림" "한국 거래 창이 지난 뒤 손으로 다시 실행(sudo systemd-run … maintenance.sh)"
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get update -q ||
-    fail_stop "✗ 2 패키지: apt-get update 실패" "원인 보기 — 셸: cd ~/My_macro_dashboard_v2 && tail -n 50 ${log_file#"$PROJECT_ROOT"/}" "고친 뒤 손으로 다시 실행"
+    fail_stop "✗ 2 패키지: apt-get update 실패" "원인 보기${NL}cd ~/My_macro_dashboard_v2 && tail -n 50 ${log_file#"$PROJECT_ROOT"/}" "고친 뒤 손으로 다시 실행"
 upg="$(upgradable_names)"
 targets="$(pick "$upg" "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}")"
 if [ -n "$targets" ]; then
@@ -443,8 +445,8 @@ if [ -n "$targets" ]; then
     sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -q --only-upgrade \
         -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $targets ||
         fail_stop "✗ 2 패키지: Docker·Git 올림 실패($(join_names "$targets"))" \
-            "상태 보기 — 셸: cd ~/My_macro_dashboard_v2 && docker compose ps && tail -n 80 ${log_file#"$PROJECT_ROOT"/}" \
-            "고친 뒤(sudo dpkg --configure -a 등) bash scripts/vultr/deploy.sh --no-fetch로 다시 띄우기"
+            "상태 보기${NL}cd ~/My_macro_dashboard_v2 && docker compose ps && tail -n 80 ${log_file#"$PROJECT_ROOT"/}" \
+            "고친 뒤(sudo dpkg --configure -a 등) 다시 띄우기${NL}bash scripts/vultr/deploy.sh --no-fetch"
     for ((i = 1; i <= 30; i++)); do
         docker info >/dev/null 2>&1 && break
         [ "$i" = 30 ] || sleep 2
@@ -460,8 +462,8 @@ log "3 deploy.sh --no-fetch"
 refresh="$(date -u +%F)"
 DEPLOY_LOCK_HELD=1 OS_PKG_REFRESH="$refresh" bash scripts/vultr/deploy.sh --no-fetch ||
     fail_stop "✗ 3 이미지: 다시 빌드·기동 실패(deploy.sh --no-fetch)" \
-        "상태 보기 — 셸: cd ~/My_macro_dashboard_v2 && docker compose ps && tail -n 80 ${log_file#"$PROJECT_ROOT"/}" \
-        "고친 뒤 bash scripts/vultr/deploy.sh --no-fetch(코드를 받지 않음)"
+        "상태 보기${NL}cd ~/My_macro_dashboard_v2 && docker compose ps && tail -n 80 ${log_file#"$PROJECT_ROOT"/}" \
+        "고친 뒤 다시 띄우기(코드를 받지 않음)${NL}bash scripts/vultr/deploy.sh --no-fetch"
 up_epoch="$(date +%s)"
 step "✓ 3 이미지: 다시 빌드·기동(main@$head_short 그대로, OS 패키지 층 $refresh)"
 
@@ -483,8 +485,8 @@ if ! ts_out="$(ts_check_wait 6)"; then
     recovered=1
     ts_out="$(ts_check_wait 6)" ||
         fail_stop "✗ 4 Tailscale: $ts_did, 복구 한 번 뒤에도 어긋남($ts_out) — 재부팅하지 않음" \
-            "비상용 셸: ssh -i ~/.ssh/id_ed25519_vultr ubuntu@<서버 IP>(22는 PC IP만 — 바뀌었으면 PC에서 bash scripts/vultr/firewall-pc-ip.sh)" \
-            "확인: sudo tailscale status && sudo tailscale serve status && getent hosts api.telegram.org && cat /etc/resolv.conf" \
+            "비상용 셸(22는 PC IP만 — 바뀌었으면 PC에서 bash scripts/vultr/firewall-pc-ip.sh)${NL}ssh -i ~/.ssh/id_ed25519_vultr ubuntu@<서버 IP>" \
+            "확인${NL}sudo tailscale status && sudo tailscale serve status && getent hosts api.telegram.org && cat /etc/resolv.conf" \
             "DEVELOPMENT §7 '재부팅 뒤 확인'과 ADR 0023 개정 2026-11-12(QA-415)를 따라 손으로 고침"
 fi
 step "✓ 4 Tailscale: ${ts_did}, 확인 넷 통과${recovered:+(복구 한 번 씀)}"

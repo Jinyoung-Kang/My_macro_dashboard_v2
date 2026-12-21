@@ -295,7 +295,7 @@ def test_ADR0053_실제_매매_가드에_걸리면_우회_값이_있어도_아�
     assert result.returncode == 0, result.stderr
     _nothing_changed(maint)
     [msg] = maint.messages()
-    assert "주간 유지보수 건너뜀" in msg and "실제 매매 가드" in msg
+    assert msg.startswith("[운영 서버] 주간 유지보수 건너뜀\n\n사유\n• ") and "실제 매매 가드" in msg
     _no_versions_or_secrets(maint)
 
 
@@ -360,12 +360,12 @@ def test_ADR0053_순서대로_올리고_Tailscale은_이미지_뒤에_따로_올
     assert "restart" not in " ".join(c for c in calls if c.startswith("compose ")), "어긋나지 않으면 복구(재시작)도 없음"
 
     [msg] = maint.messages()
-    assert msg.startswith("my-macro 서버 — 주간 유지보수 ✓ 끝")
+    assert msg.startswith("[운영 서버] 주간 유지보수 ✓ 끝\n\n단계\n✓ 0 점검")
     for line in ("✓ 1 S3 백업", "✓ 2 패키지: Docker·Git 3개 올림(docker-ce, containerd.io, git)",
                  f"✓ 3 이미지: 다시 빌드·기동(main@{head[:7]}", "✓ 4 Tailscale: 올림, 확인 넷 통과", "✓ 5 재부팅: 필요 없음",
-                 "✓ 6 확인:", "참고: 기동 뒤 5분의 ERROR 줄 0개", "✓ 7 버전 목록 갱신", "남은 보류(올리지 않음 — 배포판 보안 수정은 자동 업데이트): libfake-other"):
+                 "✓ 6 확인:", "참고: 기동 뒤 5분의 ERROR 줄 0개", "✓ 7 버전 목록 갱신", "남은 보류(올리지 않음 — 배포판 보안 수정은 자동 업데이트)\nlibfake-other"):
         assert line in msg, (line, msg)
-    assert "실행:" not in msg
+    assert "할 일" not in msg
     _no_versions_or_secrets(maint, result.stdout, result.stderr)
     logs = list((maint.here / "backups/maintenance").glob("*.log"))
     assert len(logs) == 1 and oct(logs[0].stat().st_mode & 0o777) == "0o600", "자세한 출력은 소유자만"
@@ -395,7 +395,7 @@ def test_ADR0053_단계가_실패하면_뒤_단계를_건너뛰고_멈춘_곳과
         assert not [c for c in maint.calls() if c.startswith(prefix)], prefix
     assert not [c for c in maint.calls() if c.startswith("systemctl reboot")], "실패한 채 재부팅하지 않음"
     [msg] = [m for m in maint.messages() if "주간 유지보수" in m]
-    assert "주간 유지보수 ✗" in msg and stopped in msg and "에서 멈춤" in msg and "실행:" in msg
+    assert "주간 유지보수 ✗" in msg and stopped in msg and "에서 멈춤" in msg and "\n\n할 일\n1. " in msg
     _no_versions_or_secrets(maint)
     assert any("끝: 실패" in line for line in maint.syslog())
 
@@ -505,7 +505,7 @@ def test_ADR0053_재부팅_뒤에도_이름_조회가_안_되면_보고를_남�
 
 
 def test_ADR0053_보내지_못한_보고는_다음_실행의_보고에_붙여_보낸다(maint):
-    (maint.here / "backups/.maintenance-unsent").write_text("my-macro 서버 — 주간 유지보수 ✗ 지난주\n", encoding="utf-8")
+    (maint.here / "backups/.maintenance-unsent").write_text("[운영 서버] 주간 유지보수 ✗ 지난주\n", encoding="utf-8")
     result = maint.run()
     assert result.returncode == 0, maint.side("")
     [msg] = maint.messages()
@@ -532,7 +532,7 @@ def test_ADR0053_재부팅_뒤_건강하지_않은_컨테이너가_있으면_실
                        FAKE_HEALTH_FAIL="1")
     assert result.returncode == 1
     [msg] = maint.messages()
-    assert "✗ 6 확인: 컨테이너: backend(running·unhealthy); 백엔드 /api/health 실패" in msg and "실행:" in msg
+    assert "✗ 6 확인: 컨테이너: backend(running·unhealthy); 백엔드 /api/health 실패" in msg and "\n\n할 일\n1. " in msg
 
 
 

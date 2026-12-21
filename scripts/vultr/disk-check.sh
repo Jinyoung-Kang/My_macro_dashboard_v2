@@ -10,7 +10,7 @@
 #
 # 사용(저장소 최상위로 옮겨 .env·backups/를 봄):
 #   bash scripts/vultr/disk-check.sh                       임계를 넘으면 운영 봇으로 한 통(사용률·여유·docker system df의 종류별 크기·backups/ 크기 +
-#                                                          할 일 '실행:'), 같은 KST 날짜에는 한 번만(경고로 보낸 날 위험으로 오르면 한 번 더). 늘 0으로 끝남
+#                                                          '할 일'), 같은 KST 날짜에는 한 번만(경고로 보낸 날 위험으로 오르면 한 번 더). 늘 0으로 끝남
 #   bash scripts/vultr/disk-check.sh --summary             한 줄만 찍음(deploy.sh 끝 요약 — 알리지 않음, docker도 부르지 않음)
 #   bash scripts/vultr/disk-check.sh --summary-if-server   서버(.env의 COMPOSE_FILE에 compose.vultr.yml)일 때만 한 줄(make status — PC의 디스크는 보지 않음)
 #
@@ -134,20 +134,25 @@ docker_df() {
         docker system df --format '{{.Type}}\t{{.Size}}\t{{.Reclaimable}}'
     fi
 }
-docker_lines="$( (docker_df 2>/dev/null || true) | awk -F '\t' 'NF >= 2 && NR <= 6 { printf "\n  %s %s", $1, $2; if ($3 != "") printf "(회수 가능 %s)", $3 }')" || docker_lines=""
-[ -n "$docker_lines" ] || docker_lines=$'\n  읽지 못함'
+docker_lines="$( (docker_df 2>/dev/null || true) | awk -F '\t' 'NF >= 2 && NR <= 6 { printf "\n• %s %s", $1, $2; if ($3 != "") printf " (회수 가능 %s)", $3 }')" || docker_lines=""
+[ -n "$docker_lines" ] || docker_lines=$'\n• 읽지 못함'
 backups_size="$( (du -sh "$BACKUP_DIR" 2>/dev/null || true) | cut -f1)" || backups_size=""
 
-text="my-macro 서버 — 디스크 $word: $usage (${reason% · } — 임계 경고 ${warn_pct}% · 위험 ${crit_pct}%)"
-text+=$'\n\nDocker(docker system df):'"$docker_lines"
-text+=$'\n'"backups/: ${backups_size:-읽지 못함}"
-text+=$'\n\n실행:'
-text+=$'\n1. 보기 — 셸: ssh ubuntu@my-macro-app 다음'
+text="[운영 서버] 디스크 $word"
+text+=$'\n\n지금 상태'
+text+=$'\n'"• 디스크 ${disk_pct}% 사용(여유 $avail)"
+text+=$'\n'"• inode $inode_text"
+text+=$'\n'"• 넘은 기준: ${reason% · } (경고 ${warn_pct}% · 위험 ${crit_pct}%)"
+text+=$'\n\nDocker가 쓰는 자리'"$docker_lines"
+text+=$'\n\n백업 폴더(backups/)'
+text+=$'\n'"• ${backups_size:-읽지 못함}"
+text+=$'\n\n할 일'
+text+=$'\n1. 자세히 보기\n   ssh ubuntu@my-macro-app'
 text+=$'\n   cd ~/My_macro_dashboard_v2 && bash scripts/vultr/disk-check.sh --summary && docker system df'
-text+=$'\n2. 빌드 캐시(Build Cache)가 크면 배포가 돌지 않을 때(평일 16:00~22:00 KST나 주말 낮):'
+text+=$'\n2. 빌드 캐시(Build Cache)가 크면 정리 — 배포가 돌지 않을 때(평일 16:00~22:00 KST나 주말 낮)'
 text+=$'\n   docker builder prune -f --max-used-space 15GB'
-text+=$'\n볼륨·쓰는 이미지·backups/는 지우지 않습니다(docker system prune류 금지).'
-text+=$'\n직접 하기 어려우면 Claude Code에 "디스크 확인해 줘"라고 하면 됩니다.'
+text+=$'\n\n주의\n볼륨·쓰는 이미지·backups/는 지우지 않습니다(docker system prune류 금지).'
+text+=$'\n\n직접 하기 어려우면 Claude Code에 "디스크 확인해 줘"라고 하면 됩니다.'
 
 rc=0
 notify_telegram "$text" || rc=$?

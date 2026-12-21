@@ -22,6 +22,7 @@
 #
 # cron(서버 시간대 UTC — KST 15:40 = 06:40, 16:00 = 07:00). 같은 줄을 두 시각에 걸면 첫 번째가 못 보냈을 때(재부팅·텔레그램 실패)만 두 번째가 보냅니다:
 #   40 6,8 7 12 * /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/remind.sh 2026-12-07-hold-release
+# 글의 모양은 다른 알림과 같게 씁니다(2026-12-22): '[할 일] 제목' 한 줄 → 빈 줄 → 구역(이름 한 줄 + 줄들) → '할 일' 번호 목록, 명령은 한 줄에 하나.
 # 지난 알림의 cron 줄과 글 파일은 지웁니다(DEVELOPMENT §7 '할 일 알림').
 # 결과는 syslog(태그 my-macro-remind):  journalctl -t my-macro-remind
 # 텔레그램은 scripts/vultr/notify-common.sh(운영 봇 — 토큰·채팅 ID는 curl 설정(stdin)으로). 글에 비밀값·tailnet 이름·실제 계좌 자료를 넣지 않습니다.
@@ -158,7 +159,7 @@ if [ "$mode" = send ]; then
 fi
 
 if [ "$mode" = test ]; then
-    text="[시험 전송 — 실제 알림은 $day 에 옵니다]"$'\n\n'"$text"
+    text="[시험 전송] 실제 알림은 ${day}에 옵니다."$'\n\n'"$text"
 fi
 
 rc=0

@@ -120,13 +120,15 @@ notify() {
 fail() {   # <사유 코드들>
     say_log user.err "복원 확인 실패: $1${source_name:+ ($source_name)}"
     echo "✗ 백업 복원 확인 실패: $1${source_name:+ ($source_name)}" >&2
-    local text="my-macro 서버 — 백업 복원 확인 실패: $1${source_name:+ ($source_name)}"
-    text+=$'\n\n실행:'
-    text+=$'\n1. 기록 보기 — 셸: ssh ubuntu@my-macro-app 다음 journalctl -t my-macro-restore-check --since today'
-    text+=$'\n2. 다시 돌리기(평일 08:45~16:35 KST 밖): cd ~/My_macro_dashboard_v2 && bash scripts/vultr/restore-check.sh'
-    text+=$'\n3. 행 수·크기가 줄어든 것이 맞으면(rows_dropped·size_dropped): bash scripts/vultr/restore-check.sh --rebase'
-    text+=$'\n사유 코드의 뜻은 docs/DEVELOPMENT.md §7 \'백업 복원 확인\'. 운영 DB는 건드리지 않았습니다.'
-    text+=$'\n직접 하기 어려우면 Claude Code에 "복원 확인 실패 봐 줘"라고 하면 됩니다.'
+    local text=$'[운영 서버] 백업 복원 확인 실패\n\n사유 코드'
+    text+=$'\n'"$(printf '• %s\n' $1)"   # 코드마다 한 줄(빈칸으로 이어 붙인 목록 — 코드에는 빈칸이 없음)
+    [ -z "$source_name" ] || text+=$'\n\n확인한 덤프\n'"$source_name"
+    text+=$'\n\n할 일'
+    text+=$'\n1. 기록 보기\n   ssh ubuntu@my-macro-app\n   journalctl -t my-macro-restore-check --since today'
+    text+=$'\n2. 다시 돌리기(평일 08:45~16:35 KST 밖)\n   cd ~/My_macro_dashboard_v2 && bash scripts/vultr/restore-check.sh'
+    text+=$'\n3. 행 수·크기가 줄어든 것이 맞으면(rows_dropped·size_dropped)\n   bash scripts/vultr/restore-check.sh --rebase'
+    text+=$'\n\n참고\n운영 DB는 건드리지 않았습니다.\n사유 코드의 뜻은 docs/DEVELOPMENT.md §7 \'백업 복원 확인\'.'
+    text+=$'\n\n직접 하기 어려우면 Claude Code에 "복원 확인 실패 봐 줘"라고 하면 됩니다.'
     notify "$text"
     exit 1
 }
@@ -134,7 +136,7 @@ skip() {   # <사유 코드> <글> [notify]
     say_log user.warning "복원 확인 건너뜀: $1 — $2"
     echo "경고: 백업 복원 확인을 건너뜁니다($1) — $2" >&2
     if [ "${3:-}" = notify ]; then
-        notify "my-macro 서버 — 백업 복원 확인 건너뜀: $1 — $2"$'\n\n'"자리가 나면 다시: cd ~/My_macro_dashboard_v2 && bash scripts/vultr/restore-check.sh (디스크는 DEVELOPMENT §7 '디스크')"
+        notify $'[운영 서버] 백업 복원 확인 건너뜀\n\n사유\n'"$2"$'\n사유 코드: '"$1"$'\n\n할 일\n1. 자리가 나면 다시\n   cd ~/My_macro_dashboard_v2 && bash scripts/vultr/restore-check.sh\n\n참고\n디스크는 DEVELOPMENT §7 \'디스크\'.'
     fi
     exit 3
 }

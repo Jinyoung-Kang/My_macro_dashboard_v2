@@ -277,9 +277,10 @@ def test_restore_check는_실패하면_사유_코드만_운영_봇으로_알리�
     assert result.stderr.strip() == f"✗ 백업 복원 확인 실패: {code} ({KEY})"
     curls = _calls(fakes, "curl ")
     assert len(curls) == 1 and "-K -" in curls[0] and "--max-time" in curls[0]
-    assert f"text=my-macro 서버 — 백업 복원 확인 실패: {code} ({KEY})" in curls[0]
     sent = fakes[1].read_text(encoding="utf-8")
-    for part in ("실행:", "journalctl -t my-macro-restore-check --since today", "bash scripts/vultr/restore-check.sh --rebase",
+    codes = "".join(f"• {c}\n" for c in code.split())
+    assert f"text=[운영 서버] 백업 복원 확인 실패\n\n사유 코드\n{codes}\n확인한 덤프\n{KEY}\n" in sent
+    for part in ("\n\n할 일\n1. ", "journalctl -t my-macro-restore-check --since today", "bash scripts/vultr/restore-check.sh --rebase",
                  "운영 DB는 건드리지 않았습니다", "복원 확인 실패 봐 줘"):
         assert part in sent, part
     logs = _logs(fakes)
@@ -459,7 +460,7 @@ def test_restore_check는_여유_디스크가_6GB_미만이면_건너뛰고_알�
     result = _check(root, fakes, tmp_path, FAKE_DF_PCT="96")       # 가짜 df: 120 GB의 4% = 4.8 GB
     assert result.returncode == 3 and "low_disk" in result.stderr
     curls = _calls(fakes, "curl ")
-    assert len(curls) == 1 and "백업 복원 확인 건너뜀: low_disk — 여유 디스크가 6GB 미만입니다(지금 4.8GB)" in curls[0]
+    assert len(curls) == 1 and "text=[운영 서버] 백업 복원 확인 건너뜀\n\n사유\n여유 디스크가 6GB 미만입니다(지금 4.8GB)\n사유 코드: low_disk\n\n할 일\n1. " in fakes[1].read_text(encoding="utf-8")
     assert not any(c.startswith(("docker run ", "aws ")) for c in tools._calls(fakes))
     assert _check(root, fakes, tmp_path, FAKE_DF_PCT="94").returncode == 0   # 7.2 GB
 
@@ -469,7 +470,7 @@ def test_restore_check는_여유_메모리가_1GB_미만이면_건너뛰고_알�
     result = _check(root, fakes, tmp_path)
     assert result.returncode == 3 and "low_memory" in result.stderr
     curls = _calls(fakes, "curl ")
-    assert len(curls) == 1 and "low_memory — 여유 메모리가 1GB 미만입니다(지금 878MB)" in curls[0]
+    assert len(curls) == 1 and "사유\n여유 메모리가 1GB 미만입니다(지금 878MB)\n사유 코드: low_memory\n" in fakes[1].read_text(encoding="utf-8")
     assert not any(c.startswith(("docker run ", "aws ")) for c in tools._calls(fakes))
 
 

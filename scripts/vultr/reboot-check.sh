@@ -12,7 +12,7 @@
 # 'is not a snap cgroup'으로 실패함, 2026-11-20 서버 재현). sudo -n이 안 되는 곳(PC 등)에서는 그냥 부릅니다.
 #
 # 사용(저장소 최상위로 옮겨 .env·backups/를 봄):
-#   bash scripts/vultr/reboot-check.sh                       cron — 걸린 것이 있으면 운영 텔레그램 봇으로 한 통(한 줄 요약 + 할 일 '실행:',
+#   bash scripts/vultr/reboot-check.sh                       cron — 걸린 것이 있으면 운영 텔레그램 봇으로 한 통(사유 + '할 일',
 #                                                            같은 KST 날짜에 같은 글은 다시 보내지 않음), 없으면 syslog에만. 늘 0으로 끝남.
 #                                                            이 길은 먼저 디스크·inode 점검(scripts/vultr/disk-check.sh — 따로 알림, 따로 syslog 태그)도 부름
 #   bash scripts/vultr/reboot-check.sh --summary             한 줄만 찍음(deploy.sh 끝 요약 — 서버에서만 돎)
@@ -54,7 +54,7 @@ fi
 if [ "$mode" = "" ] && [ -s "$BACKUP_DIR/.maintenance-unsent" ] && [ -f scripts/vultr/notify-common.sh ]; then
     # shellcheck source=scripts/vultr/notify-common.sh
     source scripts/vultr/notify-common.sh
-    if notify_telegram "지난 주간 유지보수 보고를 보내지 못해 다시 보냅니다(reboot-check.sh):"$'\n'"$(cat "$BACKUP_DIR/.maintenance-unsent")"; then
+    if notify_telegram "지난 주간 유지보수 보고를 보내지 못해 다시 보냅니다(reboot-check.sh):"$'\n\n'"$(cat "$BACKUP_DIR/.maintenance-unsent")"; then
         rm -f "$BACKUP_DIR/.maintenance-unsent"
         logger -t my-macro-maintenance "보내지 못했던 보고를 reboot-check.sh가 다시 보냄" || true
     fi
@@ -194,25 +194,30 @@ if [ "$(cat "$sent" 2>/dev/null || true)" = "$stamp" ]; then
 fi
 
 # 운영 알림에는 할 일을 함께 적습니다(2026-11-13 사용자 요청 — 받은 사람이 그대로 따라 할 수 있게). 한 줄 요약(--summary)은 그대로입니다.
-actions=""
+if [ -n "$needs_reboot" ]; then text="[운영 서버] 재부팅 필요"; else text="[운영 서버] Livepatch 확인 필요"; fi
+text+=$'\n\n사유\n'"$(printf '• %s\n' "${reasons[@]}")"
 if [ -n "$needs_reboot" ]; then
-    actions+=$'\n\n실행(재부팅 — 16:00~22:00 KST):'
-    actions+=$'\n1. Vultr 화면 > my-macro-app > Server > Restart'
-    actions+=$'\n   또는 셸: ssh ubuntu@my-macro-app 다음 sudo reboot'
-    actions+=$'\n2. 1~2분 뒤 셸에서 확인:'
-    actions+=$'\n   cd ~/My_macro_dashboard_v2 && getent hosts api.telegram.org && docker compose ps && bash scripts/vultr/reboot-check.sh --summary'
-    actions+=$'\n3. 2의 첫 줄(주소)이 비면 DNS 복구(QA-415):'
-    actions+=$'\n   sudo bash scripts/vultr/tailscale-up.sh && docker compose restart backend collector frontend browser caddy'
+    text+=$'\n\n할 일 — 재부팅(16:00~22:00 KST)'
+    text+=$'\n1. Vultr 화면 > my-macro-app > Server > Restart'
+    text+=$'\n   또는 셸에서'
+    text+=$'\n   ssh ubuntu@my-macro-app\n   sudo reboot'
+    text+=$'\n2. 1~2분 뒤 셸에서 확인'
+    text+=$'\n   cd ~/My_macro_dashboard_v2 && getent hosts api.telegram.org && docker compose ps && bash scripts/vultr/reboot-check.sh --summary'
+    text+=$'\n3. 2의 첫 줄(주소)이 비면 DNS 복구(QA-415)'
+    text+=$'\n   sudo bash scripts/vultr/tailscale-up.sh && docker compose restart backend collector frontend browser caddy'
 fi
 if [ -n "$livepatch_issue" ]; then
-    actions+=$'\n\n실행(Livepatch 확인):'
-    actions+=$'\n   셸: ssh ubuntu@my-macro-app 다음 sudo canonical-livepatch status; pro status'
-    actions+=$'\n   다음 날 점검에서 사라지면 할 일 없음.'
+    text+=$'\n\n할 일 — Livepatch 확인'
+    text+=$'\n1. 셸에서 상태 보기\n   ssh ubuntu@my-macro-app\n   sudo canonical-livepatch status; pro status'
+    text+=$'\n2. 다음 날 점검에서 사라지면 할 일 없음'
 fi
+text+=$'\n\n참고\n'
 if [ -n "$needs_reboot" ]; then
-    actions+=$'\n\n직접 하기 어려우면 Claude Code에 "재부팅해 줘"라고 하면 됩니다.'
+    text+=$'한국 장·한국 결정·미국 장을 피한 시각입니다. 자세한 것은 DEVELOPMENT §7 \'재부팅 뒤 확인\'.'
+    text+=$'\n\n직접 하기 어려우면 Claude Code에 "재부팅해 줘"라고 하면 됩니다.'
 else
-    actions+=$'\n\n직접 하기 어려우면 Claude Code에 "Livepatch 확인해 줘"라고 하면 됩니다.'
+    text+=$'자세한 것은 DEVELOPMENT §7 \'재부팅 뒤 확인\'.'
+    text+=$'\n\n직접 하기 어려우면 Claude Code에 "Livepatch 확인해 줘"라고 하면 됩니다.'
 fi
 
 token="$(env_file_value TELEGRAM_BOT_TOKEN)"
@@ -222,7 +227,7 @@ if [ -z "$token" ] || [ -z "$chat" ] || [[ "$token$chat" =~ [[:space:]\"\\] ]] |
     exit 0
 fi
 if printf 'url = "https://api.telegram.org/bot%s/sendMessage"\ndata-urlencode = "chat_id=%s"\n' "$token" "$chat" |
-        curl -sS --fail -o /dev/null --max-time 10 -K - --data-urlencode "text=my-macro 서버 — $summary$actions" >/dev/null 2>&1; then
+        curl -sS --fail -o /dev/null --max-time 10 -K - --data-urlencode "text=$text" >/dev/null 2>&1; then
     { mkdir -p "$BACKUP_DIR" && printf '%s\n' "$stamp" > "$sent"; } || logger -t "$tag" -p user.warning "보낸 기록을 남기지 못함" || true
 else
     logger -t "$tag" -p user.warning "텔레그램 알림을 보내지 못함 — 다음 실행에 다시" || true
