@@ -530,6 +530,26 @@ class ReviewServiceTest {
     }
 
     @Test
+    @DisplayName("스키마를 맞추지 못한 채 끝난 응답(schema_enforcement_failed — 과금됨)은 API_ERROR — 정기 실행도 같은 행에서 한 번만 더 부르고, 또 그러면 그 주는 끝(30분마다 되풀이하지 않음)")
+    void schemaEnforcementFailureRetriedOnlyOnce() throws Exception {
+        scene();
+        String usage = "{\"input_tokens\":61000,\"output_tokens\":900,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0}";
+        answerMessage("[{\"type\":\"text\",\"text\":\"{\"}]", "schema_enforcement_failed", usage);
+        answerMessage("[{\"type\":\"text\",\"text\":\"{\"}]", "schema_enforcement_failed", usage);
+        ReviewService service = service();
+
+        Review first = service.review(WE).review();
+        assertThat(first.status()).isEqualTo(Review.API_ERROR);
+        assertThat(first.error()).startsWith("[SCHEMA]");
+        assertThat(first.usage().path("outputTokens").asLong()).as("과금된 사용량은 남김").isEqualTo(900);
+        assertThat(service.review(WE).review().retryCount()).isEqualTo(1);
+
+        assertThat(service.review(WE).kind()).isEqualTo(ReviewService.Kind.EXISTING);
+        assertThat(hits.get()).isEqualTo(2);
+        assertThat(callsToday()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("형식 오류는 정기 실행에는 그 주의 끝(수동 한 번 재시도는 QA-475 시험) — 스키마 위반, 입력에 없는 결정 id·같은 결정 두 번·다른 기준일(코드 계약), 제안은 넣지 않음")
     void formatErrorsAreFinal() throws Exception {
         long decisionId = scene();
