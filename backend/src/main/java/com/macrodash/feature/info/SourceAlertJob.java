@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -155,22 +156,18 @@ public class SourceAlertJob {
     }
 
     /**
-     * 끊김 알림 글(텔레그램 HTML 서식).
+     * 끊김 알림 글(모양은 모든 알림과 같은 도우미 — {@link PaperTelegram#section}).
      *
      * @param rejections 최근 {@link SourceIncidents#REJECTION_WINDOW 30일}에 이 출처가 거부로 끝난 실행 수(지금 사건 포함) — 0이면 줄을 싣지 않습니다
      */
     static String downText(SourceIncidents.Incident incident, int rejections) {
-        StringBuilder out = new StringBuilder();
-        out.append(PaperTelegram.bold("수집 끊김")).append("\n\n");
-        out.append(PaperTelegram.bold("출처")).append(' ').append(PaperTelegram.esc(incident.label())).append('\n');
-        out.append(PaperTelegram.bold("종류")).append(' ').append(PaperTelegram.esc(incident.kindLabel())).append('\n');
+        List<String> facts = new ArrayList<>();
+        facts.add(PaperTelegram.field("종류", incident.kindLabel()));
         if (incident.reason() != null && !incident.reason().isBlank()) {
-            out.append(PaperTelegram.bold("사유")).append(' ').append(PaperTelegram.esc(incident.reason())).append('\n');
+            facts.add(PaperTelegram.field("사유", incident.reason()));
         }
         if (rejections > 0) {
-            out.append(PaperTelegram.bold("이력")).append(' ')
-                    .append(PaperTelegram.esc("최근 " + SourceIncidents.REJECTION_WINDOW.toDays() + "일 동안 거부 " + rejections + "회(이번 포함)"))
-                    .append('\n');
+            facts.add(PaperTelegram.field("이력", "최근 " + SourceIncidents.REJECTION_WINDOW.toDays() + "일 동안 거부 " + rejections + "회(이번 포함)"));
         }
         String next = switch (incident.kind()) {
             case "blocked" -> incident.reason() != null && incident.reason().contains(GIVE_UP_MARK)
@@ -180,9 +177,10 @@ public class SourceAlertJob {
             case "failed" -> "출처가 연속으로 응답하지 않았습니다. 스스로 다시 시도합니다.";
             default -> "마지막 성공이 오래됐습니다. 상태 화면의 그 태스크 기록을 보세요.";
         };
-        out.append('\n').append(PaperTelegram.esc(next + " 직전 저장본은 그대로이고, 화면: 정보 수집 > 출처 상태."));
-        out.append("\n\n").append(PaperTelegram.bold("실행")).append(' ').append(PaperTelegram.esc(action(incident, rejections)));
-        return out.toString();
+        return PaperTelegram.message(PaperTelegram.title("수집 끊김", incident.label()), String.join("\n", facts),
+                PaperTelegram.section("상황", PaperTelegram.sentences(next + " 직전 저장본은 그대로입니다.")),
+                PaperTelegram.section("할 일", PaperTelegram.sentences(action(incident, rejections))),
+                PaperTelegram.field("화면", "정보 수집 > 출처 상태"));
     }
 
     /**
@@ -210,10 +208,9 @@ public class SourceAlertJob {
 
     /** 회복 알림 글. */
     static String upText(SourceAlertStore.Open gone, Instant now) {
-        return PaperTelegram.bold("수집 회복") + "\n\n"
-                + PaperTelegram.bold("출처") + ' ' + PaperTelegram.esc(InfoSources.label(gone.task())) + '\n'
-                + PaperTelegram.bold("끊겼던 종류") + ' ' + PaperTelegram.esc(SourceIncidents.kindLabel(gone.kind())) + '\n'
-                + PaperTelegram.bold("기간") + ' ' + PaperTelegram.esc(Kst.stamp(gone.openedAt()) + " ~ " + Kst.stamp(now)) + "\n\n"
-                + PaperTelegram.bold("실행") + ' ' + PaperTelegram.esc("할 일 없음.");
+        return PaperTelegram.message(PaperTelegram.title("수집 회복", InfoSources.label(gone.task())),
+                PaperTelegram.field("끊겼던 종류", SourceIncidents.kindLabel(gone.kind())) + "\n"
+                        + PaperTelegram.field("기간", Kst.stamp(gone.openedAt()) + " ~ " + Kst.stamp(now)),
+                PaperTelegram.section("할 일", PaperTelegram.esc("할 일 없음.")));
     }
 }

@@ -763,7 +763,7 @@ class RealTradeJobDbTest {
             assertThat(e.detail().toString()).as("건수와 %뿐 — 종목·수량·금액 없음").doesNotContain(A, "400000", "\"46\"", "\"54\"");
         });
         assertThat(PaperTelegram.plain(RealTradeNotices.text(events("WINDOW_SUMMARY").getFirst())))
-                .endsWith("\n현금 부족으로 줄여 낸 매수 1 · 부족 순자산의 13.33%").doesNotContain(A);
+                .endsWith("\n• 현금 부족으로 줄여 낸 매수 1건\n   └ 부족 순자산의 13.33%").doesNotContain(A);
     }
 
     @Test
@@ -3812,7 +3812,7 @@ class RealTradeJobDbTest {
 
         ArgumentCaptor<String> texts = ArgumentCaptor.forClass(String.class);
         verify(telegram, times(3)).send(eq(PaperTelegram.Channel.ACCOUNT), texts.capture());
-        assertThat(com.macrodash.feature.paper.PaperTelegram.plain(texts.getAllValues().get(1))).isEqualTo("[실제 매매] 멈춤\n\n사유: unknown-order");
+        assertThat(com.macrodash.feature.paper.PaperTelegram.plain(texts.getAllValues().get(1))).isEqualTo("[실제 매매] 멈춤\n\n사유 unknown-order");
         assertThat(com.macrodash.feature.paper.PaperTelegram.plain(texts.getAllValues().get(2))).isEqualTo("[실제 매매] 시가 맞추기\n\n접수 5 · 체결 5 · 놓침 0\n건너뜀 1 · 막힘 0 · 미룸 0");
         assertThat(texts.getAllValues()).noneMatch(t -> t.contains(A) || t.contains(B) || t.contains("1234567") || t.contains("1,234,567"));
     }

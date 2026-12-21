@@ -3,6 +3,7 @@ package com.macrodash.feature.security;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.macrodash.feature.paper.MarkdownV2Check;
 import com.macrodash.feature.paper.PaperTelegram;
 import com.macrodash.store.AlertStore;
 import com.macrodash.store.SecurityAlertStore;
@@ -186,7 +187,8 @@ class SecurityAlertJobTest {
         assertThat(event.get(2)).isEqualTo("/security?ntt=9001");
         assertThat(deliveries).extracting(d -> d[1]).containsExactly(1L, 3L);
         assertThat(sent).singleElement().satisfies(text -> assertThat(text)
-                .contains("*보안 공지 해당*", "*제품* PostgreSQL", "*CVE* 1건", "/security", "*실행*"));
+                .contains("*\\[보안 공지\\] 이 서버에 해당*", "*제품* PostgreSQL", "*CVE* 1건", "/security", "*할 일*")
+                .satisfies(t -> assertThat(MarkdownV2Check.problems(t)).as(t).isEmpty()));
         assertThat(table.get(9001L).telegramSentAt()).isEqualTo(NOW);
         assertThat(table.get(9001L).alertEventId()).isEqualTo(1L);
     }
@@ -249,7 +251,8 @@ class SecurityAlertJobTest {
         assertThat(events).containsOnlyKeys("security_notice:9001", "security_notice:9002");
         assertThat(events.get("security_notice:9002").get(1)).as("CVE 번호가 없으면 0건이라 하지 않음").startsWith("CVE 번호 표기 없음");
         assertThat(sent).singleElement().satisfies(text -> assertThat(text)
-                .contains("*보안 공지 해당 2건*", "PostgreSQL — CVE 1건", "Node\\.js — CVE 번호 표기 없음", "/security"));
+                .contains("*\\[보안 공지\\] 이 서버에 해당 2건*", "• PostgreSQL\n   └ CVE 1건", "• Node\\.js\n   └ CVE 번호 표기 없음", "/security")
+                .satisfies(t -> assertThat(MarkdownV2Check.problems(t)).as(t).isEmpty()));
         assertThat(table.values()).allSatisfy(a -> assertThat(a.telegramSentAt()).isEqualTo(NOW));
     }
 

@@ -53,7 +53,10 @@ public class SecurityAlertJob {
     /** 화면 자리 — 메뉴 더보기 '보안 공지'. */
     static final String SCREEN = "/security";
     static final String SCREEN_LABEL = "더보기 > 보안 공지(" + SCREEN + ")";
-    static final String ACTION = "화면에서 해당 행의 해결 버전을 확인하고, Claude Code에 \"보안 공지 해당 업데이트 확인해 줘\"라고 하면 됩니다.";
+    /** 텔레그램 글의 분류와 할 일(모양은 모든 알림과 같은 도우미 — {@link PaperTelegram#section}). */
+    private static final String CATEGORY = "보안 공지";
+    private static final String TODO = PaperTelegram.section("할 일", PaperTelegram.steps(List.of("화면에서 해당 행의 해결 버전을 확인하세요.",
+            "Claude Code에 \"보안 공지 해당 업데이트 확인해 줘\"라고 하면 됩니다."))) + "\n\n" + PaperTelegram.field("화면", SCREEN_LABEL);
 
     private static final Logger log = LoggerFactory.getLogger(SecurityAlertJob.class);
 
@@ -216,23 +219,18 @@ public class SecurityAlertJob {
 
     /** 한 공지의 텔레그램 글(MarkdownV2 — 값은 모두 {@link PaperTelegram#esc}). */
     String singleText(SecurityService.Judged judged) {
-        return PaperTelegram.bold("보안 공지 해당") + "\n\n"
-                + PaperTelegram.bold("제품") + ' ' + PaperTelegram.esc(String.join(", ", SecurityService.affectedLabels(judged.verdict()))) + '\n'
-                + PaperTelegram.bold("CVE") + ' ' + PaperTelegram.esc(cveCount(security.affectedCveCount(judged))) + '\n'
-                + PaperTelegram.bold("화면") + ' ' + PaperTelegram.esc(SCREEN_LABEL) + "\n\n"
-                + PaperTelegram.bold("실행") + ' ' + PaperTelegram.esc(ACTION);
+        return PaperTelegram.message(PaperTelegram.title(CATEGORY, "이 서버에 해당"),
+                PaperTelegram.field("제품", String.join(", ", SecurityService.affectedLabels(judged.verdict()))) + "\n"
+                        + PaperTelegram.field("CVE", cveCount(security.affectedCveCount(judged))), TODO);
     }
 
-    /** 여러 공지를 한 통에 묶은 글 — 공지마다 한 줄(제품 이름 — CVE 건수). */
+    /** 여러 공지를 한 통에 묶은 글 — 공지마다 두 줄(제품 이름 / CVE 건수). */
     String bundleText(List<SecurityService.Judged> judged) {
-        StringBuilder out = new StringBuilder();
-        out.append(PaperTelegram.bold("보안 공지 해당 " + judged.size() + "건")).append("\n\n");
+        List<String> lines = new ArrayList<>();
         for (SecurityService.Judged j : judged) {
-            out.append(PaperTelegram.esc("· " + String.join(", ", SecurityService.affectedLabels(j.verdict())) + " — "
-                    + cveText(security.affectedCveCount(j)))).append('\n');
+            lines.add(PaperTelegram.item(String.join(", ", SecurityService.affectedLabels(j.verdict()))));
+            lines.add(PaperTelegram.sub(cveText(security.affectedCveCount(j))));
         }
-        out.append('\n').append(PaperTelegram.bold("화면")).append(' ').append(PaperTelegram.esc(SCREEN_LABEL)).append("\n\n");
-        out.append(PaperTelegram.bold("실행")).append(' ').append(PaperTelegram.esc(ACTION));
-        return out.toString();
+        return PaperTelegram.message(PaperTelegram.title(CATEGORY, "이 서버에 해당 " + judged.size() + "건"), PaperTelegram.section("제품", lines), TODO);
     }
 }

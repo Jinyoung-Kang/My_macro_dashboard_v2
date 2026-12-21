@@ -165,7 +165,7 @@ class PaperBriefingJobTest {
         assertThat(row.response().get("headline").asString()).isEqualTo("금리가 지배한 하루");
         assertThat(row.usage().get("inputTokens").asLong()).isEqualTo(9000L);
         assertThat(sent).hasSize(1);
-        assertThat(sent.get(0)).startsWith("US *미국 마감 브리핑 — 2026\\-11\\-12*").contains("금리가 지배한 하루").contains("*해석*")
+        assertThat(sent.get(0)).startsWith("US *\\[마감 브리핑\\] 미국 · 2026\\-11\\-12*").contains("금리가 지배한 하루").contains("*해석*")
                 .contains(PaperTelegram.esc(Briefing.DISCLAIMER));
         assertThat(store.jobRuns).extracting(r -> r.job() + " " + r.outcome()).containsExactly("briefing SENT");
         assertThat(store.apiUsage.values()).extracting(u -> u.calls()).as("하루 호출 수에 한 번").containsExactly(1);
@@ -246,7 +246,7 @@ class PaperBriefingJobTest {
         assertThat(result.outcome()).isEqualTo(PaperBriefingJob.SENT);
         assertThat(result.session()).isEqualTo(KR_SESSION);
         assertThat(sent).hasSize(1);
-        assertThat(sent.get(0)).startsWith("KR *한국 마감 브리핑 — 2026\\-12\\-02*").contains(PaperTelegram.esc("참고: " + Briefing.KR_LEDGER_NOTE));
+        assertThat(sent.get(0)).startsWith("KR *\\[마감 브리핑\\] 한국 · 2026\\-12\\-02*").contains(PaperTelegram.item(Briefing.KR_LEDGER_NOTE));
         assertThat(rows).containsOnlyKeys("KR " + KR_SESSION);
         assertThat(store.jobRuns).extracting(r -> r.job()).containsExactly(KrPaperMarket.INSTANCE.jobName(PaperBriefingJob.JOB));
     }
@@ -255,10 +255,10 @@ class PaperBriefingJobTest {
     @DisplayName("한국 장부 안내 글은 자료로 고름(ADR 0045 결정 11) — 그 세션 체결의 STOP 근거 intradayFill.mode가 SHADOW(대조만 — 장부는 밤)면 예전 글, ON(장중에 장부에 "
             + "적음)일 때만 장중 기록 판 글")
     void krLedgerNoteReadsTheIntradayRecordMode() {
-        assertThat(krBriefingWithStop("SHADOW")).contains(PaperTelegram.esc("참고: " + Briefing.KR_LEDGER_NOTE))
+        assertThat(krBriefingWithStop("SHADOW")).contains(PaperTelegram.item(Briefing.KR_LEDGER_NOTE))
                 .doesNotContain(PaperTelegram.esc(Briefing.KR_LEDGER_NOTE_INTRADAY));
         setUp();
-        assertThat(krBriefingWithStop("ON")).contains(PaperTelegram.esc("참고: " + Briefing.KR_LEDGER_NOTE_INTRADAY))
+        assertThat(krBriefingWithStop("ON")).contains(PaperTelegram.item(Briefing.KR_LEDGER_NOTE_INTRADAY))
                 .doesNotContain(PaperTelegram.esc(Briefing.KR_LEDGER_NOTE));
     }
 

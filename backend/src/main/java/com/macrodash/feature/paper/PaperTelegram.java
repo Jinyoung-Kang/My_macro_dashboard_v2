@@ -36,6 +36,9 @@ import java.time.Duration;
  *       {@link #quote}·{@link #link}로만 붙입니다(모두 한 줄 안에서 닫혀 나눠 보내도 갈라지지 않음). 텔레그램이 서식을 거절하면(HTTP 400 — 엔티티 해석 실패 등) 같은
  *       글을 표시를 떼고 평문으로 한 번 더 보냅니다({@link #plain} — 알림이 빠지지 않게). 링크 미리보기는 끔({@code link_preview_options.is_disabled}).
  *       {@value #MAX_CHARS}자를 넘으면 줄 경계에서 나눠 여러 통으로 차례로 보냅니다(자르지 않음 — QA-168).</li>
+ *   <li>글의 모양은 모든 알림이 같습니다(사용자 요청 2026-12-22): {@link #title '[분류] 제목'} 한 줄(아래에 맥락 한두 줄) → 빈 줄로 나눈 구역({@link #section} —
+ *       굵은 이름 + 줄들) → {@link #link 화면 링크}. 목록은 {@link #item}·딸린 줄은 {@link #sub}, 이름과 값은 {@link #field}, 할 일은 {@link #steps 번호}.
+ *       구역은 {@link #message}로만 잇습니다 — 모양을 바꿀 때 이 도우미만 고칩니다. 서버 스크립트의 글(평문 — scripts/vultr)도 같은 차례입니다.</li>
  *   <li>실패 사유에 봇 토큰이 섞이지 않게 합니다(주소에 토큰이 들어가므로 예외 글에서 지움). 재시도는 부르는 쪽(알림 작업 — 다음 주기)이 합니다.</li>
  * </ul>
  */
@@ -48,6 +51,8 @@ public class PaperTelegram {
     static final Duration TIMEOUT = Duration.ofSeconds(10);
     /** 한 통의 글자 상한 — Bot API 4096자(서식을 푼 뒤)보다 조금 작게. 이스케이프·표시까지 세므로 보이는 글은 늘 이보다 짧습니다. */
     static final int MAX_CHARS = 4000;
+    private static final String BULLET = "• ";
+    private static final String BRANCH = "   └ ";
 
     /** 보내는 길 — 시험이 가짜로 바꿔 끼웁니다. */
     @FunctionalInterface
@@ -157,8 +162,11 @@ public class PaperTelegram {
                 line = line.substring(cut);
             }
             if (part != null && part.length() + 1 + line.length() > MAX_CHARS) {
-                out.add(part.toString());
-                part = null;
+                // 딸린 줄('└')에서 넘치면 그 위의 목록 줄까지 다음 통으로 — 종목과 가격이 두 통으로 갈리지 않게.
+                int last = line.startsWith(BRANCH) ? part.lastIndexOf("\n" + BULLET) : -1;
+                String carried = last > 0 && part.length() - last + line.length() <= MAX_CHARS ? part.substring(last + 1) : null;
+                out.add(carried == null ? part.toString() : part.substring(0, last));
+                part = carried == null ? null : new StringBuilder(carried);
             }
             part = part == null ? new StringBuilder(line) : part.append('\n').append(line);
         }
@@ -197,6 +205,65 @@ public class PaperTelegram {
     /** 인용 블록 — 줄마다 표시를 붙입니다(빈 줄은 뺌). 모델이 쓴 글을 서버 값과 구분해 보여 줍니다. */
     public static String quote(String text) {
         return text.lines().filter(line -> !line.isBlank()).map(line -> ">" + esc(line)).collect(Collectors.joining("\n"));
+    }
+
+    // ------------------------------------------------------------------ 글의 모양(모든 알림이 같이 씀)
+
+    /** 제목 줄 — '[분류] 제목'. */
+    public static String title(String category, String label) {
+        return bold("[" + category + "] " + label);
+    }
+
+    /** 이름과 값 한 줄 — 이름만 굵게. */
+    public static String field(String name, String value) {
+        return bold(name) + " " + esc(value);
+    }
+
+    /** 목록 한 줄. */
+    public static String item(String text) {
+        return BULLET + esc(text);
+    }
+
+    /** 앞머리만 굵은 목록 한 줄(매수·매도 등). */
+    public static String item(String lead, String text) {
+        return BULLET + bold(lead) + " " + esc(text);
+    }
+
+    /** 목록 줄에 딸린 줄. */
+    public static String sub(String text) {
+        return BRANCH + esc(text);
+    }
+
+    /** 번호를 매긴 줄들(할 일). */
+    public static String steps(List<String> lines) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            out.append(i == 0 ? "" : "\n").append(esc((i + 1) + ". " + lines.get(i)));
+        }
+        return out.toString();
+    }
+
+    /** 구역 — 굵은 이름 아래 줄들({@code lines}는 이미 서식을 갖춘 글). 줄이 없으면 이름만. */
+    public static String section(String name, List<String> lines) {
+        return lines.isEmpty() ? bold(name) : bold(name) + "\n" + String.join("\n", lines);
+    }
+
+    public static String section(String name, String... lines) {
+        return section(name, List.of(lines));
+    }
+
+    /** 서버가 쓴 문장들 — 문장마다 한 줄({@link PaperNotifications#paragraphs}). */
+    public static String sentences(String text) {
+        return esc(PaperNotifications.paragraphs(text));
+    }
+
+    /** 구역들을 빈 줄로 이은 글 하나 — null·빈 구역은 뺍니다. */
+    public static String message(List<String> blocks) {
+        return blocks.stream().filter(b -> b != null && !b.isBlank()).collect(Collectors.joining("\n\n"));
+    }
+
+    public static String message(String... blocks) {
+        return message(java.util.Arrays.asList(blocks));
     }
 
     /** 글자에 건 링크. */

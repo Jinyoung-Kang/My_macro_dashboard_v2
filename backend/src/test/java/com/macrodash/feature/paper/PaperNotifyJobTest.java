@@ -85,7 +85,10 @@ class PaperNotifyJobTest {
                 return new PaperTelegram.Reply(429, "{\"ok\":false,\"description\":\"Too Many Requests: retry after 3\"}");
             }
             assertThat(MAPPER.readTree(json).path("chat_id").asString()).isEqualTo("42");
-            sent.add(PaperTelegram.plain(MAPPER.readTree(json).path("text").asString()));
+            String markdown = MAPPER.readTree(json).path("text").asString();
+            // 나눈 조각은 빈 줄에서 갈릴 수 있어(앞뒤 줄바꿈은 텔레그램이 뗌) 떼고 봅니다.
+            assertThat(MarkdownV2Check.problems(markdown.strip())).as(markdown).isEmpty();
+            sent.add(PaperTelegram.plain(markdown));
             return new PaperTelegram.Reply(200, "{\"ok\":true}");
         });
         PaperMarketData marketData = mock(PaperMarketData.class);
@@ -94,20 +97,26 @@ class PaperNotifyJobTest {
                 millis -> { }, "https://example.invalid/");
     }
 
+    /** 표시를 뗀 글 — 떼기 전에 텔레그램이 받을 모양인지 봅니다({@link MarkdownV2Check}). */
+    private static String checked(String markdown) {
+        assertThat(MarkdownV2Check.problems(markdown)).as(markdown).isEmpty();
+        return PaperTelegram.plain(markdown);
+    }
+
     private static String decisionText(Decision d, Book book, List<Order> orders, Map<String, String> names, String link) {
-        return PaperTelegram.plain(PaperNotifications.decision(d, book, orders, names, link));
+        return checked(PaperNotifications.decision(d, book, orders, names, link));
     }
 
     private static String fillsText(List<Fill> fills, Book book, Map<Long, Order> orders, Map<String, String> names, String link) {
-        return PaperTelegram.plain(PaperNotifications.fills(fills, book, orders, names, link));
+        return checked(PaperNotifications.fills(fills, book, orders, names, link));
     }
 
     private static String ordersText(List<Order> orders, Book book, Map<String, String> names, String link) {
-        return PaperTelegram.plain(PaperNotifications.orders(orders, book, names, link));
+        return checked(PaperNotifications.orders(orders, book, names, link));
     }
 
     private static String orderText(Order order, Book book, Map<String, String> names, String link) {
-        return PaperTelegram.plain(PaperNotifications.order(order, book, names, link));
+        return checked(PaperNotifications.order(order, book, names, link));
     }
 
     private long decision(String book, Instant at, String status, String responseJson) {
@@ -150,31 +159,31 @@ class PaperNotifyJobTest {
         PaperNotifyJob.Outcome outcome = job.run();
         assertThat(outcome.sent()).isEqualTo(2);
         assertThat(sent.get(0)).isEqualTo(String.join("\n",
-                "모의매매 결정 · 한국 Claude 계좌2",
+                "[모의매매] 정기 결정 · 한국 Claude 계좌2",
                 "한국 · 기준일 2026-11-02",
-                "정기 결정 · 주문 있음(OK)",
-                "",
-                "요약",
-                "반도체 비중 확대",
+                "주문 있음(OK)",
                 "",
                 "목표 주식 노출 70%",
                 "",
                 "새 주문 1건",
                 "• 매수 삼성전자(005930) 목표 8%",
-                "└ 다음 거래일 10:00 KST",
+                "   └ 다음 거래일 10:00 KST",
+                "",
+                "요약",
+                "반도체 비중 확대",
                 "",
                 "결정 기록 보기 https://example.invalid/paper/kr/decisions"));
         assertThat(sent.get(1)).isEqualTo(String.join("\n",
-                "모의매매 체결 · 한국 Claude 계좌2",
+                "[모의매매] 체결 · 한국 Claude 계좌2",
                 "한국 · 1건(매수 1)",
                 "",
                 "매수 1건",
-                "• 삼성전자(005930) 10주 @ 71,000원 = 710,000원",
-                "└ 다음 거래일 10:00 KST",
+                "• 삼성전자(005930) 10주 · 710,000원",
+                "   └ 체결가 71,000원 · 다음 거래일 10:00 KST",
                 "",
                 "합계",
-                "매수 합 710,000원",
-                "비용 합 461원(수수료 106원 · 슬리피지 355원)",
+                "• 매수 합 710,000원",
+                "• 비용 합 461원(수수료 106원 · 슬리피지 355원)",
                 "",
                 "체결일 2026-11-03 · 가격 출처 TOSS_1M_AT",
                 "기록 2026-11-03 23:02 KST",
@@ -200,9 +209,9 @@ class PaperNotifyJobTest {
 
         PaperNotifyJob.Outcome retried = job.run();
         assertThat(retried.sent()).isEqualTo(2);
-        assertThat(sent.get(0)).startsWith("모의매매 주문 · Claude 계좌1 · 스탑\n미국\n\n• 매도 AAPL(애플) 전량\n└ 다음 세션 시가");
-        assertThat(sent.get(1)).contains("• AAPL(애플) 10주 @ $229.85 = $2,298.50\n└ 다음 세션 시가 · 스탑")
-                .contains("매도 합 $2,298.50\n슬리피지 5bp(가격에 포함)");
+        assertThat(sent.get(0)).startsWith("[모의매매] 주문 · Claude 계좌1 · 스탑\n미국 · 1건\n\n새 주문\n• 매도 AAPL(애플) 전량\n   └ 다음 세션 시가");
+        assertThat(sent.get(1)).contains("• AAPL(애플) 10주 · $2,298.50\n   └ 체결가 $229.85 · 다음 세션 시가 · 스탑")
+                .contains("• 매도 합 $2,298.50\n• 슬리피지 5bp(가격에 포함)");
     }
 
     @Test
@@ -257,7 +266,7 @@ class PaperNotifyJobTest {
                 13, null, null, null, null, null, MAPPER.readTree("{\"action\":\"REPLACE\",\"summary\":\"갭 실패\",\"supersededOrders\":[3,4]}"),
                 null, null, List.of(), false, 1L, 0, null);
         assertThat(decisionText(replace, us, List.of(), Map.of(), null))
-                .contains("장중 확인 · 주문 있음(OK)").contains("장중 확인 대신함(REPLACE) · 대신한 대기 주문 2건").contains("새 주문 없음")
+                .startsWith("[모의매매] 장중 확인 · Claude 계좌1\n").contains("주문 있음(OK)").contains("장중 확인 대신함(REPLACE) · 대신한 대기 주문 2건").contains("새 주문 없음")
                 .doesNotContain("http");
         Decision failed = new Decision(6, PaperBooks.CLAUDE, LocalDate.of(2026, 11, 2), RuleBookService.SCHEDULED, T0, "API_ERROR", null,
                 1, 13, null, null, null, null, null, MAPPER.createObjectNode(), null, "HTTP 529 overloaded", List.of(), false, 1L, 1, null);
@@ -275,7 +284,7 @@ class PaperNotifyJobTest {
         assertThat(PaperNotifications.timingName((com.macrodash.store.PaperStore.Order) null, false)).isNull();
         Fill backfill = new Fill(1, 1, PaperBooks.CLAUDE, "SPY", "BUY", 3, 580.12, 580.0, 5, 1_740.36, T0, LocalDate.of(2026, 10, 23),
                 "equity_close", true, T0, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
-        assertThat(fillsText(List.of(backfill), us, Map.of(), Map.of(), "")).contains("• SPY 3주 @ $580.12 = $1,740.36\n└ —\n")
+        assertThat(fillsText(List.of(backfill), us, Map.of(), Map.of(), "")).contains("• SPY 3주 · $1,740.36\n   └ 체결가 $580.12 · —\n")
                 .contains("체결일 2026-10-23 · 가격 출처 equity_close · 사후 체결\n기록 ");
         // 미국 매도 비용(ADR 0030) — SEC fee·FINRA TAF는 '세금'이 아니라 '제비용'
         Fill usSell = new Fill(2, 2, PaperBooks.CLAUDE, "BBB", "SELL", 100, 91.85405, 92.0, 5, 9_185.405, T0, LocalDate.of(2026, 11, 2),
@@ -328,13 +337,9 @@ class PaperNotifyJobTest {
         Decision d = new Decision(8, PaperBooks.CLAUDE, LocalDate.of(2026, 11, 3), RuleBookService.SCHEDULED, T0, "NO_TRADE", null, 1, 13,
                 null, null, null, null, null, response, null, null, List.of(), false, 1L, 0, null);
         assertThat(decisionText(d, us, List.of(), Map.of(), null)).isEqualTo(String.join("\n",
-                "모의매매 결정 · Claude 계좌1",
+                "[모의매매] 정기 결정 · Claude 계좌1",
                 "미국 · 기준일 2026-11-03",
-                "정기 결정 · 주문 없음(NO_TRADE)",
-                "",
-                "요약",
-                "VIX < 20 & HY 3%p.",
-                "노출을 유지한다.",
+                "주문 없음(NO_TRADE)",
                 "",
                 "새 주문 없음",
                 "조건 미충족이다.",
@@ -342,17 +347,22 @@ class PaperNotifyJobTest {
                 "장중 확인 요청",
                 "세션 2026-11-04 12:00 ET · PLANNED",
                 "갭이 크면 다시 본다.",
-                "아니면 그대로 둔다."));
+                "아니면 그대로 둔다.",
+                "",
+                "요약",
+                "VIX < 20 & HY 3%p.",
+                "노출을 유지한다."));
 
         Order stop = new Order(9, PaperBooks.CLAUDE, null, "AAPL", "SELL", null, null, 1.0, "NEXT_OPEN", PaperBooks.SOURCE_STOP,
                 PaperBooks.ORDER_PENDING, null, MAPPER.createObjectNode().put("note", "고점 대비 −12% <스탑> 발동이다. 다음 시가에 판다."),
                 LocalDate.of(2026, 11, 3), T0, LocalDate.of(2026, 11, 4), null);
         assertThat(orderText(stop, us, Map.of(), "https://example.invalid/?a=1&b=2")).isEqualTo(String.join("\n",
-                "모의매매 주문 · Claude 계좌1 · 스탑",
-                "미국",
+                "[모의매매] 주문 · Claude 계좌1 · 스탑",
+                "미국 · 1건",
                 "",
+                "새 주문",
                 "• 매도 AAPL 전량",
-                "└ 다음 세션 시가",
+                "   └ 다음 세션 시가",
                 "",
                 "근거",
                 "고점 대비 −12% <스탑> 발동이다.",
@@ -408,11 +418,11 @@ class PaperNotifyJobTest {
         // 한국 15:21:30 KST 감지(마감 10분 전 뒤) → NEXT_CLOSE, 만료 = 그 세션
         Order krClose = new Order(11, PaperBooks.KR_CLAUDE2, null, "005930", "SELL", null, null, null, PaperBooks.NEXT_CLOSE,
                 PaperBooks.SOURCE_STOP, PaperBooks.ORDER_PENDING, null, watch, session, Instant.parse("2026-11-03T06:21:30Z"), session, null);
-        assertThat(orderText(krClose, kr, names, null)).contains("• 매도 삼성전자(005930) 전량\n└ 그날 종가")
+        assertThat(orderText(krClose, kr, names, null)).contains("• 매도 삼성전자(005930) 전량\n   └ 그날 종가")
                 .contains("그날 종가 매도").doesNotContain("다음 거래일");
         Fill krFill = new Fill(21, 11, PaperBooks.KR_CLAUDE2, "005930", "SELL", 10, 60_800, 60_800, 0, 608_000, T0, session,
                 KrTimedLadder.SOURCE_AT, false, T0, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
-        assertThat(fillsText(List.of(krFill), kr, Map.of(11L, krClose), names, null)).contains("└ 그날 종가 · 스탑\n")
+        assertThat(fillsText(List.of(krFill), kr, Map.of(11L, krClose), names, null)).contains("   └ 체결가 60,800원 · 그날 종가 · 스탑\n")
                 .doesNotContain("다음 거래일");
         // 미국 15:56:10 ET 감지 → NEXT_CLOSE
         Order usClose = new Order(12, PaperBooks.CLAUDE, null, "AAPL", "SELL", null, null, null, PaperBooks.NEXT_CLOSE,
@@ -479,11 +489,11 @@ class PaperNotifyJobTest {
         clock.now = t1.plusSeconds(600);
         PaperNotifyJob.Outcome outcome = job.run();
         assertThat(outcome.sent()).isEqualTo(4);
-        assertThat(sent.get(0)).startsWith("모의매매 체결 · Claude 계좌1\n미국 · 2건(매수 2)\n\n매수 2건\n• SPY(S&P 500 ETF) 1주 @ $580.00 = $580.00\n└ 다음 세션 시가\n"
-                + "• QQQ(나스닥 100 ETF) 1주 @ $500.00 = $500.00\n└ 다음 세션 시가\n\n합계\n매수 합 $1,080.00\n슬리피지 5bp(가격에 포함)\n");
-        assertThat(sent.get(1)).startsWith("모의매매 체결 · 한국 Claude 계좌2\n한국 · 1건(매수 1)\n\n매수 1건\n• 삼성전자(005930) 10주");
-        assertThat(sent.get(2)).startsWith("모의매매 체결 · Claude 계좌1\n미국 · 1건(매수 1)\n\n매수 1건\n• IWM");
-        assertThat(sent.get(3)).startsWith("모의매매 체결 · Claude 계좌1\n미국 · 1건(매수 1)\n\n매수 1건\n• DIA");
+        assertThat(sent.get(0)).startsWith("[모의매매] 체결 · Claude 계좌1\n미국 · 2건(매수 2)\n\n매수 2건\n• SPY(S&P 500 ETF) 1주 · $580.00\n   └ 체결가 $580.00 · 다음 세션 시가\n"
+                + "• QQQ(나스닥 100 ETF) 1주 · $500.00\n   └ 체결가 $500.00 · 다음 세션 시가\n\n합계\n• 매수 합 $1,080.00\n• 슬리피지 5bp(가격에 포함)\n");
+        assertThat(sent.get(1)).startsWith("[모의매매] 체결 · 한국 Claude 계좌2\n한국 · 1건(매수 1)\n\n매수 1건\n• 삼성전자(005930) 10주");
+        assertThat(sent.get(2)).startsWith("[모의매매] 체결 · Claude 계좌1\n미국 · 1건(매수 1)\n\n매수 1건\n• IWM");
+        assertThat(sent.get(3)).startsWith("[모의매매] 체결 · Claude 계좌1\n미국 · 1건(매수 1)\n\n매수 1건\n• DIA");
         assertThat(lastCursor("fillId")).isEqualTo(last);
         clock.now = t1.plusSeconds(900);
         assertThat(job.run().sent()).as("다시 보내지 않음").isZero();
@@ -507,26 +517,26 @@ class PaperNotifyJobTest {
         long last = fill(PaperBooks.KR_CLAUDE2, sell, "035420", 2, 150_000, 0, at, ledger, "45", "600", "150");
         clock.now = T0.plusSeconds(300);
         assertThat(job.run().sent()).isEqualTo(2);
-        assertThat(sent.get(0)).as("결정 없는 스탑 주문 — 한 건짜리 묶음은 예전 한 통 그대로")
-                .startsWith("모의매매 주문 · 한국 Claude 계좌2 · 스탑\n한국\n\n• 매도 000660 전량\n└ 지정 시각 09:10 KST\n\n근거\n밤 잠정 종가 스탑");
+        assertThat(sent.get(0)).as("결정 없는 스탑 주문 — 한 건짜리 묶음")
+                .startsWith("[모의매매] 주문 · 한국 Claude 계좌2 · 스탑\n한국 · 1건\n\n새 주문\n• 매도 000660 전량\n   └ 지정 시각 09:10 KST\n\n근거\n밤 잠정 종가 스탑");
         assertThat(sent.get(1)).isEqualTo(String.join("\n",
-                "모의매매 체결 · 한국 Claude 계좌2",
+                "[모의매매] 체결 · 한국 Claude 계좌2",
                 "한국 · 3건(매도 2 · 매수 1)",
                 "",
                 "매도 2건",
-                "• 000660 5주 @ 200,000원 = 1,000,000원",
-                "└ 지정 시각 09:10 KST · 스탑",
-                "• 035420 2주 @ 150,000원 = 300,000원",
-                "└ 다음 거래일 시가",
+                "• 000660 5주 · 1,000,000원",
+                "   └ 체결가 200,000원 · 지정 시각 09:10 KST · 스탑",
+                "• 035420 2주 · 300,000원",
+                "   └ 체결가 150,000원 · 다음 거래일 시가",
                 "",
                 "매수 1건",
-                "• 삼성전자(005930) 10주 @ 71,000원 = 710,000원",
-                "└ 다음 거래일 10:00 KST",
+                "• 삼성전자(005930) 10주 · 710,000원",
+                "   └ 체결가 71,000원 · 다음 거래일 10:00 KST",
                 "",
                 "합계",
-                "매도 합 1,300,000원",
-                "매수 합 710,000원",
-                "비용 합 3,906원(수수료 301원 · 세금 2,600원 · 슬리피지 1,005원)",
+                "• 매도 합 1,300,000원",
+                "• 매수 합 710,000원",
+                "• 비용 합 3,906원(수수료 301원 · 세금 2,600원 · 슬리피지 1,005원)",
                 "",
                 "체결일 2026-11-03 · 가격 출처 TOSS_1M_AT",
                 "기록 2026-11-03 23:01 KST",
@@ -548,22 +558,22 @@ class PaperNotifyJobTest {
         clock.now = T0.plusSeconds(300);
         assertThat(job.run().sent()).isOne();
         assertThat(sent.get(0)).isEqualTo(String.join("\n",
-                "모의매매 체결 · Claude 계좌1",
+                "[모의매매] 체결 · Claude 계좌1",
                 "미국 · 2건(매도 1 · 매수 1)",
                 "",
                 "매도 1건",
-                "• BBB 100주 @ $91.8541 = $9,185.41",
-                "└ 다음 세션 시가 · 출처 paper.quotes",
+                "• BBB 100주 · $9,185.41",
+                "   └ 체결가 $91.8541 · 다음 세션 시가 · 출처 paper.quotes",
                 "",
                 "매수 1건",
-                "• SPY(S&P 500 ETF) 3주 @ $580.12 = $1,740.36",
-                "└ 다음 세션 14:00 ET · 출처 paper.bars.us",
+                "• SPY(S&P 500 ETF) 3주 · $1,740.36",
+                "   └ 체결가 $580.12 · 다음 세션 14:00 ET · 출처 paper.bars.us",
                 "",
                 "합계",
-                "매도 합 $9,185.41",
-                "매수 합 $1,740.36",
-                "비용 합 $9.40(수수료 $9.19 · 제비용 $0.21)",
-                "슬리피지 5~10bp(가격에 포함)",
+                "• 매도 합 $9,185.41",
+                "• 매수 합 $1,740.36",
+                "• 비용 합 $9.40(수수료 $9.19 · 제비용 $0.21)",
+                "• 슬리피지 5~10bp(가격에 포함)",
                 "",
                 "체결일 2026-11-03",
                 "기록 2026-11-03 23:01 KST",
@@ -588,13 +598,14 @@ class PaperNotifyJobTest {
         clock.now = T0.plusSeconds(300);
         assertThat(job.run().sent()).isEqualTo(2);
         assertThat(sent.get(0)).isEqualTo(String.join("\n",
-                "모의매매 주문 · 한국 Claude 계좌2 · 스탑",
+                "[모의매매] 주문 · 한국 Claude 계좌2 · 스탑",
                 "한국 · 2건",
                 "",
+                "새 주문",
                 "• 매도 삼성전자(005930) 전량",
-                "└ 그날 종가",
+                "   └ 그날 종가",
                 "• 매도 000660 전량",
-                "└ 그날 종가",
+                "   └ 그날 종가",
                 "",
                 "근거",
                 "삼성전자(005930): 005930 두 격자 모두 스탑가 아래 → 그날 종가 매도",
@@ -602,11 +613,12 @@ class PaperNotifyJobTest {
                 "",
                 "보유 종목 보기 https://example.invalid/paper/kr/holdings"));
         assertThat(sent.get(1)).isEqualTo(String.join("\n",
-                "모의매매 주문 · Claude 계좌1 · 스탑",
-                "미국",
+                "[모의매매] 주문 · Claude 계좌1 · 스탑",
+                "미국 · 1건",
                 "",
+                "새 주문",
                 "• 매도 AAPL(애플) 전량",
-                "└ 다음 세션 시가",
+                "   └ 다음 세션 시가",
                 "",
                 "보유 종목 보기 https://example.invalid/paper/us/holdings"));
         assertThat(lastCursor("orderId")).isEqualTo(us);
@@ -638,9 +650,10 @@ class PaperNotifyJobTest {
         PaperNotifyJob.Outcome second = job.run();
         assertThat(second.sent()).as("한 통(보내는 쪽이 조각으로 나눔)").isOne();
         assertThat(sent.size()).isGreaterThan(1);
-        assertThat(sent).allSatisfy(part -> assertThat(part.length()).isLessThanOrEqualTo(PaperTelegram.MAX_CHARS));
+        assertThat(sent).allSatisfy(part -> assertThat(part.length()).isLessThanOrEqualTo(PaperTelegram.MAX_CHARS))
+                .allSatisfy(part -> assertThat(part).as("종목 줄과 딸린 줄을 가르지 않음").doesNotStartWith("   └"));
         String joined = String.join("\n", sent);
-        assertThat(joined).startsWith("모의매매 체결 · Claude 계좌1\n미국 · " + big + "건(매수 " + big + ")\n");
+        assertThat(joined).startsWith("[모의매매] 체결 · Claude 계좌1\n미국 · " + big + "건(매수 " + big + ")\n");
         assertThat(joined.lines().filter(line -> line.startsWith("• B")).count()).isEqualTo(big);
         assertThat(lastCursor("fillId")).isEqualTo(secondBatchLast);
 

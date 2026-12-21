@@ -164,28 +164,26 @@ class BriefingTest {
         response.putNull("caveats");
         String text = Briefing.message(facts(false), response, null);
         List<String> lines = text.lines().toList();
-        assertThat(lines.get(0)).isEqualTo("*미국 마감 브리핑 — 2026\\-11\\-12*");
+        assertThat(lines.get(0)).isEqualTo("*\\[마감 브리핑\\] 미국 · 2026\\-11\\-12*");
         assertThat(lines.get(1)).isEqualTo(PaperTelegram.esc(Briefing.DISCLAIMER));
-        assertThat(text).contains("금리가 지배한 하루\\.")
-                .contains("\\- S&P 500 6,800 \\(\\-1\\.23%\\)")
-                .contains("\\- 미 10년 5\\.125 \\(\\+0\\.50%\\)")
-                .contains("\\- 금 —")
-                .contains("\\- Claude 계좌 — 순자산 99,000 \\(\\-1\\.00%\\), 노출 44\\.44%, 보유 2종목")
-                .contains("  체결: AAA 매도 5주 @108\\.124\\(스탑\\)")
-                .contains("  대기: BBB 매수 AT\\_MINUTE 09:40")
-                .contains("  조건: us10y \\> 5\\.1 — 충족\\(지금 5\\.125\\)")
-                .contains("  조건: cpi \\> 3 — 평가 불가")
-                .contains("  조건: \\[AAA\\] AAA < 100 — 미충족\\(지금 110\\)")
-                .contains("\\- 규칙 계좌 — 순자산 101,000, 노출 0%, 보유 0종목")
-                .contains("참고: 장부가 이 세션을 아직 처리하지 않은 계좌가 있음")
-                .contains("*해석*").contains("*계좌 판단*").contains("*다음 세션에 볼 것*").contains("\\- 10년물 5\\.1% 아래 복귀 여부")
-                .contains("*매매 의견\\(주문 아님\\)*").doesNotContain("*한계*");
-        assertThat(lines.stream().filter(l -> l.startsWith("\\- ") && l.strip().length() == 3)).as("빈 항목은 뺌").isEmpty();
+        assertThat(MarkdownV2Check.problems(text)).as(text).isEmpty();
+        assertThat(PaperTelegram.plain(text)).contains("\n\n한 줄\n금리가 지배한 하루.\n\n시장\n")
+                .contains("\n• S&P 500 6,800 (-1.23%)\n").contains("\n• 미 10년 5.125 (+0.50%)\n").contains("\n• 금 —")
+                .contains("\n\nClaude 계좌\n• 순자산 99,000 (-1.00%)\n• 노출 44.44% · 보유 2종목\n")
+                .contains("\n• 체결 1건\n   └ AAA 매도 5주 @108.124(스탑)\n")
+                .contains("\n• 대기 주문 1건\n   └ BBB 매수 · 지정 시각 09:40 ET\n")
+                .contains("\n• 조건 3건\n   └ us10y > 5.1 — 충족(지금 5.125)\n   └ [AAA] AAA < 100 — 미충족(지금 110)\n   └ cpi > 3 — 평가 불가\n")
+                .contains("\n\n규칙 계좌\n• 순자산 101,000\n• 노출 0% · 보유 0종목\n")
+                .contains("\n\n참고\n• 장부가 이 세션을 아직 처리하지 않은 계좌가 있음")
+                .contains("\n\n해석\n").contains("\n\n계좌 판단\n").contains("\n\n다음 세션에 볼 것\n1. 10년물 5.1% 아래 복귀 여부\n\n")
+                .contains("\n\n매매 의견(주문 아님)\n").doesNotContain("\n한계\n").as("빈 항목은 뺌").doesNotContain("2. ");
         assertThat(text.codePoints().filter(cp -> cp >= 0x1F000).count()).as("이모지 없음").isZero();
 
         String factsOnly = Briefing.message(facts(true), null, "하루 호출 상한에 닿아 Claude를 부르지 않았습니다");
-        assertThat(factsOnly).startsWith("*한국 마감 브리핑 — 2026\\-11\\-12*").contains("의견은 싣지 못했습니다 — 하루 호출 상한에 닿아 Claude를 부르지 않았습니다")
-                .doesNotContain("*해석*").contains(PaperTelegram.esc("참고: " + Briefing.KR_LEDGER_NOTE));
+        assertThat(MarkdownV2Check.problems(factsOnly)).as(factsOnly).isEmpty();
+        assertThat(PaperTelegram.plain(factsOnly)).startsWith("[마감 브리핑] 한국 · 2026-11-12\n")
+                .contains("\n\n의견\n의견은 싣지 못했습니다 — 하루 호출 상한에 닿아 Claude를 부르지 않았습니다").doesNotContain("\n해석\n")
+                .contains("\n• " + Briefing.KR_LEDGER_NOTE);
         assertThat(Briefing.userMessage("{\"a\":1}")).contains(Briefing.INPUT_START + "\n{\"a\":1}\n" + Briefing.INPUT_END);
     }
 

@@ -1,5 +1,6 @@
 package com.macrodash.feature.info;
 
+import com.macrodash.feature.paper.MarkdownV2Check;
 import com.macrodash.feature.paper.PaperTelegram;
 import com.macrodash.store.InfoStore;
 import com.macrodash.store.InfoStore.SourceState;
@@ -96,7 +97,7 @@ class SourceAlertJobTest {
         assertThat(sent).hasSize(1);
         assertThat(sent.get(0)).contains("수집 끊김", "Wolf Street", "잠시 멈춤", "개인 IP로 돌리지 않음").doesNotContain("https://");
         // 2026-11-13 사용자 요청: 운영 알림에 할 일 — 잠시 멈춤은 스스로 풀리므로 '할 일 없음'과 언제 맡길지.
-        assertThat(sent.get(0)).contains("*실행*", "할 일 없음", "Wolf Street 수집 차단 확인해 줘");
+        assertThat(sent.get(0)).contains("*할 일*", "할 일 없음", "Wolf Street 수집 차단 확인해 줘");
     }
 
     @Test
@@ -107,7 +108,8 @@ class SourceAlertJobTest {
         state("info_naver_flows", "ok", 1, null);
 
         assertThat(job().run()).isEqualTo(1);
-        assertThat(sent.get(1)).contains("수집 회복", "네이버", "형식 바뀜", "*실행*", "할 일 없음");
+        assertThat(sent.get(1)).contains("수집 회복", "네이버", "형식 바뀜", "*할 일*", "할 일 없음");
+        assertThat(MarkdownV2Check.problems(sent.get(1))).as(sent.get(1)).isEmpty();
 
         state("info_naver_flows", "format", 2, "다시 다름");
         assertThat(job().run()).isEqualTo(1);
@@ -140,7 +142,7 @@ class SourceAlertJobTest {
 
         job().run();
 
-        assertThat(sent.get(0)).contains("TradingView 경제 캘린더", "포기했습니다", "*실행*", "TradingView 경제 캘린더 수집 포기 풀어 줘")
+        assertThat(sent.get(0)).contains("TradingView 경제 캘린더", "포기했습니다", "*할 일*", "TradingView 경제 캘린더 수집 포기 풀어 줘")
                 .doesNotContain("할 일 없음");
     }
 
@@ -221,8 +223,9 @@ class SourceAlertJobTest {
         state("info_blog_wolfstreet", "blocked", 1, "wolfstreet.com HTTP 403");
         job().run();
 
+        assertThat(MarkdownV2Check.problems(sent.get(0))).as(sent.get(0)).isEmpty();
         // 텔레그램 MarkdownV2 서식이라 '>'는 앞에 역슬래시가 붙어 나갑니다.
-        assertThat(sent.get(0)).contains("화면: 정보 수집 \\> 출처 상태").doesNotContain("모의매매");
+        assertThat(sent.get(0)).contains("*화면* 정보 수집 \\> 출처 상태").doesNotContain("모의매매");
     }
 
     @Test

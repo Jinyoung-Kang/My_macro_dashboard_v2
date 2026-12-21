@@ -32,8 +32,9 @@ import java.util.regex.Pattern;
  * 모델이 쓴 글(요약·주문 없음 사유·장중 확인 사유)과 주문 근거는 자르지 않습니다(QA-168 — 길면 보내는 쪽이 여러 통으로 나눔). 자르는 것은 진단 글인
  * 오류(300자)와 거절 사유(120자)뿐입니다.
  *
- * <p>서식(사용자 요청 2026-11-08 — 마크다운·가독성): 텔레그램 MarkdownV2(보내기와 표시 함수는 {@link PaperTelegram})로 제목 줄과 항목 이름만 굵게, 모델이 쓴 글은
- * 인용 블록으로 서버 값과 구분하고 문장마다 한 줄({@link #paragraphs}), 종목은 '• 종목 줄'과 '└ 시점 줄' 두 줄, 항목 사이는 빈 줄입니다. 미국 종목은
+ * <p>서식(사용자 요청 2026-11-08·2026-12-22): 모양은 모든 알림이 같은 도우미({@link PaperTelegram#title}·{@link PaperTelegram#section} 등)로 만듭니다. 모델이 쓴 글은
+ * 인용 블록으로 서버 값과 구분하고 문장마다 한 줄({@link #paragraphs}), 종목은 '• 종목·크기'와 '└ 가격·시점' 두 줄입니다. 결정 글은 결과(노출·주문)를 먼저, 긴
+ * 요약을 끝에 둡니다. 미국 종목은
  * 티커(종목명)로 적고, 모델 글 안의 티커는 그 알림에서 처음 나올 때만 이름을 붙입니다({@link TickerNotes}).
  */
 final class PaperNotifications {
@@ -42,8 +43,8 @@ final class PaperNotifications {
     }
 
     static final String EMPTY = "—";
-    private static final String BULLET = "• ";
-    private static final String BRANCH = "└ ";
+    /** 제목의 분류. */
+    static final String CATEGORY = "모의매매";
     /** 결정 요약에 적는 주문 줄 상한(넘으면 '외 N건'). */
     static final int ORDER_LINES = 15;
     /** 원 숫자 목록(① 브렌트 …) 앞의 공백 — 그 자리에서 줄을 바꿉니다('①과 ②를'처럼 글 안의 참조는 뒤에 공백이 없어 그대로). */
@@ -53,9 +54,9 @@ final class PaperNotifications {
 
     /**
      * 체결 한 묶음 — 한 계좌가 한 장부 트랜잭션에서 낸 체결(사용자 요청 2026-11-07 — 체결 한 건마다 한 통이 헷갈림, {@link PaperNotifyJob}이 묶음).
-     * 제목 줄에 건수(매도·매수), 체결마다 한 줄(매도 먼저, 같은 쪽은 번호 순 — 스탑 주문의 체결은 '스탑' 표시), 합계 한 줄(매도 합·매수 합·비용 합과
+     * 제목 아래에 건수(매도·매수), 체결마다 두 줄(매도 먼저, 같은 쪽은 번호 순 — 스탑 주문의 체결은 '스탑' 표시), 합계(매도 합·매수 합·비용 합과
      * 0이 아닌 비용 칸, 미국 슬리피지는 체결가에 들어 있어 bp만), 체결일·가격 출처·기록 시각 한 줄, 링크 한 줄. 가격 출처·사후 체결이 묶음 안에서 갈리면
-     * 끝 줄 대신 그 체결 줄에 적습니다. 줄을 자르지 않고 한 체결이 한 줄이라, 길면 보내는 쪽이 줄 경계에서 여러 통으로 나눕니다(QA-168).
+     * 끝 줄 대신 그 체결의 둘째 줄에 적습니다. 줄을 자르지 않아, 길면 보내는 쪽이 줄 경계에서 여러 통으로 나눕니다(QA-168).
      *
      * @param fills    한 계좌의 체결(번호 순, 하나 이상)
      * @param orders   체결의 주문(주문 번호 → 주문, 없는 주문은 시점을 모름 — '—')
@@ -85,7 +86,7 @@ final class PaperNotifications {
         boolean allBackfill = fills.stream().allMatch(Fill::backfill);
         boolean someBackfill = fills.stream().anyMatch(Fill::backfill);
         List<String> blocks = new ArrayList<>();
-        blocks.add(PaperTelegram.bold("모의매매 체결 · " + label(book, first.bookCode())) + "\n"
+        blocks.add(PaperTelegram.title(CATEGORY, "체결 · " + label(book, first.bookCode())) + "\n"
                 + PaperTelegram.esc(marketName(book) + " · " + fills.size() + "건(" + String.join(" · ", counts) + ")"));
         for (List<Fill> side : List.of(sells, buys, others)) {
             if (side.isEmpty()) {
@@ -95,30 +96,29 @@ final class PaperNotifications {
             for (Fill f : side) {
                 Order order = orders == null ? null : orders.get(f.orderId());
                 String timing = timingName(order, korea);
-                lines.add(BULLET + PaperTelegram.esc(ticker(f.ticker(), names, korea) + " " + count(f.qty()) + "주 @ " + money(f.price(), korea, true)
-                        + " = " + money(f.gross(), korea, false)));
-                lines.add(BRANCH + PaperTelegram.esc((timing == null ? EMPTY : timing)
+                lines.add(PaperTelegram.item(ticker(f.ticker(), names, korea) + " " + count(f.qty()) + "주 · " + money(f.gross(), korea, false)));
+                lines.add(PaperTelegram.sub("체결가 " + money(f.price(), korea, true) + " · " + (timing == null ? EMPTY : timing)
                         + (order != null && PaperBooks.SOURCE_STOP.equals(order.source()) ? " · 스탑" : "")
                         + (oneSource ? "" : " · 출처 " + (f.priceSource() == null ? EMPTY : f.priceSource()))
                         + (someBackfill && !allBackfill && f.backfill() ? " · 사후 체결" : "")));
             }
-            blocks.add(PaperTelegram.bold(sideName(side.get(0).side()) + " " + side.size() + "건") + "\n" + String.join("\n", lines));
+            blocks.add(PaperTelegram.section(sideName(side.get(0).side()) + " " + side.size() + "건", lines));
         }
-        blocks.add(PaperTelegram.bold("합계") + "\n" + PaperTelegram.esc(totals(sells, buys, fills, korea)));
+        blocks.add(PaperTelegram.section("합계", totals(sells, buys, fills, korea).stream().map(PaperTelegram::item).toList()));
         List<LocalDate> dates = fills.stream().map(Fill::observationDate).filter(java.util.Objects::nonNull).sorted().distinct().toList();
         String date = dates.isEmpty() ? EMPTY : dates.size() == 1 ? dates.get(0).toString()
                 : dates.get(0) + "~" + dates.get(dates.size() - 1);
         blocks.add(PaperTelegram.esc("체결일 " + date + (oneSource ? " · 가격 출처 " + (first.priceSource() == null ? EMPTY : first.priceSource()) : "")
                 + (allBackfill ? " · 사후 체결" : "") + "\n기록 " + (first.createdAt() == null ? EMPTY : Kst.stamp(first.createdAt()))));
         link(blocks, linkBase, book, "holdings");
-        return String.join("\n\n", blocks);
+        return PaperTelegram.message(blocks);
     }
 
     /**
      * 체결 묶음의 합계(항목마다 한 줄) — 매도 합·매수 합(있는 쪽만), 비용 합과 0이 아닌 칸(수수료·세금(미국은 SEC fee + FINRA TAF '제비용' — ADR 0030)·
      * 슬리피지 금액). 미국은 슬리피지가 체결가에 들어 있어 슬리피지 칸이 0이고 bp만 적습니다(묶음 안에서 갈리면 범위).
      */
-    private static String totals(List<Fill> sells, List<Fill> buys, List<Fill> all, boolean korea) {
+    private static List<String> totals(List<Fill> sells, List<Fill> buys, List<Fill> all, boolean korea) {
         List<String> parts = new ArrayList<>();
         if (!sells.isEmpty()) {
             parts.add("매도 합 " + money(grossSum(sells), korea, false));
@@ -154,7 +154,7 @@ final class PaperNotifications {
         if (!inPriceBp.isEmpty()) {
             parts.add("슬리피지 " + plain(inPriceBp.first()) + (inPriceBp.size() > 1 ? "~" + plain(inPriceBp.last()) : "") + "bp(가격에 포함)");
         }
-        return parts.isEmpty() ? EMPTY : String.join("\n", parts);
+        return parts.isEmpty() ? List.of(EMPTY) : parts;
     }
 
     private static double grossSum(List<Fill> fills) {
@@ -177,49 +177,50 @@ final class PaperNotifications {
         List<String> blocks = new ArrayList<>();
         List<String> head = new ArrayList<>();
         head.add(marketName(book) + " · 기준일 " + d.asOfTradingDate());
-        head.add(kindName(d.kind()) + originTail(r) + " · " + statusName(d.status()) + (d.retryCount() > 0 ? "(재시도 " + d.retryCount() + "회)" : ""));
+        head.add(statusName(d.status()) + (d.retryCount() > 0 ? "(재시도 " + d.retryCount() + "회)" : ""));
         String action = Json.asText(r, "action");
         if (action != null) {
             head.add("장중 확인 " + ("REPLACE".equals(action) ? "대신함(REPLACE)" : "KEEP".equals(action) ? "그대로 둠(KEEP)" : action)
                     + (r.path("supersededOrders").isArray() && !r.path("supersededOrders").isEmpty()
                     ? " · 대신한 대기 주문 " + r.path("supersededOrders").size() + "건" : ""));
         }
-        blocks.add(PaperTelegram.bold("모의매매 결정 · " + label(book, d.bookCode())) + "\n" + PaperTelegram.esc(String.join("\n", head)));
-        String summary = Json.asText(r, "summary");
-        if (summary != null && !summary.isBlank()) {
-            blocks.add(PaperTelegram.bold("요약") + "\n" + PaperTelegram.quote(notes.apply(paragraphs(summary))));
+        blocks.add(PaperTelegram.title(CATEGORY, kindName(d.kind()) + originTail(r) + " · " + label(book, d.bookCode())) + "\n"
+                + PaperTelegram.esc(String.join("\n", head)));
+        if (d.error() != null && !d.error().isBlank()) {
+            blocks.add(PaperTelegram.section("오류", PaperTelegram.esc(clip(d.error().strip(), 300))));
         }
         Double target = Json.asDouble(r, "targetEquityExposurePct");
         if (target != null) {
-            blocks.add(PaperTelegram.bold("목표 주식 노출") + " " + PaperTelegram.esc(plain(target) + "%"));
+            blocks.add(PaperTelegram.field("목표 주식 노출", plain(target) + "%"));
         }
         String noTrade = Json.asText(r, "noTradeReason");
         if (orders.isEmpty()) {
-            blocks.add(noTrade == null || noTrade.isBlank() ? PaperTelegram.bold("새 주문 없음")
-                    : PaperTelegram.bold("새 주문 없음") + "\n" + PaperTelegram.quote(notes.apply(paragraphs(noTrade))));
+            blocks.add(noTrade == null || noTrade.isBlank() ? PaperTelegram.section("새 주문 없음")
+                    : PaperTelegram.section("새 주문 없음", PaperTelegram.quote(notes.apply(paragraphs(noTrade)))));
         } else {
             List<String> lines = new ArrayList<>();
             for (int i = 0; i < Math.min(orders.size(), ORDER_LINES); i++) {
                 lines.add(orderItem(orders.get(i), names, korea, ""));
             }
             if (orders.size() > ORDER_LINES) {
-                lines.add(BULLET + PaperTelegram.esc("외 " + (orders.size() - ORDER_LINES) + "건"));
+                lines.add(PaperTelegram.item("외 " + (orders.size() - ORDER_LINES) + "건"));
             }
-            blocks.add(PaperTelegram.bold("새 주문 " + orders.size() + "건") + "\n" + String.join("\n", lines));
+            blocks.add(PaperTelegram.section("새 주문 " + orders.size() + "건", lines));
         }
         JsonNode plan = r == null ? null : r.get("checkpointPlan");
         if (plan != null && plan.isObject() && plan.hasNonNull("status")) {
             String at = Json.asText(plan, "atKst") != null ? Json.asText(plan, "atKst") + " KST"
                     : Json.asText(plan, "atEt") != null ? Json.asText(plan, "atEt") + " ET" : EMPTY;
             String reason = Json.asText(plan, "reason");
-            blocks.add(PaperTelegram.bold("장중 확인 요청") + "\n" + PaperTelegram.esc("세션 " + Json.asText(plan, "session") + " " + at + " · " + Json.asText(plan, "status"))
-                    + (reason == null || reason.isBlank() ? "" : "\n" + PaperTelegram.quote(notes.apply(paragraphs(reason)))));
+            blocks.add(PaperTelegram.section("장중 확인 요청", PaperTelegram.esc("세션 " + Json.asText(plan, "session") + " " + at + " · " + Json.asText(plan, "status"))
+                    + (reason == null || reason.isBlank() ? "" : "\n" + PaperTelegram.quote(notes.apply(paragraphs(reason))))));
         }
-        if (d.error() != null && !d.error().isBlank()) {
-            blocks.add(PaperTelegram.bold("오류") + "\n" + PaperTelegram.esc(clip(d.error().strip(), 300)));
+        String summary = Json.asText(r, "summary");
+        if (summary != null && !summary.isBlank()) {
+            blocks.add(PaperTelegram.section("요약", PaperTelegram.quote(notes.apply(paragraphs(summary)))));
         }
         link(blocks, linkBase, book, "decisions");
-        return String.join("\n\n", blocks);
+        return PaperTelegram.message(blocks);
     }
 
     /** 결정 없이 생긴 주문 하나(스탑 매도 등) — 한 건짜리 묶음({@link #orders}). */
@@ -229,7 +230,7 @@ final class PaperNotifications {
 
     /**
      * 결정 없이 생긴 주문 한 묶음 — 한 계좌가 한 트랜잭션에서 낸 주문(스탑 매도 등 — 사용자 요청 2026-11-07, {@link PaperNotifyJob}이 묶음).
-     * 한 건이면 예전 한 통 그대로(제목·주문 줄·근거), 여러 건이면 제목에 건수, 주문마다 한 줄, 근거는 종목마다 한 줄입니다. 출처가 모두 같으면 제목에
+     * 제목 아래에 건수, 주문마다 두 줄, 근거는 종목마다 한 줄입니다(여러 건이면 앞에 종목 이름). 출처가 모두 같으면 제목에
      * ('스탑'), 갈리면 그 주문 줄에 적습니다.
      *
      * @param orders 한 계좌의 주문(번호 순, 하나 이상)
@@ -242,7 +243,7 @@ final class PaperNotifications {
         Order first = orders.get(0);
         boolean oneSource = orders.stream().map(o -> o.source() == null ? "" : o.source()).distinct().count() == 1;
         TickerNotes tickerNotes = TickerNotes.of(korea, names, orders.stream().map(Order::ticker).toList());
-        String title = "모의매매 주문 · " + label(book, first.bookCode()) + (oneSource ? sourceTag(first.source()) : "");
+        String title = "주문 · " + label(book, first.bookCode()) + (oneSource ? sourceTag(first.source()) : "");
         List<String> blocks = new ArrayList<>();
         List<String> lines = new ArrayList<>();
         List<String> notes = new ArrayList<>();
@@ -253,13 +254,13 @@ final class PaperNotifications {
                 notes.add((orders.size() > 1 ? ticker(o.ticker(), names, korea) + ": " : "") + tickerNotes.apply(paragraphs(note)));
             }
         }
-        blocks.add(PaperTelegram.bold(title) + "\n" + PaperTelegram.esc(marketName(book) + (orders.size() > 1 ? " · " + orders.size() + "건" : "")));
-        blocks.add(String.join("\n", lines));
+        blocks.add(PaperTelegram.title(CATEGORY, title) + "\n" + PaperTelegram.esc(marketName(book) + " · " + orders.size() + "건"));
+        blocks.add(PaperTelegram.section("새 주문", lines));
         if (!notes.isEmpty()) {
-            blocks.add(PaperTelegram.bold("근거") + "\n" + PaperTelegram.quote(String.join("\n", notes)));
+            blocks.add(PaperTelegram.section("근거", PaperTelegram.quote(String.join("\n", notes))));
         }
         link(blocks, linkBase, book, "holdings");
-        return String.join("\n\n", blocks);
+        return PaperTelegram.message(blocks);
     }
 
     /** 주문 출처의 꼬리 — 스탑이면 ' · 스탑', 없으면 없음, 그 밖은 출처 그대로. */
@@ -274,8 +275,7 @@ final class PaperNotifications {
 
     /** 목록의 주문 두 줄 — '• 쪽 종목 크기'와 '└ 시점·상태'. */
     private static String orderItem(Order o, Map<String, String> names, boolean korea, String tail) {
-        return BULLET + PaperTelegram.bold(sideName(o.side())) + " " + PaperTelegram.esc(orderTarget(o, names, korea)) + "\n"
-                + BRANCH + PaperTelegram.esc(orderWhen(o, korea) + tail);
+        return PaperTelegram.item(sideName(o.side()), orderTarget(o, names, korea)) + "\n" + PaperTelegram.sub(orderWhen(o, korea) + tail);
     }
 
     private static String orderTarget(Order o, Map<String, String> names, boolean korea) {

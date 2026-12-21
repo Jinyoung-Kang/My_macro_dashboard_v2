@@ -256,9 +256,9 @@ class ManualAccountJobDbTest {
         cycleAt("2026-11-09T08:32");
         cycleAt("2026-11-09T08:36");
         assertThat(sentTexts(1)).as("세션마다 한 통").singleElement().isEqualTo("[ISA 계좌] 11/09(월) 매매 지시 없음\n\n"
-                + "ISA 잔고의 현금이 음수라 이 세션의 매매 지시를 만들지 않았습니다.\n"
-                + "ISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요 — 개장 전에 고치면(반영에 10분쯤 걸림) 지시를 만들어 다시 알립니다.\n"
-                + "규칙 계좌의 손절(트레일링 스탑) 매도는 현금이 음수여도 지시합니다 — 지금은 이 세션에 지시할 손절 매도가 없습니다. 장중 스탑 매도 지시도 감지되면 그대로 알립니다.");
+                + "사유\nISA 잔고의 현금이 음수라 이 세션의 매매 지시를 만들지 않았습니다.\n\n"
+                + "할 일\nISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요.\n개장 전에 고치면 지시를 만들어 다시 알립니다(반영에 10분쯤 걸림).\n\n"
+                + "참고\n규칙 계좌의 손절(트레일링 스탑) 매도는 현금이 음수여도 지시합니다 — 지금은 이 세션에 지시할 손절 매도가 없습니다.\n장중 스탑 매도 지시도 감지되면 그대로 알립니다.");
         assertThat(sentTexts(1).getFirst()).doesNotContain("원", "600000", "600,000", "800000", "200000", "%", "-");
 
         store.updateCash("isa", d("200000"));   // 잔고를 고침(평가액 1,000,000 — A 50주·B 15주가 목표 그대로, 현금성 1주 매수)
@@ -266,7 +266,7 @@ class ManualAccountJobDbTest {
         assertThat(lines(E)).containsExactly("BUY " + CASH + " 1 PLANNED");
         assertThat(job.waiting()).isNull();
         assertThat(waitingOf(service().view())).isNull();
-        assertThat(sentTexts(2).get(1)).startsWith("[ISA 계좌] 11/09(월) 시가 매매 지시").contains("• 매수 " + CASH + " 합성 단기채권 1주");
+        assertThat(sentTexts(2).get(1)).startsWith("[ISA 계좌] 11/09(월) 시가 매매 지시").contains("• 합성 단기채권(" + CASH + ") 1주");
     }
 
     // 수정 전 실패: 'Expecting empty but was: [SELL 000660 15 PLANNED, SELL 005930 50 PLANNED]'(평가액 −100,000 — 전 종목 전량 매도 지시가 08:30 알림으로).
@@ -280,7 +280,7 @@ class ManualAccountJobDbTest {
         cycleAt("2026-11-06T22:35");
         cycleAt("2026-11-09T08:32");
         assertThat(lines(E)).isEmpty();
-        assertThat(sentTexts(1).getFirst()).startsWith("[ISA 계좌] 11/09(월) 매매 지시 없음").doesNotContain("• 매도", "주\n", "원");
+        assertThat(sentTexts(1).getFirst()).startsWith("[ISA 계좌] 11/09(월) 매매 지시 없음").doesNotContain("매도 1건", "매수 1건", "• ", "주\n", "원");
 
         cycleAt("2026-11-09T09:05");
         assertThat(store.session("isa", E)).hasValueSatisfying(s -> {
@@ -340,17 +340,17 @@ class ManualAccountJobDbTest {
         assertThat(stops()).extracting(s -> s.symbol() + " " + s.quantity() + " " + s.timing() + " " + s.status())
                 .containsExactlyInAnyOrder(A + " 50 MARKET PLANNED", B + " 15 NEXT_CLOSE PLANNED");
         assertThat(stops()).allSatisfy(stop -> assertThat(stop.notifiedAt()).isNotNull());
-        assertThat(sentTexts(1).getFirst()).startsWith("[ISA 계좌] 11/09(월) 스탑 매도 지시").contains("• 매도 " + A + " 합성전자 50주", "• 매도 " + B + " 합성하이닉스 15주");
+        assertThat(sentTexts(1).getFirst()).startsWith("[ISA 계좌] 11/09(월) 스탑 매도 지시").contains("• 합성전자(" + A + ") 50주", "• 합성하이닉스(" + B + ") 15주");
     }
 
     // ------------------------------------------------------------------ 현금이 음수여도 손절 매도 지시는 만든다(QA-381 후속 — ADR 0034 결정 5 개정의 덧붙임)
     private static final String STOP_ONLY_OPEN_TEXT = "[ISA 계좌] 11/09(월) 시가 손절 매도 지시\n\n"
-            + "• 매도 005930 합성전자 50주\n\n"
-            + "규칙 계좌가 트레일링 스탑(손절)으로 파는 종목입니다 — 손절 매도는 현금이 음수여도 지시합니다.\n"
-            + "ISA 잔고의 현금이 음수라 나머지 매매 지시는 만들지 않았습니다.\n"
-            + "ISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요 — 개장 전에 고치면(반영에 10분쯤 걸림) 나머지 지시를 만들어 다시 알립니다.\n\n"
-            + "장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다.\n"
-            + "매매했으면 ISA 계좌 탭에서 '확인'을 누르세요 — 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.";
+            + "매도 1건\n• 합성전자(005930) 50주\n\n"
+            + "손절만 지시한 사유\n규칙 계좌가 트레일링 스탑(손절)으로 파는 종목입니다 — 손절 매도는 현금이 음수여도 지시합니다.\n"
+            + "ISA 잔고의 현금이 음수라 나머지 매매 지시는 만들지 않았습니다.\n\n"
+            + "할 일\nISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요.\n개장 전에 고치면 나머지 지시를 만들어 다시 알립니다(반영에 10분쯤 걸림).\n\n"
+            + "매매 방법\n• 장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다.\n\n"
+            + "매매 뒤\n1. ISA 계좌 탭에서 '확인'을 누르세요.\n2. 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.";
 
     /** 규칙 계좌가 A를 전날 종가 기준 손절(대기 STOP 매도)로 E 시가에 파는 밤 — E 목표에 A가 없고(비중 0) B 30%·현금성 10%. */
     private void stoppedOutTargets() {
@@ -428,8 +428,8 @@ class ManualAccountJobDbTest {
         assertThat(block(service().view())).containsEntry("reason", null).containsEntry("ledgerChanged", true);
         List<String> texts = sentTexts(2);
         assertThat(texts.get(0)).isEqualTo(STOP_ONLY_OPEN_TEXT);
-        assertThat(texts.get(1)).startsWith("[ISA 계좌] 11/09(월) 시가 매매 지시\n\n").contains("• 매수 " + CASH + " 합성 단기채권 1주")
-                .doesNotContain("• 매도 " + A, "손절", "음수");
+        assertThat(texts.get(1)).startsWith("[ISA 계좌] 11/09(월) 시가 매매 지시\n\n").contains("• 합성 단기채권(" + CASH + ") 1주")
+                .doesNotContain("매도 1건", A, "손절", "음수");
 
         cycleAt("2026-11-09T08:48");
         assertThat(lines(E)).hasSize(2);
@@ -456,7 +456,7 @@ class ManualAccountJobDbTest {
         assertThat(job.waiting()).isNull();
         cycleAt("2026-11-09T08:32");
         assertThat(sentTexts(1).getFirst()).startsWith("[ISA 계좌] 11/09(월) 시가 매매 지시\n\n")
-                .contains("• 매도 " + A + " 합성전자 50주\n• 매수 " + CASH + " 합성 단기채권 1주").doesNotContain("손절", "음수");
+                .contains("• 합성전자(" + A + ") 50주\n\n매수 1건\n• 합성 단기채권(" + CASH + ") 1주").doesNotContain("손절", "음수");
     }
 
     // 수정 전 실패: 손절 지시가 없어 그 번호를 읽는 줄에서 'NoSuchElementException'.
@@ -484,7 +484,7 @@ class ManualAccountJobDbTest {
         // 평가액 700,000 — B floor(210,000 ÷ 20,000) = 10 → 5주 매도, 현금성 floor(70,000 ÷ 100,000) = 0. 남은 A 20주의 매도는 같은 세션에 다시 지시하지 않음(다음 세션 지시가 맡음)
         assertThat(lines(E)).containsExactly("SELL " + A + " 50 RECORDED", "SELL " + B + " 5 PLANNED");
         assertThat(store.session("isa", E).orElseThrow().detail().has("reason")).isFalse();
-        assertThat(sentTexts(2).get(1)).contains("• 매도 " + B + " 합성하이닉스 5주").doesNotContain("• 매도 " + A);
+        assertThat(sentTexts(2).get(1)).contains("• 합성하이닉스(" + B + ") 5주").doesNotContain(A);
     }
 
     // 수정 전 실패: 위와 같음(손절 지시가 없어 첫 단언에서 실패).
@@ -508,7 +508,7 @@ class ManualAccountJobDbTest {
         });
 
         cycleAt("2026-11-09T08:32");
-        assertThat(sentTexts(1).getFirst()).startsWith("[ISA 계좌] 11/09(월) 09:10 손절 매도 지시\n\n• 매도 " + A + " 합성전자 50주\n\n")
+        assertThat(sentTexts(1).getFirst()).startsWith("[ISA 계좌] 11/09(월) 09:10 손절 매도 지시\n\n매도 1건\n• 합성전자(" + A + ") 50주\n\n")
                 .contains("나머지 매매 지시는 만들지 않았습니다", "09:10 이후 시장가로 내면").doesNotContain("장전 동시호가", "원", "%");
         stopCycleAt("2026-11-09T09:06");
         stopCycleAt("2026-11-09T09:10:10");
@@ -529,9 +529,9 @@ class ManualAccountJobDbTest {
         cycleAt("2026-11-09T08:32");
         cycleAt("2026-11-09T08:36");
         assertThat(sentTexts(1)).singleElement().isEqualTo("[ISA 계좌] 11/09(월) 나머지 매매 지시 없음\n\n"
-                + "ISA 잔고의 현금이 음수라 이 세션은 손절 매도 지시만 만들고 나머지 매매 지시는 만들지 않았습니다.\n"
-                + "ISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요 — 개장 전에 고치면(반영에 10분쯤 걸림) 나머지 지시를 만들어 알립니다.\n"
-                + "장중 스탑 매도 지시는 감지되면 그대로 알립니다.");
+                + "사유\nISA 잔고의 현금이 음수라 이 세션은 손절 매도 지시만 만들고 나머지 매매 지시는 만들지 않았습니다.\n\n"
+                + "할 일\nISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요.\n개장 전에 고치면 나머지 지시를 만들어 다시 알립니다(반영에 10분쯤 걸림).\n\n"
+                + "참고\n장중 스탑 매도 지시는 감지되면 그대로 알립니다.");
     }
 
     /** 손절만 든 세션(A 50주 매도 — 08:32에 알림)에서 B 비중 80%가 목표인 밤: 나머지를 채우면 B 매수가 나옴. */
@@ -632,10 +632,10 @@ class ManualAccountJobDbTest {
         assertThat(store.instructions("isa", E).getFirst().reason().path("equity").decimalValue()).isEqualByComparingTo("1000000");
         cycleAt("2026-11-09T08:32");
         assertThat(sentTexts(1).getFirst()).isEqualTo("[ISA 계좌] 11/09(월) 시가 매매 지시\n\n"
-                + "• 매도 005930 합성전자 50주\n"
-                + "• 매수 153130 합성 단기채권 1주\n\n"
-                + "장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다.\n"
-                + "매매했으면 ISA 계좌 탭에서 '확인'을 누르세요 — 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.");
+                + "매도 1건\n• 합성전자(005930) 50주\n\n"
+                + "매수 1건\n• 합성 단기채권(153130) 1주\n\n"
+                + "매매 방법\n• 장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다.\n\n"
+                + "매매 뒤\n1. ISA 계좌 탭에서 '확인'을 누르세요.\n2. 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.");
     }
 
     // ------------------------------------------------------------------ 알림
@@ -657,11 +657,12 @@ class ManualAccountJobDbTest {
         ArgumentCaptor<String> texts = ArgumentCaptor.forClass(String.class);
         verify(telegram, times(1)).send(eq(PaperTelegram.Channel.ACCOUNT), texts.capture());
         assertThat(PaperTelegram.plain(texts.getValue())).isEqualTo("[ISA 계좌] 11/09(월) 시가 매매 지시\n\n"
-                + "• 매수 000660 합성하이닉스 15주\n"
-                + "• 매수 005930 합성전자 40주\n"
-                + "• 매수 153130 합성 단기채권 1주\n\n"
-                + "장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다.\n"
-                + "매매했으면 ISA 계좌 탭에서 '확인'을 누르세요 — 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.");
+                + "매수 3건\n"
+                + "• 합성하이닉스(000660) 15주\n"
+                + "• 합성전자(005930) 40주\n"
+                + "• 합성 단기채권(153130) 1주\n\n"
+                + "매매 방법\n• 장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다.\n\n"
+                + "매매 뒤\n1. ISA 계좌 탭에서 '확인'을 누르세요.\n2. 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.");
         assertThat(texts.getValue()).doesNotContain("원", "10000", "20000", "100000", "900000", "1000000", "%");
         assertThat(store.instructions("isa", E)).allSatisfy(i -> {
             assertThat(i.notifiedNightAt()).isNull();
@@ -873,7 +874,7 @@ class ManualAccountJobDbTest {
         });
         ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
         verify(telegram).send(eq(PaperTelegram.Channel.ACCOUNT), text.capture());
-        assertThat(PaperTelegram.plain(text.getValue())).startsWith("[ISA 계좌] 11/09(월) 스탑 매도 지시").contains("• 매도 " + A + " 합성전자 50주\n")
+        assertThat(PaperTelegram.plain(text.getValue())).startsWith("[ISA 계좌] 11/09(월) 스탑 매도 지시").contains("• 합성전자(" + A + ") 50주\n")
                 .contains("지금 시장가로 매도하세요(개장 10분 전이면 09:10 이후)").doesNotContain("원", "9,700", "10000");
 
         stopCycleAt("2026-11-09T11:30:40");
@@ -1210,7 +1211,7 @@ class ManualAccountJobDbTest {
         cycleAt("2026-11-09T08:32");
         ArgumentCaptor<String> texts = ArgumentCaptor.forClass(String.class);
         verify(telegram, times(1)).send(eq(PaperTelegram.Channel.ACCOUNT), texts.capture());
-        assertThat(PaperTelegram.plain(texts.getValue())).startsWith("[ISA 계좌] 11/09(월) 시가 매매 지시\n\n").contains("• 매수 005930 합성전자 90주\n")
+        assertThat(PaperTelegram.plain(texts.getValue())).startsWith("[ISA 계좌] 11/09(월) 시가 매매 지시\n\n").contains("매수 3건\n", "• 합성전자(005930) 90주\n")
                 .doesNotContain("다시 계산", "원", "%");
     }
 
@@ -1301,7 +1302,7 @@ class ManualAccountJobDbTest {
 
         job.reminders(kst("2026-11-09T12:15:00"));
         assertThat(sentTexts(1)).singleElement().asString().startsWith("[ISA 계좌] 11/09(월) 매매 확인")
-                .contains("매도 " + A + " 합성전자 3주", "매수 " + CASH + " 합성 단기채권 2주", "매도 " + X + " 합성화학 4주", "실제 매매를 볼 수 없습니다")
+                .contains("매도 2건\n", "• 합성전자(" + A + ") 3주", "매수 1건\n• 합성 단기채권(" + CASH + ") 2주", "• 합성화학(" + X + ") 4주", "실제 매매를 볼 수 없습니다")
                 .doesNotContain(B, "원", "10000");
         assertThat(store.instruction(sell).orElseThrow().notifiedMiddayAt()).isEqualTo(kst("2026-11-09T12:15:00"));
         assertThat(store.stopInstruction(stop).orElseThrow().notifiedMiddayAt()).isEqualTo(kst("2026-11-09T12:15:00"));
@@ -1351,7 +1352,7 @@ class ManualAccountJobDbTest {
         assertThat(store.stopInstruction(fresh).orElseThrow().notifiedMiddayAt()).isNull();
 
         job.reminders(kst("2026-11-09T15:02"));   // 15:00 뒤 첫 확인 — 14:58 즉시 알림은 그 전이라 마감 전 알림 대상
-        assertThat(sentTexts(1)).singleElement().asString().contains("합성 단기채권 2주").doesNotContain(X);
+        assertThat(sentTexts(1)).singleElement().asString().contains("• 합성 단기채권(" + CASH + ") 2주").doesNotContain(X);
     }
 
     @Test

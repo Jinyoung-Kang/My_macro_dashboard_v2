@@ -282,97 +282,108 @@ final class Briefing {
 
     // ------------------------------------------------------------------ 글
     /**
-     * 보낼 글(텔레그램 MarkdownV2 — 값은 모두 {@link PaperTelegram#esc}로 넣음) — 제목, 고지 한 줄, 사실 줄(시장·계좌), 의견(있으면).
+     * 보낼 글(텔레그램 MarkdownV2 — 값은 모두 {@link PaperTelegram#esc}로 넣음) — 제목, 고지 한 줄, 사실(시장·계좌마다 한 구역), 의견(있으면 — 모델 글이라 인용).
      *
      * @param facts    {@link #facts}의 결과를 JSON으로 읽은 것
      * @param response Claude의 응답(검사를 지난 것). 없으면 null — 사실만 보내고 그 까닭({@code error})을 적음
      */
     static String message(JsonNode facts, JsonNode response, String error) {
         boolean korea = "KR".equals(Json.asText(facts, "market"));
-        List<String> lines = new ArrayList<>();
-        lines.add(PaperTelegram.bold((korea ? "한국" : "미국") + " 마감 브리핑 — " + Json.asText(facts, "session")));
-        lines.add(PaperTelegram.esc(DISCLAIMER));
-        String headline = Json.asText(response, "headline");
-        if (headline != null && !headline.isBlank()) {
-            lines.add("");
-            lines.add(PaperTelegram.esc(headline.strip()));
-        }
-        lines.add("");
-        lines.add(PaperTelegram.bold("시장"));
-        List<JsonNode> macro = Json.array(facts, "macro");
-        if (macro.isEmpty()) {
-            lines.add(PaperTelegram.esc("- 자료 없음"));
-        }
-        for (JsonNode card : macro) {
+        List<String> blocks = new ArrayList<>();
+        blocks.add(PaperTelegram.title("마감 브리핑", (korea ? "한국" : "미국") + " · " + Json.asText(facts, "session")) + "\n"
+                + PaperTelegram.esc(DISCLAIMER));
+        opinion(blocks, "한 줄", Json.asText(response, "headline"));
+        List<String> market = new ArrayList<>();
+        for (JsonNode card : Json.array(facts, "macro")) {
             String name = Json.asText(card, "name");
-            lines.add(PaperTelegram.esc("- " + (name == null ? Json.asText(card, "key") : name) + " " + number(Json.asDouble(card, "price"))
+            market.add(PaperTelegram.item((name == null ? Json.asText(card, "key") : name) + " " + number(Json.asDouble(card, "price"))
                     + pct(Json.asDouble(card, "pct"))));
         }
-        lines.add("");
-        lines.add(PaperTelegram.bold("계좌"));
+        blocks.add(PaperTelegram.section("시장", market.isEmpty() ? List.of(PaperTelegram.item("자료 없음")) : market));
         for (JsonNode book : Json.array(facts, "books")) {
-            lines.add(PaperTelegram.esc("- " + Json.asText(book, "label") + " — 순자산 " + number(Json.asDouble(book, "nav"))
-                    + pct(Json.asDouble(book, "dayPct")) + ", 노출 " + number(Json.asDouble(book, "exposurePct")) + "%, 보유 "
-                    + (book.get("positionCount") == null ? "—" : book.get("positionCount").asInt()) + "종목"));
-            List<String> fills = new ArrayList<>();
-            for (JsonNode f : Json.array(book, "fills")) {
-                fills.add(Json.asText(f, "ticker") + " " + ("BUY".equals(Json.asText(f, "side")) ? "매수" : "매도") + " "
-                        + (f.get("qty") == null ? "" : f.get("qty").asInt() + "주 ") + "@" + number(Json.asDouble(f, "price"))
-                        + (Json.asBoolean(f, "stop") ? "(스탑)" : ""));
-            }
-            if (!fills.isEmpty()) {
-                lines.add(PaperTelegram.esc("  체결: " + String.join(", ", fills)));
-            }
-            List<String> pending = new ArrayList<>();
-            for (JsonNode o : Json.array(book, "pending")) {
-                String at = Json.asText(o, "at");
-                pending.add(Json.asText(o, "ticker") + " " + ("BUY".equals(Json.asText(o, "side")) ? "매수" : "매도") + " "
-                        + Json.asText(o, "timing") + (at == null ? "" : " " + at));
-            }
-            if (!pending.isEmpty()) {
-                lines.add(PaperTelegram.esc("  대기: " + String.join(", ", pending)));
-            }
-            for (JsonNode c : Json.array(book, "conditions")) {
-                String holding = Json.asText(c, "ticker");
-                lines.add(PaperTelegram.esc("  조건: " + (holding == null ? "" : "[" + holding + "] ") + Json.asText(c, "metric") + (CarriedConditions.ABOVE.equals(Json.asText(c, "op")) ? " > " : " < ")
-                        + number(Json.asDouble(c, "level")) + " — " + Json.asText(c, "status")
-                        + (Json.asDouble(c, "current") == null ? "" : "(지금 " + number(Json.asDouble(c, "current")) + ")")));
-            }
+            blocks.add(account(book, korea));
         }
+        List<String> notes = new ArrayList<>();
         for (JsonNode note : Json.array(facts, "notes")) {
             if (note.isString()) {
-                lines.add(PaperTelegram.esc("참고: " + note.asString()));
+                notes.add(PaperTelegram.item(note.asString()));
             }
+        }
+        if (!notes.isEmpty()) {
+            blocks.add(PaperTelegram.section("참고", notes));
         }
         if (response == null) {
-            lines.add("");
-            lines.add(PaperTelegram.esc("의견은 싣지 못했습니다" + (error == null || error.isBlank() ? "" : " — " + error)));
-            return String.join("\n", lines);
+            blocks.add(PaperTelegram.section("의견", PaperTelegram.esc("의견은 싣지 못했습니다" + (error == null || error.isBlank() ? "" : " — " + error))));
+            return PaperTelegram.message(blocks);
         }
-        section(lines, "해석", Json.asText(response, "reading"));
-        section(lines, "계좌 판단", Json.asText(response, "accounts"));
-        List<JsonNode> tomorrow = Json.array(response, "tomorrow");
-        if (!tomorrow.isEmpty()) {
-            lines.add("");
-            lines.add(PaperTelegram.bold("다음 세션에 볼 것"));
-            for (JsonNode item : tomorrow) {
-                if (item.isString() && !item.asString().isBlank()) {
-                    lines.add(PaperTelegram.esc("- " + item.asString().strip()));
-                }
+        opinion(blocks, "해석", Json.asText(response, "reading"));
+        opinion(blocks, "계좌 판단", Json.asText(response, "accounts"));
+        List<String> tomorrow = new ArrayList<>();
+        for (JsonNode item : Json.array(response, "tomorrow")) {
+            if (item.isString() && !item.asString().isBlank()) {
+                tomorrow.add(item.asString().strip().replaceAll("\\s*\n\\s*", " "));
             }
         }
-        section(lines, "매매 의견(주문 아님)", Json.asText(response, "strategy"));
-        section(lines, "한계", Json.asText(response, "caveats"));
-        return String.join("\n", lines);
+        if (!tomorrow.isEmpty()) {
+            blocks.add(PaperTelegram.section("다음 세션에 볼 것", PaperTelegram.steps(tomorrow)));
+        }
+        opinion(blocks, "매매 의견(주문 아님)", Json.asText(response, "strategy"));
+        opinion(blocks, "한계", Json.asText(response, "caveats"));
+        return PaperTelegram.message(blocks);
     }
 
-    private static void section(List<String> lines, String title, String text) {
-        if (text == null || text.isBlank()) {
+    /** 계좌 한 구역 — 순자산, 노출·보유, 있으면 체결·대기·조건(건마다 딸린 줄). */
+    private static String account(JsonNode book, boolean korea) {
+        List<String> lines = new ArrayList<>();
+        lines.add(PaperTelegram.item("순자산 " + number(Json.asDouble(book, "nav")) + pct(Json.asDouble(book, "dayPct"))));
+        lines.add(PaperTelegram.item("노출 " + number(Json.asDouble(book, "exposurePct")) + "% · 보유 "
+                + (book.get("positionCount") == null ? "—" : book.get("positionCount").asInt()) + "종목"));
+        List<String> fills = new ArrayList<>();
+        for (JsonNode f : Json.array(book, "fills")) {
+            fills.add(Json.asText(f, "ticker") + " " + ("BUY".equals(Json.asText(f, "side")) ? "매수" : "매도") + " "
+                    + (f.get("qty") == null ? "" : f.get("qty").asInt() + "주 ") + "@" + number(Json.asDouble(f, "price"))
+                    + (Json.asBoolean(f, "stop") ? "(스탑)" : ""));
+        }
+        group(lines, "체결", fills);
+        List<String> pending = new ArrayList<>();
+        for (JsonNode o : Json.array(book, "pending")) {
+            pending.add(Json.asText(o, "ticker") + " " + ("BUY".equals(Json.asText(o, "side")) ? "매수" : "매도") + " · "
+                    + when(Json.asText(o, "timing"), Json.asText(o, "at"), korea));
+        }
+        group(lines, "대기 주문", pending);
+        List<String> conditions = new ArrayList<>();
+        for (JsonNode c : Json.array(book, "conditions")) {
+            String holding = Json.asText(c, "ticker");
+            conditions.add((holding == null ? "" : "[" + holding + "] ") + Json.asText(c, "metric") + (CarriedConditions.ABOVE.equals(Json.asText(c, "op")) ? " > " : " < ")
+                    + number(Json.asDouble(c, "level")) + " — " + Json.asText(c, "status")
+                    + (Json.asDouble(c, "current") == null ? "" : "(지금 " + number(Json.asDouble(c, "current")) + ")"));
+        }
+        group(lines, "조건", conditions);
+        return PaperTelegram.section(Json.asText(book, "label"), lines);
+    }
+
+    private static void group(List<String> lines, String name, List<String> rows) {
+        if (rows.isEmpty()) {
             return;
         }
-        lines.add("");
-        lines.add(PaperTelegram.bold(title));
-        lines.add(PaperTelegram.esc(text.strip()));
+        lines.add(PaperTelegram.item(name + " " + rows.size() + "건"));
+        rows.forEach(row -> lines.add(PaperTelegram.sub(row)));
+    }
+
+    /** 대기 주문의 시점 — 결정 알림과 같은 이름({@link PaperNotifications#timingName(String, boolean)}), 분 단위 지정 시각은 그 시각까지. */
+    private static String when(String timing, String at, boolean korea) {
+        if (PaperBooks.AT_MINUTE.equals(timing)) {
+            return "지정 시각" + (at == null ? "(시각 없음)" : " " + at + (korea ? " KST" : " ET"));
+        }
+        String name = PaperNotifications.timingName(timing, korea);
+        return (name == null ? "—" : name) + (at == null ? "" : " " + at);
+    }
+
+    /** 모델이 쓴 글 한 구역 — 결정 알림과 같이 문장마다 한 줄, 인용 블록. */
+    private static void opinion(List<String> blocks, String title, String text) {
+        if (text != null && !text.isBlank()) {
+            blocks.add(PaperTelegram.section(title, PaperTelegram.quote(PaperNotifications.paragraphs(text))));
+        }
     }
 
     /** 사용자 메시지 — 구분자로 감싼 사실 JSON(자료). */

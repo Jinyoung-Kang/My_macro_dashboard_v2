@@ -1,5 +1,6 @@
 package com.macrodash.feature.realtrade;
 
+import com.macrodash.feature.paper.MarkdownV2Check;
 import com.macrodash.feature.paper.PaperTelegram;
 import com.macrodash.store.ManualAccountStore;
 import com.macrodash.store.ManualAccountStore.Instruction;
@@ -23,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ManualAccountNoticesTest {
 
     private static final LocalDate MONDAY = LocalDate.of(2026, 11, 9);
-    private static final String CONFIRM = "매매했으면 ISA 계좌 탭에서 '확인'을 누르세요 — 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.";
+    private static final String CONFIRM = "\n\n매매 뒤\n1. ISA 계좌 탭에서 '확인'을 누르세요.\n2. 체결 값이 다르면 매매 내역의 '고치기'로 고치세요.";
 
     private static Instruction instruction(long id, String symbol, String side, int quantity, String refPrice, String weight) {
         ObjectNode reason = MAPPER.createObjectNode();
@@ -33,7 +34,11 @@ class ManualAccountNoticesTest {
     }
 
     private static String plain(String markdown) {
-        return markdown == null ? null : PaperTelegram.plain(markdown);
+        if (markdown == null) {
+            return null;
+        }
+        assertThat(MarkdownV2Check.problems(markdown)).as(markdown).isEmpty();
+        return PaperTelegram.plain(markdown);
     }
 
     private static String text(LocalDate session, LocalTime open, LocalTime at, List<Instruction> items, Map<String, String> names) {
@@ -49,16 +54,16 @@ class ManualAccountNoticesTest {
     }
 
     @Test
-    @DisplayName("아침 글 — 제목 '[ISA 계좌] 11/09(월) 시가 매매 지시', 줄마다 '매도 코드 이름 n주', 끝 안내. 금액·평가액·현금·기준가 글자는 없음")
+    @DisplayName("아침 글 — 제목 '[ISA 계좌] 11/09(월) 시가 매매 지시', 매도·매수 구역에 '이름(코드) n주', 매매 방법, 매매 뒤 할 일. 금액·평가액·현금·기준가 글자는 없음")
     void textHasSymbolsAndQuantitiesOnly() {
         String text = text(MONDAY, LocalTime.of(9, 0), null, List.of(
                 instruction(1, "307950", "SELL", 3, "123457", "4.5678"),
                 instruction(2, "153130", "BUY", 1, "108765", "12.3456")), Map.of("307950", "합성오토", "153130", "합성 단기채권"));
 
         assertThat(text).isEqualTo("[ISA 계좌] 11/09(월) 시가 매매 지시\n\n"
-                + "• 매도 307950 합성오토 3주\n"
-                + "• 매수 153130 합성 단기채권 1주\n\n"
-                + "장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다.\n" + CONFIRM);
+                + "매도 1건\n• 합성오토(307950) 3주\n\n"
+                + "매수 1건\n• 합성 단기채권(153130) 1주\n\n"
+                + "매매 방법\n• 장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다." + CONFIRM);
         assertThat(text).doesNotContain("원", "123457", "123,457", "108765", "98765432", "98,765,432", "4.5678", "12.3456", "%", "평가",
                 "현금", "금액");
     }
@@ -72,7 +77,7 @@ class ManualAccountNoticesTest {
                 instruction(3, "ABC", "BUY", 1, "1", "1"),
                 instruction(4, "035420", "SELL", 0, "1", "1")), Map.of("000660", "A&B<C>"));
 
-        assertThat(text).contains("• 매수 005930 2주\n").contains("• 매수 000660 A&B<C> 1주\n").contains("장전 동시호가(09:30~10:00)")
+        assertThat(text).contains("매수 2건\n• 005930 2주\n• A&B<C>(000660) 1주\n").contains("장전 동시호가(09:30~10:00)")
                 .doesNotContain("ABC").doesNotContain("035420");
         assertThat(text(MONDAY, null, null, List.of(), Map.of())).contains("(08:30~09:00)");
     }
@@ -84,8 +89,8 @@ class ManualAccountNoticesTest {
                 List.of(instruction(1, "307950", "SELL", 3, "123457", "4.5")), Map.of("307950", "합성오토"));
 
         assertThat(text).isEqualTo("[ISA 계좌] 11/09(월) 09:10 매매 지시\n\n"
-                + "• 매도 307950 합성오토 3주\n\n"
-                + "09:10 이후 시장가로 내면 규칙 계좌와 같은 때(09:10)에 체결됩니다.\n그때 서킷브레이커·VI가 걸려 있으면 풀린 뒤 시장가로 내세요.\n장중 스탑이 걸리면 따로 알립니다.\n" + CONFIRM);
+                + "매도 1건\n• 합성오토(307950) 3주\n\n"
+                + "매매 방법\n• 09:10 이후 시장가로 내면 규칙 계좌와 같은 때(09:10)에 체결됩니다.\n• 그때 서킷브레이커·VI가 걸려 있으면 풀린 뒤 시장가로 내세요.\n• 장중 스탑이 걸리면 따로 알립니다." + CONFIRM);
         assertThat(text).doesNotContain("원", "123457", "4.5", "장전 동시호가");
     }
 
@@ -108,10 +113,10 @@ class ManualAccountNoticesTest {
         String text = stop(MONDAY, LocalTime.of(9, 0), LocalTime.of(15, 30),
                 List.of(stop(1, "307950", 3, "MARKET"), stop(2, "005930", 7, "NEXT_CLOSE")), Map.of("307950", "합성오토"));
         assertThat(text).isEqualTo("[ISA 계좌] 11/09(월) 스탑 매도 지시\n\n"
-                + "• 매도 307950 합성오토 3주\n"
-                + "규칙 계좌가 트레일링 스탑으로 팔았습니다 — 지금 시장가로 매도하세요(개장 10분 전이면 09:10 이후).\n\n"
-                + "• 매도 005930 7주\n"
-                + "규칙 계좌가 트레일링 스탑으로 오늘 종가에 팝니다 — 종가 단일가(15:20~15:30)에 시장가로 매도하세요.\n\n"
+                + "지금 매도 1건\n• 합성오토(307950) 3주\n"
+                + "규칙 계좌가 트레일링 스탑으로 팔았습니다.\n지금 시장가로 매도하세요(개장 10분 전이면 09:10 이후).\n\n"
+                + "종가에 매도 1건\n• 005930 7주\n"
+                + "규칙 계좌가 트레일링 스탑으로 오늘 종가에 팝니다.\n종가 단일가(15:20~15:30)에 시장가로 매도하세요."
                 + CONFIRM);
         assertThat(text).doesNotContain("원", "91234", "91,234", "90111");
         assertThat(stop(MONDAY, LocalTime.of(10, 0), LocalTime.of(16, 30), List.of(stop(3, "005930", 1, "NEXT_CLOSE")),
@@ -121,18 +126,18 @@ class ManualAccountNoticesTest {
     }
 
     @Test
-    @DisplayName("확인 알림 글 — 장 중반은 '매매 확인', 마감 전은 '마감 전 매매 확인', 줄마다 방향·코드·이름·수량, 할 일. 금액 글자 없음, 보일 줄이 없으면 null")
+    @DisplayName("확인 알림 글 — 장 중반은 '매매 확인', 마감 전은 '마감 전 매매 확인', 매도·매수 구역에 이름(코드)·수량, 할 일. 금액 글자 없음, 보일 줄이 없으면 null")
     void reminderHasSymbolsAndQuantitiesOnly() {
         String midday = reminder(MONDAY, false, List.of(new ManualAccountNotices.ReminderLine("SELL", "307950", 3),
                 new ManualAccountNotices.ReminderLine("BUY", "153130", 1)), Map.of("307950", "합성 & 오토"));
-        assertThat(midday).isEqualTo("[ISA 계좌] 11/09(월) 매매 확인\n\n"
+        assertThat(midday).isEqualTo("[ISA 계좌] 11/09(월) 매매 확인\n"
                 + "장 중반까지 '확인'을 누르지 않은 지시입니다.\n\n"
-                + "• 매도 307950 합성 & 오토 3주\n"
-                + "• 매수 153130 1주\n\n"
-                + "아직 안 했으면 지금 시장가로 내세요.\n이미 했으면 ISA 계좌 탭에서 '확인'을 누르세요(이 시스템은 실제 매매를 볼 수 없습니다).");
+                + "매도 1건\n• 합성 & 오토(307950) 3주\n\n"
+                + "매수 1건\n• 153130 1주\n\n"
+                + "할 일\n• 아직 안 했으면 지금 시장가로 내세요.\n• 이미 했으면 ISA 계좌 탭에서 '확인'을 누르세요(이 시스템은 실제 매매를 볼 수 없습니다).");
         assertThat(midday).doesNotContain("원");
         assertThat(reminder(MONDAY, true, List.of(new ManualAccountNotices.ReminderLine("SELL", "307950", 3)), Map.of()))
-                .startsWith("[ISA 계좌] 11/09(월) 마감 전 매매 확인\n\n마감 30분 전까지 '확인'을 누르지 않은 지시입니다.");
+                .startsWith("[ISA 계좌] 11/09(월) 마감 전 매매 확인\n마감 30분 전까지 '확인'을 누르지 않은 지시입니다.");
         assertThat(reminder(MONDAY, false, List.of(new ManualAccountNotices.ReminderLine("BUY", "XX", 1)), Map.of())).isNull();
     }
 
@@ -143,17 +148,17 @@ class ManualAccountNoticesTest {
     void cashNegativeTextHasNoAmounts() {
         String text = plain(ManualAccountNotices.cashNegative(MONDAY, false));
         assertThat(text).isEqualTo("[ISA 계좌] 11/09(월) 매매 지시 없음\n\n"
-                + "ISA 잔고의 현금이 음수라 이 세션의 매매 지시를 만들지 않았습니다.\n"
-                + "ISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요 — 개장 전에 고치면(반영에 10분쯤 걸림) 지시를 만들어 다시 알립니다.\n"
-                + "규칙 계좌의 손절(트레일링 스탑) 매도는 현금이 음수여도 지시합니다 — 지금은 이 세션에 지시할 손절 매도가 없습니다. 장중 스탑 매도 지시도 감지되면 그대로 알립니다.");
+                + "사유\nISA 잔고의 현금이 음수라 이 세션의 매매 지시를 만들지 않았습니다.\n\n"
+                + "할 일\nISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요.\n개장 전에 고치면 지시를 만들어 다시 알립니다(반영에 10분쯤 걸림).\n\n"
+                + "참고\n규칙 계좌의 손절(트레일링 스탑) 매도는 현금이 음수여도 지시합니다 — 지금은 이 세션에 지시할 손절 매도가 없습니다.\n장중 스탑 매도 지시도 감지되면 그대로 알립니다.");
         assertThat(text).doesNotContain("함께 멈춥니다");
         assertThat(text.substring(text.indexOf('\n'))).doesNotContain("원", "%", "주\n", "•").doesNotContainPattern("[0-9]{3,}");   // 본문의 숫자는 '10분쯤'뿐
 
         String rest = plain(ManualAccountNotices.cashNegative(MONDAY, true));
         assertThat(rest).isEqualTo("[ISA 계좌] 11/09(월) 나머지 매매 지시 없음\n\n"
-                + "ISA 잔고의 현금이 음수라 이 세션은 손절 매도 지시만 만들고 나머지 매매 지시는 만들지 않았습니다.\n"
-                + "ISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요 — 개장 전에 고치면(반영에 10분쯤 걸림) 나머지 지시를 만들어 알립니다.\n"
-                + "장중 스탑 매도 지시는 감지되면 그대로 알립니다.");
+                + "사유\nISA 잔고의 현금이 음수라 이 세션은 손절 매도 지시만 만들고 나머지 매매 지시는 만들지 않았습니다.\n\n"
+                + "할 일\nISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요.\n개장 전에 고치면 나머지 지시를 만들어 다시 알립니다(반영에 10분쯤 걸림).\n\n"
+                + "참고\n장중 스탑 매도 지시는 감지되면 그대로 알립니다.");
         assertThat(rest.substring(rest.indexOf('\n'))).doesNotContain("원", "%", "주\n", "•").doesNotContainPattern("[0-9]{3,}");
     }
 
@@ -162,17 +167,17 @@ class ManualAccountNoticesTest {
     void stopOnlyTextCarriesTheCashNote() {
         List<Instruction> items = List.of(instruction(1, "307950", "SELL", 3, "123457", "0"));
         Map<String, String> names = Map.of("307950", "합성오토");
-        String note = "규칙 계좌가 트레일링 스탑(손절)으로 파는 종목입니다 — 손절 매도는 현금이 음수여도 지시합니다.\n"
-                + "ISA 잔고의 현금이 음수라 나머지 매매 지시는 만들지 않았습니다.\n"
-                + "ISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요 — 개장 전에 고치면(반영에 10분쯤 걸림) 나머지 지시를 만들어 다시 알립니다.\n\n";
+        String note = "손절만 지시한 사유\n규칙 계좌가 트레일링 스탑(손절)으로 파는 종목입니다 — 손절 매도는 현금이 음수여도 지시합니다.\n"
+                + "ISA 잔고의 현금이 음수라 나머지 매매 지시는 만들지 않았습니다.\n\n"
+                + "할 일\nISA 계좌 탭에서 잔고(현금·보유)를 확인해 고치세요.\n개장 전에 고치면 나머지 지시를 만들어 다시 알립니다(반영에 10분쯤 걸림).\n\n";
 
         String open = plain(ManualAccountNotices.text(MONDAY, LocalTime.of(9, 0), null, items, names, true));
         assertThat(open).isEqualTo("[ISA 계좌] 11/09(월) 시가 손절 매도 지시\n\n"
-                + "• 매도 307950 합성오토 3주\n\n"
+                + "매도 1건\n• 합성오토(307950) 3주\n\n"
                 + note
-                + "장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다.\n" + CONFIRM);
+                + "매매 방법\n• 장전 동시호가(08:30~09:00)에 시장가로 내면 규칙 계좌와 같은 시가에 체결됩니다." + CONFIRM);
         String timed = plain(ManualAccountNotices.text(MONDAY, LocalTime.of(9, 0), LocalTime.of(9, 10), items, names, true));
-        assertThat(timed).startsWith("[ISA 계좌] 11/09(월) 09:10 손절 매도 지시\n\n• 매도 307950 합성오토 3주\n\n" + note + "09:10 이후 시장가로 내면").endsWith(CONFIRM);
+        assertThat(timed).startsWith("[ISA 계좌] 11/09(월) 09:10 손절 매도 지시\n\n매도 1건\n• 합성오토(307950) 3주\n\n" + note + "매매 방법\n• 09:10 이후 시장가로 내면").endsWith(CONFIRM);
         assertThat(open + timed).doesNotContain("원", "123457", "123,457", "98765432", "98,765,432", "%");
 
         // 평소 글은 그대로 — 여섯째 인자가 거짓이면 다섯 인자 글과 한 글자도 다르지 않음

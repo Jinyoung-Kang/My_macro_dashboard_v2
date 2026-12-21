@@ -6,6 +6,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -20,7 +21,7 @@ final class RealTradeNotices {
     private RealTradeNotices() {
     }
 
-    static final String PREFIX = "[실제 매매] ";
+    static final String CATEGORY = "실제 매매";
     /** 이벤트 종류 — 저장소 목록 밖에 이 기능이 쓰는 것. */
     static final String EVENT_STOPPED = "STOPPED";
     static final String EVENT_SKIPPED = "SKIPPED";
@@ -60,50 +61,60 @@ final class RealTradeNotices {
         JsonNode detail = event.detail();
         String kind = event.kind() == null ? "" : event.kind();
         return switch (kind) {
-            case RealTradeStore.EVENT_HALT -> notice("멈춤", "사유: " + code(detail, "reason"));
-            case RealTradeStore.EVENT_BUYS_PAUSED -> notice("매수 멈춤", "사유: " + code(detail, "reason"));
-            case RealTradeStore.EVENT_SKIP_DAY -> notice("오늘 쉼", "사유: " + code(detail, "reason")
-                    + (detail != null && detail.path(DETAIL_PAPER_OPEN).asBoolean(false)
-                    ? "\n모의 달력은 거래일입니다. 토스 장 운영 정보를 확인하세요" : ""));
-            case RealTradeStore.EVENT_WINDOW_SUMMARY -> notice(windowLabel(detail), counts(detail));
+            case RealTradeStore.EVENT_HALT -> notice("멈춤", reason(detail));
+            case RealTradeStore.EVENT_BUYS_PAUSED -> notice("매수 멈춤", reason(detail));
+            case RealTradeStore.EVENT_SKIP_DAY -> notice("오늘 쉼", reason(detail), detail != null && detail.path(DETAIL_PAPER_OPEN).asBoolean(false)
+                    ? text("모의 달력은 거래일입니다.\n토스 장 운영 정보를 확인하세요.") : null);
+            case RealTradeStore.EVENT_WINDOW_SUMMARY -> notice(windowLabel(detail), text(counts(detail)), reduced(detail));
             // 켠 날에도 장중 따라 하기와 스탑 매도는 바로 나갑니다 — 전체 맞추기(묶음)만 다음 맞추기 창에서(QA-347)
-            case RealTradeStore.EVENT_ENABLE -> notice("켜짐", "전체 맞추기는 다음 맞추기에서 합니다\n오늘 남은 장중 주문과 장중 스탑은 바로 따라 합니다");
-            case RealTradeStore.EVENT_DISABLE -> notice("끄기", disabled(detail));
-            case EVENT_STOPPED -> notice("꺼짐", stopped(detail) + unresolved(detail));
-            case EVENT_STOP_SELL -> notice("스탑 매도", "보냄 " + count(detail, "sent") + " · 막힘 " + count(detail, "blocked") + " · 놓침 "
-                    + count(detail, "missed"));
-            case EVENT_RESTRICTED -> notice("매매 제한으로 대기", "사유: " + code(detail, "reason") + "\n풀리면 시장가로 맞춥니다. 창 안에 못 맞추면 다음 맞추기가 메웁니다");
-            case EVENT_UNAVAILABLE -> notice("준비 안 됨", "사유: " + code(detail, "reason") + unavailableLine(detail));
+            case RealTradeStore.EVENT_ENABLE -> notice("켜짐", text("전체 맞추기는 다음 맞추기에서 합니다.\n오늘 남은 장중 주문과 장중 스탑은 바로 따라 합니다."));
+            case RealTradeStore.EVENT_DISABLE -> notice("끄기", text(disabled(detail)));
+            case EVENT_STOPPED -> notice("꺼짐", text(stopped(detail)), unresolved(detail));
+            case EVENT_STOP_SELL -> notice("스탑 매도", text("보냄 " + count(detail, "sent") + " · 막힘 " + count(detail, "blocked") + " · 놓침 "
+                    + count(detail, "missed")));
+            case EVENT_RESTRICTED -> notice("매매 제한으로 대기", reason(detail),
+                    text("풀리면 시장가로 맞춥니다.\n창 안에 못 맞추면 다음 맞추기가 메웁니다."));
+            case EVENT_UNAVAILABLE -> notice("준비 안 됨", reason(detail), text(unavailableLine(detail)));
             case EVENT_TURNOVER_EXEMPT -> notice("회전율 예외",
-                    "규칙 계좌 재선정 다음 맞추기 — 계좌 어긋남·가격·종목·노출·하루 한도 확인을 통과해 보냈습니다");
-            case EVENT_CANCEL_GAVE_UP -> notice("취소 못 함", count(detail, "count") + "건 — 토스증권 앱에서 직접 취소하세요");
+                    text("규칙 계좌 재선정 다음 맞추기입니다.\n계좌 어긋남·가격·종목·노출·하루 한도 확인을 통과해 보냈습니다."));
+            case EVENT_CANCEL_GAVE_UP -> notice("취소 못 함", PaperTelegram.field("남은 주문", count(detail, "count") + "건"),
+                    PaperTelegram.section("할 일", PaperTelegram.steps(List.of("토스증권 앱에서 직접 취소하세요."))));
             case RealTradeStore.EVENT_UPDATE -> title("설정 바뀜");
             case RealTradeStore.EVENT_RESUME -> title("멈춤 해제");
-            case RealTradeStore.EVENT_RESTORED -> notice("복원 뒤 멈춤", "사유: restored");
-            case RealTradeStore.EVENT_PASSWORD_FAILED -> notice("비밀번호 틀림", "연속 " + count(detail, "consecutive") + "회"
-                    + (detail != null && detail.path("locked").asBoolean(false) ? " · 30분 잠금" : ""));
-            case EVENT_SKIPPED -> notice("건너뜀", "사유: " + code(detail, "reason") + " · " + count(detail, "count") + "건");
+            case RealTradeStore.EVENT_RESTORED -> notice("복원 뒤 멈춤", PaperTelegram.field("사유", "restored"));
+            case RealTradeStore.EVENT_PASSWORD_FAILED -> notice("비밀번호 틀림", text("연속 " + count(detail, "consecutive") + "회"
+                    + (detail != null && detail.path("locked").asBoolean(false) ? " · 30분 잠금" : "")));
+            case EVENT_SKIPPED -> notice("건너뜀", reason(detail) + "\n" + PaperTelegram.field("건수", count(detail, "count") + "건"));
             default -> KIND.matcher(kind).matches() ? title(kind) : null;
         };
     }
 
     /**
-     * '준비 안 됨'의 둘째 줄 — 재선정 예외 판정 오류({@code RealTradeJob#UNAVAILABLE_REBALANCE})는 그 묶음을 미루는 중이라는 글, 그 밖은 예전 글(사유 코드를
+     * '준비 안 됨'의 설명 — 재선정 예외 판정 오류({@code RealTradeJob#UNAVAILABLE_REBALANCE})는 그 묶음을 미루는 중이라는 글, 그 밖은 예전 글(사유 코드를
      * 고정 글자와 비교만 함).
      */
     private static String unavailableLine(JsonNode detail) {
         if (RealTradeJob.UNAVAILABLE_REBALANCE.equals(code(detail, "reason"))) {
-            return "\n재선정 다음 맞추기의 회전율 예외를 판정하지 못해 이번 맞추기 묶음을 미루고 있습니다. 스탑 매도는 계속합니다";
+            return "재선정 다음 맞추기의 회전율 예외를 판정하지 못해 이번 맞추기 묶음을 미루고 있습니다.\n스탑 매도는 계속합니다.";
         }
-        return "\n개장이 가까운데 주문을 낼 준비가 안 됐습니다. 받는 대로 이어서 따라 합니다";
+        return "개장이 가까운데 주문을 낼 준비가 안 됐습니다.\n받는 대로 이어서 따라 합니다.";
     }
 
     private static String title(String label) {
-        return PaperTelegram.bold(PREFIX + label);
+        return PaperTelegram.title(CATEGORY, label);
     }
 
-    private static String notice(String label, String body) {
-        return title(label) + "\n\n" + PaperTelegram.esc(body);
+    /** 제목 + 구역들(이미 서식을 갖춘 글 — 없는 구역은 null). 모양은 모든 알림과 같은 도우미({@link PaperTelegram#message(String...)}). */
+    private static String notice(String label, String... blocks) {
+        return PaperTelegram.message(title(label), PaperTelegram.message(blocks));
+    }
+
+    private static String text(String body) {
+        return PaperTelegram.esc(body);
+    }
+
+    private static String reason(JsonNode detail) {
+        return PaperTelegram.field("사유", code(detail, "reason"));
     }
 
     private static String windowLabel(JsonNode detail) {
@@ -115,27 +126,27 @@ final class RealTradeNotices {
         int unknown = count(detail, "unknown");   // 전송 결과를 아직 모르는 주문(재전송·대조 중) — 있을 때만 적음(QA-346)
         return "접수 " + count(detail, "accepted") + " · 체결 " + count(detail, "filled") + " · 놓침 " + count(detail, "missed")
                 + "\n건너뜀 " + count(detail, "skipped") + " · 막힘 " + count(detail, "blocked") + " · 미룸 " + count(detail, "deferred")
-                + (unknown > 0 ? " · 결과 모름 " + unknown : "") + reduced(detail);
+                + (unknown > 0 ? " · 결과 모름 " + unknown : "");
     }
 
     /**
      * 창 요약의 줄임 구절(ADR 0028 덧붙임 2026-11-27) — 현금이 모자라 줄여서 낸 마무리 매수가 있을 때만 한 줄(건수와 순자산 대비 부족 %뿐). 0이거나
-     * 칸이 없으면 빈 글(예전 글 그대로). %는 0 이상 100 이하의 숫자일 때만 적습니다.
+     * 칸이 없으면 null(그 구역 없음). %는 0 이상 100 이하의 숫자일 때만 적습니다.
      */
     private static String reduced(JsonNode detail) {
         int n = count(detail, RealTradeJob.DETAIL_REDUCED);
         if (n <= 0) {
-            return "";
+            return null;
         }
         JsonNode pct = detail.get(RealTradeJob.DETAIL_REDUCED_PCT);
         String tail = "";
         if (pct != null && pct.isNumber()) {
             BigDecimal value = pct.decimalValue();
             if (value.signum() >= 0 && value.compareTo(BigDecimal.valueOf(100)) <= 0) {
-                tail = " · 부족 순자산의 " + value.setScale(2, RoundingMode.HALF_UP).toPlainString() + "%";
+                tail = "\n" + PaperTelegram.sub("부족 순자산의 " + value.setScale(2, RoundingMode.HALF_UP).toPlainString() + "%");
             }
         }
-        return "\n현금 부족으로 줄여 낸 매수 " + n + tail;
+        return PaperTelegram.item("현금 부족으로 줄여 낸 매수 " + n + "건") + tail;
     }
 
     /**
@@ -157,7 +168,7 @@ final class RealTradeNotices {
 
     private static String unresolved(JsonNode detail) {
         int n = count(detail, "unresolved");
-        return n > 0 ? "\n확인 필요 " + n + "건" : "";
+        return n > 0 ? PaperTelegram.field("확인 필요", n + "건") : null;
     }
 
     /** 정수 건수 — 정수가 아니면 0(글에 다른 값이 실리지 않게). */
