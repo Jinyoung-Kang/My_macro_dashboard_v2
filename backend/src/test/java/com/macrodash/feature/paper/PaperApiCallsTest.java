@@ -65,7 +65,7 @@ class PaperApiCallsTest {
                 pricing)).isCloseTo(0.10 + 0.50 + 0.01 + 0.125, within(1e-12));
         assertThat(PaperApiCalls.estimateCostUsd("CLAUDE-SONNET-X", 1_000_000L, 0L, 0L, 0L, pricing))
                 .as("대소문자 무시").isCloseTo(2.0, within(1e-12));
-        assertThat(PaperApiCalls.estimateCostUsd("claude-opus-5-5", 1L, 1L, 1L, 1L, pricing)).as("단가 모름").isNull();
+        assertThat(PaperApiCalls.estimateCostUsd("claude-opus-5-6", 1L, 1L, 1L, 1L, pricing)).as("단가 모름").isNull();
         assertThat(PaperApiCalls.estimateCostUsd(null, 1L, 1L, 1L, 1L, pricing)).isNull();
         assertThat(PaperApiCalls.estimateCostUsd("claude-sonnet-5-5", 1L, 1L, null, 0L, pricing))
                 .as("토큰 하나라도 모르면 추정 안 함(0으로 채우지 않음)").isNull();
@@ -170,7 +170,7 @@ class PaperApiCallsTest {
         JsonNode pricing = settings.defaultsJson().path("pricing");
         assertThat(pricing.path("sonnet").path("inputUsdPerMTok").asDouble()).isEqualTo(2);
         assertThat(pricing.path("sonnet").path("outputUsdPerMTok").asDouble()).isEqualTo(10);
-        // 공식 가격표: Sonnet 5.5 캐시 읽기는 입력 2달러의 0.05배(0.10) — 다른 모델의 0.1배가 아님
+        // 공식 가격표: Sonnet 5.6·5.5 캐시 읽기는 입력 2달러의 0.05배(0.10) — 다른 모델의 0.1배가 아님
         assertThat(pricing.path("sonnet").path("cacheReadUsdPerMTok").asDouble()).isEqualTo(0.10);
         assertThat(pricing.path("sonnet").path("cacheWriteUsdPerMTok").asDouble()).isEqualTo(2.50);
         assertThat(pricing.path("haiku").path("inputUsdPerMTok").asDouble()).isEqualTo(0.10);

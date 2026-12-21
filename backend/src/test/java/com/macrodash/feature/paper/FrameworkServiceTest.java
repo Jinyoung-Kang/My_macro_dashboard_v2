@@ -101,7 +101,7 @@ class FrameworkServiceTest {
     }
 
     private void answerJson(String json) throws Exception {
-        String body = "{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-5-5\","
+        String body = "{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-5-6\","
                 + "\"content\":[{\"type\":\"text\",\"text\":" + MAPPER.writeValueAsString(json) + "}],"
                 + "\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":" + USAGE + "}";
         synchronized (answers) {
@@ -673,7 +673,7 @@ class FrameworkServiceTest {
         assertThat(proposal.path("status").asString()).isEqualTo("PENDING");
         assertThat(proposal.path("noteId").asLong()).isEqualTo(note);
         assertThat(proposal.path("baseVersion").asInt()).isZero();
-        assertThat(proposal.path("model").asString()).isEqualTo("claude-sonnet-5-5");
+        assertThat(proposal.path("model").asString()).isEqualTo("claude-sonnet-5-6");
         assertThat(proposal.path("summary").asString()).isEqualTo("E2에 규칙 추가, P5 수정");
         assertThat(proposal.path("operations").size()).isEqualTo(2);
         assertThat(proposal.path("assessment").get(0).path("verdict").asString()).isEqualTo("보완");
@@ -683,7 +683,7 @@ class FrameworkServiceTest {
 
         assertThat(hits.get()).isEqualTo(1);
         JsonNode request = requests.get(0);
-        assertThat(request.path("model").asString()).isEqualTo("claude-sonnet-5-5");
+        assertThat(request.path("model").asString()).isEqualTo("claude-sonnet-5-6");
         String system = request.path("system").get(0).path("text").asString();
         assertThat(system).startsWith("# 투자 OS 갱신 제안 — 절차 B").contains("# 지금 프레임")
                 .contains("# 투자 OS — v0 (임시 v0 — OS 원문 반영 전)").contains("- [E2-R3]");

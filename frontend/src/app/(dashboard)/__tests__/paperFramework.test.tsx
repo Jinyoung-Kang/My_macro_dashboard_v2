@@ -5,7 +5,7 @@
  *  - 프레임: 지금 판(임시면 "임시 v0" 배지·안내, 토큰 어림 / 예산, 예산 초과 경고, 렌더링은 머리 절로 펼친 본문 — 작업대 P6), 판 이력(시각순
  *    목록 — 고르면 검사 칸), 두 판 나란히 비교(GET /api/paper/framework/versions/{v}). 제안 목록은 기본 접힘 — 줄을 고르면 그 제안(jsdom은 좁은 배치라
  *    위쪽 대화상자)
- *  - OS 원문으로 새 판 만들기: 원문 → POST /api/paper/notes {kind:INSIGHT} → 확인(비용 "Sonnet 5.5 호출 1회") → POST
+ *  - OS 원문으로 새 판 만들기: 원문 → POST /api/paper/notes {kind:INSIGHT} → 확인(비용 "Sonnet 5.6 호출 1회") → POST
  *    /api/paper/framework/proposals {noteId} → 그 자리에 제안 → 승인 확인(비용 없음) → POST …/{id}/approve → 판·제안 다시 읽기
  *  - 제안 목록: 기준 판이 지금 판과 다르면 승인을 막고, 거절은 확인 뒤 POST …/{id}/reject, 서버 400 문구는 경고로
  *  - 직접 고치기: 규칙마다 글자 수(4,000자), 넘으면 저장을 막음, 규칙 추가 → 저장 확인 → POST /api/paper/framework {body(status USER), changelog}
@@ -257,11 +257,11 @@ describe("프레임 탭 — OS 원문으로 새 판 만들기", () => {
     expect(await within(card).findByText(/방법론 메모\(#12\)를 저장했습니다/)).toBeTruthy();
     // 저장한 뒤에는 글을 잠그고(같은 원문 메모가 쌓이지 않게) 제안 요청을 엽니다.
     expect((within(card).getByLabelText("OS 원문") as HTMLTextAreaElement).readOnly).toBe(true);
-    expect(within(card).getByText(/비용: Sonnet 5\.5 호출 1회/)).toBeTruthy();
+    expect(within(card).getByText(/비용: Sonnet 5\.6 호출 1회/)).toBeTruthy();
 
     fireEvent.click(within(card).getByRole("button", { name: "② 제안 요청" }));
     expect(api.apiPost).toHaveBeenCalledTimes(1);
-    expect(within(card).getByText(/메모\(#12\)로 제안을 요청할까요\? Sonnet 5\.5 호출 1회/)).toBeTruthy();
+    expect(within(card).getByText(/메모\(#12\)로 제안을 요청할까요\? Sonnet 5\.6 호출 1회/)).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "제안 요청 확인" }));
     expect(api.apiPost).toHaveBeenLastCalledWith("/api/paper/framework/proposals", { noteId: 12 });
     expect(await within(card).findByRole("button", { name: /제안 받는 중… \d+초/ })).toBeTruthy();
@@ -468,7 +468,7 @@ describe("프레임 탭 — 3b 리뷰 결함", () => {
     expect(within(card).getByText("메모 #10의 글로 요청합니다 — 새 메모를 만들지 않습니다.")).toBeTruthy();
     expect((within(card).getByRole("button", { name: "① 메모로 저장" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(card).getByRole("button", { name: "② 제안 요청" }));
-    expect(within(card).getByText(/메모\(#10\)로 제안을 요청할까요\? Sonnet 5\.5 호출 1회/)).toBeTruthy();
+    expect(within(card).getByText(/메모\(#10\)로 제안을 요청할까요\? Sonnet 5\.6 호출 1회/)).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "제안 요청 확인" }));
 
     expect(api.apiPost).toHaveBeenCalledTimes(1);

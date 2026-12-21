@@ -504,7 +504,7 @@ public class PaperSettingsService {
      */
     public JsonNode defaultsJson() {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("model", "claude-sonnet-5-5");
+        body.put("model", ClaudeBookService.DEFAULT_MODEL);
         body.put("effort", "high");
         body.put("decisionTimeKst", "07:30");
         body.put("decisionDeadlineKst", "12:00");

@@ -72,7 +72,8 @@ import static com.macrodash.feature.paper.ClaudeDecisionPipeline.usageView;
  * 함께 REJECTED → ⑧ 결정 기록(패킷·해시·원문·검증한 응답·사용량·모델·프레임 판·설정 판·목표 노출·exposureMismatch·메모 번호·지연·
  * 확정 종가·측정 태그 {@code response.measure}). 프레임 판은 Claude를 부른 결정이면 늘 남깁니다(임시 v0 포함 — 응답의 {@code framework = {version, status, title}}).
  *
- * <p><b>실패</b>(C3·C7): 401·403·404·429·5xx·연결·시간 초과는 {@code API_ERROR}, 안전 분류기 거절은 {@code REFUSED}, JSON이 아니거나
+ * <p><b>실패</b>(C3·C7): 401·403·404·429·5xx·연결·시간 초과와 스키마를 끝내 맞추지 못한 채 끝난 응답({@code SCHEMA} — 다시 보내면 성공할 수
+ * 있음)은 {@code API_ERROR}, 안전 분류기 거절은 {@code REFUSED}, JSON이 아니거나
  * 스키마 밖이면 {@code FORMAT_ERROR}. 출력 한도로 잘린 응답({@code MAX_TOKENS})과 200인데 텍스트가 없는 응답({@code EMPTY})도 모델이
  * 이미 답한(과금된) 스키마 밖 응답이라 {@code FORMAT_ERROR}입니다. 어느 실패든 그날 재량 주문은 없고 기록만 남습니다 — 리스크 규칙
  * (스탑)은 장부가 따로 계속합니다. <b>재시도는 API_ERROR만, 같은 거래일·같은 종류에 한 번</b>: 다음 결정 작업(또는 같은 버튼)이 그 행을
@@ -141,10 +142,14 @@ public class ClaudeBookService {
     public static final String STATUS_API_ERROR = "API_ERROR";
     public static final String STATUS_SKIPPED = "SKIPPED";
 
-    /** 고를 수 있는 모델(D5)·effort(C2). 설정 검사({@link PaperSettingKeys})와 같은 목록입니다. */
-    public static final List<String> MODELS = List.of("claude-sonnet-5-5", "claude-haiku-5-5");
+    /**
+     * 고를 수 있는 모델(D5)·effort(C2). 설정 검사({@link PaperSettingKeys})와 같은 목록입니다. 앞 판 Sonnet 5.5도 받습니다(2026-12-22) — 목록에서
+     * 빼면 그 모델을 적어 둔 설정 판이 저장 없이 기본 모델로 읽혀({@link ClaudeSettings#from}) 모델이 바뀐 때가 설정 판에 남지 않고, 옛 표본의
+     * 재실행 대조({@link FrameReplay})도 다른 모델로 나갑니다.
+     */
+    public static final List<String> MODELS = List.of("claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5");
     public static final List<String> EFFORTS = List.of("low", "medium", "high", "xhigh", "max");
-    static final String DEFAULT_MODEL = "claude-sonnet-5-5";
+    static final String DEFAULT_MODEL = "claude-sonnet-5-6";
     static final String DEFAULT_EFFORT = "high";
     static final int DEFAULT_DAILY_CALL_CAP = 30;
     /**
@@ -214,7 +219,7 @@ public class ClaudeBookService {
      * ({@link PaperSettings}와 같은 방식 — 손으로 고친 행이 있어도 결정이 멈추지 않게. 쓰기 API는 {@link PaperSettingsService#update}가
      * 같은 목록으로 막습니다).
      *
-     * @param model            모델 ID(claude-sonnet-5-5 · claude-haiku-5-5)
+     * @param model            모델 ID({@link #MODELS})
      * @param effort           low · medium · high · xhigh · max
      * @param dailyCallCap     하루(KST) 호출 상한(0~{@value #MAX_DAILY_CALL_CAP}, 0이면 부르지 않음)
      * @param scheduledReserve 정기 작업 몫 예약(설정 {@code apiScheduledReserve}, 0~{@value #MAX_DAILY_CALL_CAP}, 기본

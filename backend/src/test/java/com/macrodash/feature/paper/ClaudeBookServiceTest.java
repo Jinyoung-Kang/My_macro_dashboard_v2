@@ -215,7 +215,7 @@ class ClaudeBookServiceTest {
     }
 
     private static String message(String content, String stopReason, String extra) {
-        return "{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-5-5\","
+        return "{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-5-6\","
                 + "\"content\":" + content + ",\"stop_reason\":\"" + stopReason + "\",\"stop_sequence\":null" + extra
                 + ",\"usage\":" + USAGE + "}";
     }
@@ -256,7 +256,7 @@ class ClaudeBookServiceTest {
 
         assertThat(d.status()).isEqualTo(ClaudeBookService.STATUS_OK);
         assertThat(d.bookCode()).isEqualTo(PaperBooks.CLAUDE);
-        assertThat(d.model()).isEqualTo("claude-sonnet-5-5");
+        assertThat(d.model()).isEqualTo("claude-sonnet-5-6");
         assertThat(d.frameworkVersion()).as("판이 없어 시드한 임시 v0 — 그 판 번호를 남김").isZero();
         assertThat(d.packetHash()).isEqualTo("hash-abc");
         assertThat(d.packetText()).as("보낸 패킷 문자열 그대로 — 해시를 다시 만들 수 있게").isEqualTo(PACKET_TEXT);
@@ -322,7 +322,7 @@ class ClaudeBookServiceTest {
 
         // 요청: 지금 판(임시 v0)의 렌더링(캐시 블록)·패킷·스키마(API가 받지 않는 키 없음)·effort, temperature 없음
         JsonNode request = requests.get(0);
-        assertThat(request.path("model").asString()).isEqualTo("claude-sonnet-5-5");
+        assertThat(request.path("model").asString()).isEqualTo("claude-sonnet-5-6");
         assertThat(request.path("max_tokens").asLong()).isEqualTo(16_000);
         assertThat(com.macrodash.Golden.systemText(request))
                 .isEqualTo(FrameworkService.render(FrameworkService.interimBody(MAPPER), 0, store.settings().orElseThrow()
@@ -512,7 +512,7 @@ class ClaudeBookServiceTest {
         assertThat(store.positions(PaperBooks.CLAUDE)).hasSize(1);
         assertThat(service().decide(MON, RuleBookService.SCHEDULED, true).id()).isEqualTo(d.id());
         assertThat(hits.get()).as("한 모델로 한 번만").isEqualTo(1);
-        assertThat(requests).extracting(r -> r.path("model").asString()).containsOnly("claude-sonnet-5-5");
+        assertThat(requests).extracting(r -> r.path("model").asString()).containsOnly("claude-sonnet-5-6");
     }
 
     @Test
@@ -550,6 +550,30 @@ class ClaudeBookServiceTest {
         answer(429, RATE_LIMITED);
         assertThat(service().decide(MON, RuleBookService.SCHEDULED, true).retryCount()).isEqualTo(1);
         assertThat(hits.get()).as("재시도는 한 번뿐").isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("스키마를 맞추지 못한 채 끝난 응답(schema_enforcement_failed — Sonnet 5.6부터)은 API_ERROR — 잘린 JSON을 답으로 쓰지 않고, 같은 행에서 한 번 더 부른다")
+    void schemaEnforcementFailureIsRetriedOnce() throws Exception {
+        activeWithHolding();
+        String cut = "[{\"type\":\"text\",\"text\":\"{\\\"schemaVersion\\\":2\"}]";
+        answer(200, message(cut, "schema_enforcement_failed", ""));
+
+        Decision failed = service().decide(MON, RuleBookService.SCHEDULED, true);
+
+        assertThat(failed.status()).isEqualTo(ClaudeBookService.STATUS_API_ERROR);
+        assertThat(failed.error()).startsWith("[SCHEMA]").contains("schema_enforcement_failed");
+        assertThat(failed.usage().path("errorKind").asString()).isEqualTo("SCHEMA");
+        assertThat(store.ordersOf(PaperBooks.CLAUDE)).isEmpty();
+        assertThat(ClaudeBookService.retryable(failed)).isTrue();
+
+        answerJson(decision(15, null, order("AAA", "BUY", 8.0, null, "NEXT_OBSERVATION")));
+        Decision retried = service().decide(MON, RuleBookService.SCHEDULED, true);
+
+        assertThat(retried.id()).isEqualTo(failed.id());
+        assertThat(retried.retryCount()).isEqualTo(1);
+        assertThat(retried.status()).isEqualTo(ClaudeBookService.STATUS_OK);
+        assertThat(hits.get()).isEqualTo(2);
     }
 
     @Test
@@ -763,7 +787,7 @@ class ClaudeBookServiceTest {
         assertThat(preview.get("preview")).isEqualTo(true);
         assertThat(preview.get("status")).isEqualTo(ClaudeBookService.STATUS_OK);
         assertThat(preview.get("asOfTradingDate")).isEqualTo("2026-10-23");
-        assertThat(preview.get("model")).isEqualTo("claude-sonnet-5-5");
+        assertThat(preview.get("model")).isEqualTo("claude-sonnet-5-6");
         assertThat(preview.get("packetHash")).isEqualTo("hash-abc");
         assertThat(((JsonNode) preview.get("validation"))).hasSize(2)
                 .allSatisfy(v -> assertThat(v.path("accepted").asBoolean()).isTrue());
@@ -981,9 +1005,14 @@ class ClaudeBookServiceTest {
         assertThat(read.dailyCallCap()).isEqualTo(2);
         assertThat(read.fallbacks()).isEmpty();
 
+        JsonNode older = MAPPER.valueToTree(Map.of("model", "claude-sonnet-5-5", "effort", "high", "apiDailyCallCap", 70));
+        ClaudeBookService.ClaudeSettings kept = ClaudeBookService.ClaudeSettings.from(older);
+        assertThat(kept.model()).as("앞 판을 적어 둔 설정은 저장하기 전까지 그 모델 그대로(배포만으로 바뀌지 않음)").isEqualTo("claude-sonnet-5-5");
+        assertThat(kept.fallbacks()).isEmpty();
+
         ClaudeBookService.ClaudeSettings bad = ClaudeBookService.ClaudeSettings.from(MAPPER.valueToTree(Map.of(
-                "model", "claude-opus-5-5", "effort", "turbo", "apiDailyCallCap", 600)));
-        assertThat(bad.model()).isEqualTo("claude-sonnet-5-5");
+                "model", "claude-opus-5-6", "effort", "turbo", "apiDailyCallCap", 600)));
+        assertThat(bad.model()).isEqualTo("claude-sonnet-5-6");
         assertThat(bad.effort()).isEqualTo("high");
         assertThat(bad.dailyCallCap()).isEqualTo(30);
         assertThat(bad.fallbacks()).containsExactly("model", "effort", "apiDailyCallCap");

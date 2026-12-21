@@ -314,7 +314,7 @@ class KrStartTest {
         });
         Decision claude = krDecisions().get(1);
         assertThat(claude.status()).isEqualTo(ClaudeBookService.STATUS_OK);
-        assertThat(claude.model()).isEqualTo("claude-sonnet-5-5");
+        assertThat(claude.model()).isEqualTo("claude-sonnet-5-6");
         assertThat(claude.retryCount()).isZero();
         assertThat(claude.response().path("startCalls").asInt()).isEqualTo(1);
         assertThat(fake.requests).singleElement().satisfies(request -> {

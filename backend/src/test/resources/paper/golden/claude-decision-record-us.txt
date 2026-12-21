@@ -1,5 +1,5 @@
-decision book=claude asOf=2026-10-26 kind=SCHEDULED status=OK model=claude-sonnet-5-5 framework=0 settings=1 selectionAsOf=2026-10-23 target=60.0 pricesFinal=true retry=0 packetHash=hash-abc noteIds=[] error=null
-usage={"model":"claude-sonnet-5-5","effort":"high","inputTokens":21000,"outputTokens":3100,"cacheReadTokens":7800,"cacheWriteTokens":0,"stopReason":"end_turn","charged":true,"errorKind":null}
+decision book=claude asOf=2026-10-26 kind=SCHEDULED status=OK model=claude-sonnet-5-6 framework=0 settings=1 selectionAsOf=2026-10-23 target=60.0 pricesFinal=true retry=0 packetHash=hash-abc noteIds=[] error=null
+usage={"model":"claude-sonnet-5-6","effort":"high","inputTokens":21000,"outputTokens":3100,"cacheReadTokens":7800,"cacheWriteTokens":0,"stopReason":"end_turn","charged":true,"errorKind":null}
 response={
   "schemaVersion" : 2,
   "stance" : "RISK_ON",
@@ -168,7 +168,7 @@ response={
     "title" : "임시 v0 — OS 원문 반영 전"
   },
   "settings" : {
-    "model" : "claude-sonnet-5-5",
+    "model" : "claude-sonnet-5-6",
     "effort" : "high",
     "dailyCallCap" : 30,
     "maxWeightStockPct" : 10.0,

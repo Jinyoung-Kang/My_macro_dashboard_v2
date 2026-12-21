@@ -82,7 +82,7 @@ class PaperSettingsServiceTest {
     @Test
     @DisplayName("지금 값과 같으면 바뀐 키가 아니다 — 5와 5.0도 같음, 바뀐 것이 없으면 저장하지 않고 버전 그대로")
     void sameValuesDoNotSave() {
-        Map<String, Object> out = update("slippageBp", 5, "trailingStopPct", 8.0, "model", "claude-sonnet-5-5");
+        Map<String, Object> out = update("slippageBp", 5, "trailingStopPct", 8.0, "model", "claude-sonnet-5-6");
 
         assertThat(out.get("version")).isEqualTo(1);
         assertThat(out.get("changedKeys")).isEqualTo(List.of());
@@ -103,7 +103,7 @@ class PaperSettingsServiceTest {
                 "trackRecord.windowYears: 1~7 범위");
         assertThatThrownBy(() -> update("maxPositions", 12.5)).hasMessageContaining("정수");
         assertThatThrownBy(() -> update("slippageBp", "5")).hasMessageContaining("숫자");
-        assertThatThrownBy(() -> update("model", "claude-opus-5-5")).hasMessageContaining("claude-sonnet-5-5")
+        assertThatThrownBy(() -> update("model", "claude-opus-5-6")).hasMessageContaining("claude-sonnet-5-6")
                 .hasMessageContaining("claude-haiku-5-5");
         assertThatThrownBy(() -> update("effort", "turbo")).hasMessageContaining("effort");
         assertThatThrownBy(() -> update("decisionTimeKst", "7:30")).hasMessageContaining("HH:mm");
@@ -246,7 +246,7 @@ class PaperSettingsServiceTest {
 
         JsonNode model = keys.get(listed.indexOf("model"));
         assertThat(model.path("type").asString()).isEqualTo("string");
-        assertThat(model.path("options").toString()).contains("claude-sonnet-5-5", "claude-haiku-5-5");
+        assertThat(model.path("options").toString()).contains("claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5");
         assertThat(model.path("affectsRules").asBoolean()).isFalse();
         JsonNode window = keys.get(listed.indexOf("trackRecord.windowYears"));
         assertThat(window.path("type").asString()).isEqualTo("integer");
