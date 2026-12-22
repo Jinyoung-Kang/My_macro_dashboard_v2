@@ -40,7 +40,7 @@ export type InfoIncident = {
   key: string;
   task: string;
   label: string;
-  kind: "blocked" | "format" | "failed" | "stale";
+  kind: "blocked" | "format" | "failed" | "stale" | "aged";
   kindLabel: string;
   reason: string | null;
   since: string | null;
@@ -485,7 +485,10 @@ export function unseenIncidents(incidents: readonly InfoIncident[], dismissed: r
 export function bannerText(incidents: readonly InfoIncident[]): string {
   const shown = incidents.slice(0, 3).map((incident) => `${incident.label}(${incident.kindLabel})`);
   const rest = incidents.length - shown.length;
-  return `수집 출처 ${incidents.length}곳이 끊겼습니다: ${shown.join(" · ")}${rest > 0 ? ` 외 ${rest}곳` : ""}`;
+  // 자료 날짜가 멈춘 사건(aged)은 수집이 이어지고 있어 '끊겼습니다'가 아닙니다.
+  const aged = incidents.filter((incident) => incident.kind === "aged").length;
+  const what = aged === 0 ? "이 끊겼습니다" : aged === incidents.length ? "의 자료 날짜가 멈췄습니다" : "에 문제가 있습니다";
+  return `수집 출처 ${incidents.length}곳${what}: ${shown.join(" · ")}${rest > 0 ? ` 외 ${rest}곳` : ""}`;
 }
 
 /** 안내 띠를 닫은 기록(브라우저 저장소)의 키. */

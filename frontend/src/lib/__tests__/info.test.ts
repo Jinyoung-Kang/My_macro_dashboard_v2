@@ -81,6 +81,15 @@ describe("안내 띠", () => {
       "수집 출처 4곳이 끊겼습니다: A(차단됨 — 그 출처만 잠시 멈춤) · B(차단됨 — 그 출처만 잠시 멈춤) · C(차단됨 — 그 출처만 잠시 멈춤) 외 1곳",
     );
   });
+
+  it("자료 날짜가 멈춘 사건은 '끊겼습니다'라고 쓰지 않고, 섞이면 '문제가 있습니다'", () => {
+    const aged: InfoIncident = { ...incident("us_breadth|aged", "시장 폭"), kind: "aged", kindLabel: "자료 날짜가 멈춤" };
+    expect(bannerText([aged])).toBe("수집 출처 1곳의 자료 날짜가 멈췄습니다: 시장 폭(자료 날짜가 멈춤)");
+    expect(bannerText([incident("a", "A"), aged])).toBe(
+      "수집 출처 2곳에 문제가 있습니다: A(차단됨 — 그 출처만 잠시 멈춤) · 시장 폭(자료 날짜가 멈춤)",
+    );
+    expect(statusTone({ status: null, incident: aged })).toBe("warn");
+  });
 });
 
 describe("출처 상태", () => {

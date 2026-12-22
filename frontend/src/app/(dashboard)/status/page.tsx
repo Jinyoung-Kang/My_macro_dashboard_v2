@@ -199,6 +199,26 @@ export default function StatusPage() {
       ),
     },
     { key: "collectedAt", header: "수집 시각", className: "whitespace-nowrap", cell: (row) => formatKst(row.collectedAt) },
+    {
+      key: "contentDate",
+      header: "자료 날짜",
+      className: "whitespace-nowrap",
+      cell: (row) => {
+        const date = row.contentDate ?? EMPTY;
+        if (row.contentState === "AGED") {
+          return (
+            <span className="inline-flex items-baseline gap-x-1.5">
+              <span>{date}</span>
+              <Tag tone="warn">날짜 멈춤</Tag>
+              <span className="text-text-3">기다리는 날짜 {row.contentExpected ?? EMPTY}</span>
+            </span>
+          );
+        }
+        // 저장본은 있는데 날짜나 달력을 몰라 판정하지 못한 줄 — 정상으로 보이지 않게 적습니다.
+        if (row.contentState === "UNKNOWN" && row.collectedAt) return `${date} (판정 못 함)`;
+        return date;
+      },
+    },
   ];
 
   return (
@@ -268,7 +288,7 @@ export default function StatusPage() {
           <Panel
             title="스냅샷 신선도"
             source={SOURCES.snapshots}
-            subtitle="수집 시각이 오래된 저장본은 화면에서도 '오래됨'으로 표시됩니다."
+            subtitle="수집 시각이 오래된 저장본은 화면에서도 '오래됨'으로 표시됩니다. 자료 날짜는 받은 자료의 끝 날짜로, 기다리는 날짜보다 이르면 '날짜 멈춤'입니다(점검하지 않는 저장본은 —)."
           >
             <DataTable
               dense
@@ -340,12 +360,13 @@ export default function StatusPage() {
 
 /**
  * 스냅샷 상태(snapshots.status — ok 확정치·estimated 추정치·error 수집 실패)의 표시 — 모든 줄이 아이콘 + 한국어 글(정상 줄 포함 — QA-846, 계획 U6).
- * 모르는 코드는 정상·오류로 지어내지 않고 '알 수 없음 (코드)'(중립).
+ * missing은 자료 날짜를 점검하는 저장본인데 아직 한 번도 저장되지 않은 것(ADR 0061). 모르는 코드는 정상·오류로 지어내지 않고 '알 수 없음 (코드)'(중립).
  */
 function snapshotStatusView(status: string): { tone: StatusTone; label: string } {
   if (status === "ok") return { tone: "ok", label: "정상" };
   if (status === "estimated") return { tone: "warn", label: "추정치" };
   if (status === "error") return { tone: "danger", label: "수집 실패" };
+  if (status === "missing") return { tone: "neutral", label: "저장본 없음" };
   return { tone: "neutral", label: `알 수 없음 (${status})` };
 }
 

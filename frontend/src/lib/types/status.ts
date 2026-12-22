@@ -42,6 +42,11 @@ export interface StatusResponse {
     collectedAt: string | null;
     ageSeconds?: number;
     stale?: boolean;
+    /** 자료의 끝 날짜(수집 시각이 아님 — ADR 0061). 점검하지 않는 저장본·읽을 수 없는 날짜는 null, 이 칸이 없는 옛 응답도 받습니다. */
+    contentDate?: string | null;
+    /** 지금 있어야 할 가장 늦은 자료 날짜. 기한을 정하지 않았거나 달력을 모르면 null. */
+    contentExpected?: string | null;
+    contentState?: "OK" | "AGED" | "UNKNOWN" | null;
   }[];
   radarHistoryDates?: string[];
 }
