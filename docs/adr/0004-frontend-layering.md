@@ -213,3 +213,6 @@
   넓은 화면은 글 크기 — 긴 글 링크는 `TEXT_TARGET`, 문장 안 링크는 둘 다 쓰지 않고, 문단 시작선에 맞출 머리에는 쓰지 않음 — 좁은 화면에서 글이 (44 − 글 폭)/2 밀림). 색·글자 크기는 부르는 쪽.
   P7(패턴 단계)에서 만들었고 ui 배럴에는 다시 내보내지 않습니다(부르는 쪽은 `@/components/ui/classes`). 쓰는 곳은 정보 수집 '번역'·네이버 두세 글자 출처 링크, 없는 주소 화면의 '← 홈'(인증 클래스 `AUTH_LINK_SHORT` — QA-862).
   지키는 시험은 `lib/__tests__/touchTargets.test.ts`(누르는 조각 표).
+- 숫자 대조 한 줄 `components/patterns/FigureCheckNote.tsx` — 화면 패턴([ADR 0058](0058-figure-check.md) — 응답 칸 `figureCheck`를 받아 글 한 줄만 그림, 글은 순수 함수 `lib/figureCheck.ts`,
+  판정 색 없이 못 찾은 숫자는 `text-text-2`·그 밖은 `text-text-3`, 칸이 없으면 그리지 않음). 데이터 칸이라 강조색 금지 목록에 넣습니다. 쓰는 곳은 AI 리포트·정보 검색 AI 요약·상세 화면 AI 요약·모의매매 결정 상세이고,
+  지키는 시험은 `components/patterns/__tests__/FigureCheckNote.test.tsx`·`lib/__tests__/figureCheck.test.ts`.
