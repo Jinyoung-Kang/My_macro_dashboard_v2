@@ -356,7 +356,7 @@ def test_하나도_못_받으면_EmptyResult이고_저장본을_덮지_않는다
     with pytest.raises(EmptyResult, match=r"새로 받은 날 없음\(0/14\) — 기존 저장본 유지 \(사유: api.nasdaq.com ReadTimeout / 연달아 2번"):
         task_module.task_us_calendar_consensus()
     assert _payload(store) == {"marker": "이전"}
-    assert nasdaq.calls == ["2026-10-28", "2026-10-29"], "답하지 않는 출처에 창 전체를 묻지 않음"
+    assert nasdaq.calls == ["2026-10-28", "2026-11-14"], "답하지 않는 출처에 창 전체를 묻지 않음(첫 날과 가장 먼 날만)"
 
 
 def test_띄엄띄엄_실패하면_멈추지_않고_남은_날을_묻는다(store, nasdaq):
@@ -366,6 +366,21 @@ def test_띄엄띄엄_실패하면_멈추지_않고_남은_날을_묻는다(stor
     detail = task_module.task_us_calendar_consensus()
 
     assert len(nasdaq.calls) == 14 and "미국 컨센서스 11/14일 받음(호출 14회)" in detail
+
+
+def test_이웃한_두_날짜가_계속_실패해도_나머지_날은_받는다(store, nasdaq):
+    """늘 오래된 날부터 물으면 회차마다 그 둘에서 멈춰 뒤의 날을 한 번도 묻지 못합니다."""
+    for query in ("2026-10-28", "2026-10-29"):
+        nasdaq.outcomes[query] = _reply(500, {})
+
+    assert "미국 컨센서스 12/14일 받음(호출 14회)" in task_module.task_us_calendar_consensus()
+    payload = _payload(store)
+    assert list(payload["failed"]) == ["2026-10-27", "2026-10-28"] and list(payload["days"]) == sorted(payload["days"])
+
+    nasdaq.calls.clear()
+    with pytest.raises(EmptyResult, match=r"0/2"):
+        task_module.task_us_calendar_consensus()
+    assert nasdaq.calls == ["2026-10-28", "2026-10-29"], "다음 회차는 그 둘만"
 
 
 def test_운영_서버가_아니면_두_태스크_모두_묻지_않는다(store, nasdaq, monkeypatch):
@@ -399,6 +414,20 @@ def test_하루_예산에서_발표_직후_태스크의_몫은_남긴다(store, 
     assert set(_payload(store)["failed"].values()) == {"오늘 요청 예산에서 발표 직후 몫(8건)만 남음 — 다음 실행"}
 
 
+def test_예산을_다_쓴_다음_날에는_다시_창_전체를_묻는다(store, nasdaq):
+    limit = policy.policy_for(svc.HOST).daily_budget
+    today_kst = nasdaq.clock["now"].astimezone(polite_state.kst.KST).date()
+    while store.take_fetch_budget(svc.HOST, today_kst, limit):
+        pass
+    with pytest.raises(EmptyResult, match="발표 직후 몫"):
+        task_module.task_us_calendar_consensus()
+    assert nasdaq.calls == []
+
+    nasdaq.clock["now"] = datetime(2026, 10, 27, 15, 5, tzinfo=timezone.utc)   # KST 10-28 00:05 — 동부로는 같은 날
+    task_module.task_us_calendar_consensus()
+    assert len(nasdaq.calls) == 14
+
+
 def test_하루_종일_받지_못해도_창_전체와_발표_직후_몫이_예산에_남는다():
     window = max(len(task_module.horizon_days(date(2026, 10, 1) + timedelta(days=offset))) for offset in range(7))
     limit = policy.policy_for(svc.HOST).daily_budget
@@ -415,8 +444,10 @@ def test_잠금을_쥔_채_가장_오래_걸려도_발표_직후_줄이_개장_4
 def test_출처가_거부하면_그_실행을_멈춘다(store, nasdaq):
     nasdaq.outcomes["2026-10-29"] = _reply(429, {})   # 둘째 날(10-28)
 
-    detail = task_module.task_us_calendar_consensus()
+    ok, detail = tasks.run_task(tasks.TASKS_BY_NAME["us_calendar_consensus"])
 
+    # 받은 날은 저장하지만 실행 기록은 거부 — 백엔드 InfoStore.rejections가 error이고 '거부됨: '으로 시작하는 실행만 셉니다.
+    assert ok is False and detail.startswith("거부됨: ") and _state(store) == ("blocked", 1)
     assert nasdaq.calls == ["2026-10-28", "2026-10-29"]
     payload = _payload(store)
     assert list(payload["days"]) == ["2026-10-27"]
@@ -504,11 +535,40 @@ def test_거부는_차단으로_남고_닫힌_동안에도_그대로다(store, n
     row = store.source_state("us_calendar_consensus")
     assert row["status"] == "blocked" and row["reason"].startswith("api.nasdaq.com HTTP 403(계층 impersonate) · ")
 
+    nasdaq.clock["now"] = NOW + timedelta(minutes=20)
     tasks.run_task(tasks.TASKS_BY_NAME["us_calendar_consensus"])
-    assert nasdaq.calls == ["2026-10-28"] and _state(store) == ("blocked", 2)
+    assert nasdaq.calls == ["2026-10-28"] and _state(store) == ("blocked", 1)
+    assert store.source_state("us_calendar_consensus")["last_run_at"] == NOW, "묻지 않은 회차가 '끊김 시작'을 밀지 않음"
 
     nasdaq.outcomes.clear()
     nasdaq.clock["now"] = NOW + timedelta(hours=2)                  # 첫 물러남은 30~60분
+    task_module.task_us_calendar_consensus()
+    assert _state(store) == ("ok", 1)
+
+
+def test_발표_직후_태스크가_닫은_호스트도_차단으로_한_번_남긴다(store, nasdaq):
+    task_module.task_us_calendar_consensus()
+    polite_state.note_rejected(svc.HOST, "HTTP 403(계층 impersonate)")
+    nasdaq.clock["now"] = datetime(2026, 10, 28, 4, 0, tzinfo=timezone.utc)      # 다음 동부 날짜, 아래에서 물러남을 그 뒤까지 늘림
+    store.save_fetch_host(svc.HOST, blocked_until=datetime(2026, 10, 28, 9, 0, tzinfo=timezone.utc))
+    nasdaq.calls.clear()
+    for _ in range(2):
+        with pytest.raises(EmptyResult, match="묻지 않음"):
+            task_module.task_us_calendar_consensus()
+    assert nasdaq.calls == [] and _state(store) == ("blocked", 1)
+
+
+def test_몇_날만_잠깐_빈_답이면_형식_바뀜으로_적지_않는다(store, nasdaq):
+    """형식 바뀜은 연속 2회에 알립니다. 2026-11-25에는 한두 날짜의 빈 답이 네 회차 이어졌다가 스스로 풀렸습니다."""
+    nasdaq.outcomes["2026-11-03"] = _reply(200, {"data": None})
+    task_module.task_us_calendar_consensus()
+    assert _state(store) is None and list(_payload(store)["failed"]) == ["2026-11-02"]
+    for _ in range(3):
+        with pytest.raises(EmptyResult, match="data.rows"):
+            task_module.task_us_calendar_consensus()
+    assert _state(store) is None
+
+    nasdaq.outcomes.clear()
     task_module.task_us_calendar_consensus()
     assert _state(store) == ("ok", 1)
 

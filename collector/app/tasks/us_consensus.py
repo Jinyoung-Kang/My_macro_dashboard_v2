@@ -23,18 +23,26 @@ slow 그룹(하루 1회) — 미국 경제 지표 컨센서스(v2 2단계 명세
 [실패 규칙]
   - 날짜 하나의 실패는 나머지를 멈추지 않습니다. 출처가 거부했거나(남은 날도 같은 답) 연달아 ``MAX_FAILED_IN_A_ROW``번 받지 못했거나 보낼 예산·시간이
     모자라면 그 실행을 멈추고, 남은 날은 다음 회차에 묻습니다. 호스트가 닫혀 있는 동안은 묻지 않습니다.
+  - 받지 못한 날 바로 다음에는 남은 날 가운데 가장 먼 날을 묻습니다 — 이웃한 두 날짜만 계속 실패할 때 회차마다 그 둘에서 멈춰 뒤의 날을 한 번도
+    못 묻게 되는 것을 막습니다. 출처가 통째로 답하지 않으면 둘 다 실패해 똑같이 두 번에서 멈춥니다.
+  - 도중에 거부당하면 받은 날은 저장하고 실행 기록은 '거부됨'으로 끝냅니다 — 백엔드가 세는 거부 횟수(차단 알림의 '이력' 줄)에서 빠지지 않게.
   - 물을 날이 있었는데 하나도 받지 못하면 EmptyResult — 저장본을 덮지 않습니다.
   - 실업수당 청구(Initial Jobless Claims — 목요일 발표, 공휴일 주는 수요일)가 받은 날 둘 이상에 있는데 목요일이 하나도 없으면 Nasdaq의
     날짜 어긋남이 바뀐 것으로 보고 EmptyResult — 날짜가 밀린 값을 저장하지 않습니다(성탄·신년이 모두 목요일인 해의 연말 두 주는 잘못
     걸릴 수 있음 — 그때는 다음 주까지 직전 저장본 유지).
-[출처 상태 — QA-1110] 물은 실행마다 판정(ok·blocked·format·failed)을 표 fetch_source_state에 남깁니다 — 백엔드가 읽어 끊김을 알립니다(텔레그램 +
-화면 안내, 받지 못함은 연속 3회부터). 이미 받아 묻지 않은 회차, 예산·시간이 모자라 보내지 않은 날뿐인 회차, 운영 서버가 아닌 곳에서는 남기지
-않습니다. 발표 직후 태스크는 남기지 않습니다 — 발표가 있는 날에만 물어, 행을 따로 두면 발표 사이에 '오래 못 받음'이 잘못 울립니다.
+[출처 상태 — QA-1110] 물은 실행의 판정(ok·blocked·format·failed)을 표 fetch_source_state에 남깁니다 — 백엔드가 읽어 끊김을 알립니다(텔레그램 +
+화면 안내, 형식 바뀜은 연속 2회·받지 못함은 연속 3회부터). ok는 물을 날을 모두 받은 실행만입니다. 남기지 않는 회차:
+  - 이미 받아 묻지 않음 · 예산·시간이 모자라 보내지 않은 날이 남음 · 운영 서버가 아님
+  - 다른 날은 오늘 제대로 읽었는데 몇 날만 모양이 다름 — 그 날짜에 잠깐 빈 답이 온 것이지 형식이 바뀐 것이 아닙니다(2026-10-27·11-21·11-25에 두 번
+    넘게 이어졌다가 스스로 풀림). 그대로 이어지면 사흘 뒤 '오래 못 받음'이 받쳐 줍니다
+  - 호스트가 닫혀 묻지 않았고 이미 blocked로 적혀 있음 — 되풀이해 적으면 '연속 N회'와 '끊김 시작'이 묻지도 않은 회차로 밀립니다
+발표 직후 태스크는 남기지 않습니다 — 발표가 있는 날에만 물어, 행을 따로 두면 발표 사이에 '오래 못 받음'이 잘못 울립니다.
 """
 from __future__ import annotations
 
 import logging
 import time
+from collections import deque
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -56,7 +64,7 @@ NEW_YORK = ZoneInfo("America/New_York")
 HORIZON_DAYS = 18
 
 # 새 요청을 더 시작하지 않는 경과 시간(초). slow 상한 600초 안에서 마지막 요청(틈 최대 46초 + 대기 40초)과 저장의 여유를 남깁니다.
-# 정상이면 14~15회의 틈을 합쳐 중앙값 약 140초이고, 200번에 한 번쯤 이 상한에 닿으면 남은 날을 다음 회차에 받습니다.
+# 정상이면 13~15회의 틈을 합쳐 중앙값 약 140초이고, 200번에 한 번쯤 이 상한에 닿으면 남은 날을 다음 회차에 받습니다.
 TIME_LIMIT_SECONDS = 240.0
 
 # 연달아 이만큼 받지 못하면(시간 초과·5xx) 그 실행을 멈춥니다 — 답하지 않는 출처에 창 전체를 묻느라 slow 군을 몇 분씩 붙잡지 않게(QA-1109).
@@ -100,14 +108,16 @@ def _run() -> str:
         return f"오늘(미국 동부 {today.isoformat()}) 이미 받음 — 호출 0회 · {len(keep)}일"
     shut = polite_state.closed(consensus_service.HOST)
     if shut is not None:
-        _note("blocked", shut.message(), now)
+        # 발표 직후 태스크가 닫은 호스트일 수 있어 아직 적히지 않았으면 여기서 적습니다. 이미 blocked면 그대로 둡니다(모듈 설명 '출처 상태').
+        if not _noted_blocked():
+            _note("blocked", shut.message(), now)
         raise EmptyResult(f"{shut.message()} — 묻지 않음(외부 호출 0회) · 기존 저장본 유지")
 
     fetched, failed, calls, trouble = _fetch(todo, stamp)
     misaligned = _misaligned(fetched)
     if misaligned:
         _note("format", misaligned, now)
-    elif trouble is not None:
+    elif trouble is not None and (trouble[0] != "format" or not (keep or fetched)):
         _note(*trouble, now)
     elif not failed:
         _note("ok", None, now)
@@ -147,6 +157,8 @@ def _run() -> str:
     detail += carried_suffix(carried)
     if failed:
         detail += f" · 실패 {len(failed)}일" + _reason_suffix(list(failed.values()))
+    if any(http.REJECTED_MARK in reason for reason in failed.values()):
+        raise EmptyResult(detail)       # 받은 날은 위에서 저장함 — 실행 기록만 '거부됨'으로(모듈 설명 '실패 규칙')
     return detail
 
 
@@ -176,6 +188,15 @@ def _fetched_today(entry, today: date) -> bool:
     return fetched_at is not None and fetched_at.astimezone(NEW_YORK).date() == today
 
 
+def _noted_blocked() -> bool:
+    try:
+        row = store.source_state(TASK_NAME)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("출처 상태를 읽지 못함(%s): %s", TASK_NAME, exc)
+        return False
+    return row is not None and row["status"] == "blocked"
+
+
 def _note(status: str, reason: str | None, now: datetime) -> None:
     """출처 상태를 남깁니다(모듈 설명 '출처 상태'). 쓰지 못해도 태스크는 그대로 끝납니다 — 알림이 한 번 늦을 뿐."""
     try:
@@ -186,9 +207,11 @@ def _note(status: str, reason: str | None, now: datetime) -> None:
 
 def _fetch(todo: list[date], stamp: str) -> tuple[dict[str, dict], dict[str, str], int, tuple[str, str] | None]:
     """
-    날짜를 오래된 것부터 하나씩(요청 사이의 틈은 계층이 둠) → (날짜 → 저장 항목, 날짜 → 실패 사유, 보낸 요청 수, 출처의 문제).
+    날짜를 오래된 것부터 하나씩(받지 못한 날 바로 다음에는 가장 먼 날 — 모듈 설명 '실패 규칙', 요청 사이의 틈은 계층이 둠) → (날짜 → 저장 항목,
+    날짜 → 실패 사유, 보낸 요청 수, 출처의 문제).
 
-    출처의 문제는 (판정, 사유) — 거부(blocked)가 먼저이고, 그 밖에는 처음 만난 것(format·failed). 보내지 않았을 뿐이면 None입니다.
+    출처의 문제는 (판정, 사유) — 거부(blocked)가 먼저, 그다음 받지 못함(failed), 모양이 다름(format). 보내지 않았을 뿐이면 None입니다.
+    실패 사유에 '거부됨' 표지가 있는 것은 이번에 보낸 요청을 출처가 거부한 때뿐입니다.
     """
     started = _clock()
     fetched: dict[str, dict] = {}
@@ -197,36 +220,47 @@ def _fetch(todo: list[date], stamp: str) -> tuple[dict[str, dict], dict[str, str
     trouble: tuple[str, str] | None = None
     in_a_row = 0
     budget = policy.policy_for(consensus_service.HOST).daily_budget
+    pending = deque(todo)
 
-    def leave(start: int, reason: str) -> None:
-        for rest in todo[start:]:
+    def leave(reason: str) -> None:
+        for rest in pending:
             failed[rest.isoformat()] = reason
 
-    for index, day in enumerate(todo):
+    while pending:
         if _clock() - started > TIME_LIMIT_SECONDS:
-            leave(index, f"시간 상한({TIME_LIMIT_SECONDS:.0f}초) — 다음 실행")
+            leave(f"시간 상한({TIME_LIMIT_SECONDS:.0f}초) — 다음 실행")
             break
         if polite_state.budget_left(consensus_service.HOST, budget) <= consensus_service.RELEASE_DAILY_CAP:
-            leave(index, f"오늘 요청 예산에서 발표 직후 몫({consensus_service.RELEASE_DAILY_CAP}건)만 남음 — 다음 실행")
+            leave(f"오늘 요청 예산에서 발표 직후 몫({consensus_service.RELEASE_DAILY_CAP}건)만 남음 — 다음 실행")
             break
+        day = pending.pop() if in_a_row else pending.popleft()
         try:
             rows = consensus_service.fetch_day(day)
         except (consensus_service.ConsensusFetchError, consensus_service.ConsensusShapeError) as exc:
             reason, cause = str(exc), exc.__cause__
             logger.warning("미국 컨센서스 실패 (%s): %s", day.isoformat(), reason)
             if isinstance(cause, ladder.FetchSkipped):
-                leave(index, reason)                    # 보내지 않음(시간·예산) — 남은 날도 다음 실행
+                failed[day.isoformat()] = reason        # 보내지 않음(시간·예산) — 남은 날도 다음 실행
+                leave(reason)
+                break
+            if isinstance(cause, ladder.FetchRejected):
+                trouble = ("blocked", cause.closed.message())
+                calls += 1 if cause.sent else 0
+                reason = reason if cause.sent else f"{cause.closed.message()} — 묻지 않음"
+                failed[day.isoformat()] = reason
+                leave(reason)                           # 호스트가 닫혀 남은 날도 같은 답 — 묻지 않고 같은 사유로 둡니다
                 break
             calls += 1
             failed[day.isoformat()] = reason
-            if isinstance(cause, http.SourceRejected):
-                trouble = ("blocked", cause.closed.message() if isinstance(cause, ladder.FetchRejected) else reason)
-                leave(index + 1, reason)                # 호스트가 닫혀 남은 날도 같은 답 — 묻지 않고 같은 사유로 둡니다
-                break
-            trouble = trouble or ("format" if isinstance(exc, consensus_service.ConsensusShapeError) else "failed", reason)
-            in_a_row = in_a_row + 1 if isinstance(cause, ladder.FetchFailed) else 0
+            if isinstance(exc, consensus_service.ConsensusShapeError):
+                trouble = trouble or ("format", reason)
+                in_a_row = 0
+                continue
+            if trouble is None or trouble[0] == "format":
+                trouble = ("failed", reason)
+            in_a_row += 1
             if in_a_row >= MAX_FAILED_IN_A_ROW:
-                leave(index + 1, f"연달아 {MAX_FAILED_IN_A_ROW}번 받지 못해 묻지 않음 — 다음 실행")
+                leave(f"연달아 {MAX_FAILED_IN_A_ROW}번 받지 못해 묻지 않음 — 다음 실행")
                 break
             continue
         calls += 1
@@ -240,7 +274,7 @@ def _fetch(todo: list[date], stamp: str) -> tuple[dict[str, dict], dict[str, str
             "count": len(rows),
             "withForecast": sum(1 for row in rows if row["forecastText"] is not None),
         }
-    return fetched, failed, calls, trouble
+    return dict(sorted(fetched.items())), dict(sorted(failed.items())), calls, trouble
 
 
 def _misaligned(fetched: dict[str, dict]) -> str | None:
