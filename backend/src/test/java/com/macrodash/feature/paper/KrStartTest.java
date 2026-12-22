@@ -10,6 +10,7 @@ import com.macrodash.store.PaperStore.NavRow;
 import com.macrodash.store.PaperStore.Order;
 import com.macrodash.support.InvalidRequestException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -935,12 +936,17 @@ class KrStartTest {
 
     /** 감시 저장본 — 신원 목록({@code identities} — '계좌 시각 순번')과 069500·005930·000660의 봉·09:00 창(시가 70,100). */
     private void watchKrPlans(Instant collectedAt, String... identities) {
+        watchKrPlans(E, collectedAt, identities);
+    }
+
+    /** {@link #watchKrPlans(Instant, String...)}를 판단 세션 {@code session}으로. */
+    private void watchKrPlans(LocalDate session, Instant collectedAt, String... identities) {
         tools.jackson.databind.node.ObjectNode payload = PaperFixtures.MAPPER.createObjectNode();
         payload.put("contract", 1).put("reference", "069500").put("fetchedAt", collectedAt.toString()).put("lagSeconds", 4);
         tools.jackson.databind.node.ArrayNode list = payload.putArray("checkpoints");
         for (String identity : identities) {
             String[] parts = identity.split(" ");
-            list.addObject().put("book", parts[0]).put("sessionDate", E.toString()).put("atKst", parts[1])
+            list.addObject().put("book", parts[0]).put("sessionDate", session.toString()).put("atKst", parts[1])
                     .put("slot", Integer.parseInt(parts[2]));
         }
         payload.set("checkpoint", ((tools.jackson.databind.node.ObjectNode) list.get(0).deepCopy()).without("slot"));
@@ -948,7 +954,7 @@ class KrStartTest {
         tools.jackson.databind.node.ObjectNode tickers = payload.putObject("tickers");
         for (String code : List.of("069500", "005930", "000660", "005380", "373220")) {
             tools.jackson.databind.node.ObjectNode t = tickers.putObject(code);
-            t.put("session", E.toString());
+            t.put("session", session.toString());
             t.putArray("bars").addObject().put("label", label).put("o", 70_500).put("h", 70_600).put("l", 70_400).put("c", 70_550)
                     .put("v", 900);
             tools.jackson.databind.node.ObjectNode windows = t.putObject("windows");
@@ -1158,6 +1164,49 @@ class KrStartTest {
         intraday.run();
         assertThat(fake.requests).as("순번마다 한 번").hasSize(calls + 1);
         assertThat(checkpointJob().run().planned()).as("끈 판의 장중 확인 작업은 장중 판단 계획 행을 보지 않음").isZero();
+    }
+
+    @Test
+    @Disabled("QA-1056 — 한국 신선도를 관측치 나이 24시간으로 세어 휴장 뒤 아침 결정과 그 세션 장중 판단의 새 주문이 전부 STALE_INPUT — 수정 전")
+    @DisplayName("QA-1056: 개장 전 결정(ADR 0039 — kr.decisionBeforeOpenMinutes 70)이 휴장 뒤 아침 07:50에 나면 그 정기 결정의 주문과, 그 결정을 "
+            + "기준으로 신선도를 세는 09:10 장중 판단 REPLACE의 새 주문을 모두 받음 — 관측치는 앞 거래일 밤에 받은 것뿐이라 나이로는 24시간이 넘음")
+    void krMorningDecisionAfterClosureAndItsIntradayReplaceAreAccepted() {
+        // 12-02를 임시휴장으로 — 12-01 세션의 결정이 12-03 07:50에 나고, 12-01 21:57 관측치는 그때 33시간 53분 지남(금요일 밤 → 월요일 아침과 같은 모양).
+        LocalDate after = closeE();
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        startWithFreeTiming(fake);
+        ((tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr")).put("decisionBeforeOpenMinutes", 70);
+        fake.answer(withCheckpoints(KrClaudeFixtures.decision(15, null,
+                        KrClaudeFixtures.freeOrder("005380", "BUY", 6.0, null, PaperBooks.AT_MINUTE, "13:30")),
+                        "[{\"at\":\"09:10\",\"watch\":[\"005930\"],\"question\":\"시가 갭이 유지되나\"}]"))
+                .answer(KrClaudeFixtures.decision(8, "관망"));
+        sessionData(NEXT, S, everyCodeOn(NEXT));
+        store.dbNow = kst("2026-12-03T07:50");
+
+        assertThat(runAt("2026-12-03T07:50").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+
+        Decision morning = store.decisionFor(PaperBooks.KR_CLAUDE, NEXT, RuleBookService.SCHEDULED).orElseThrow();
+        assertThat(morning.decidedAt()).as("전제: 결정 순간 = 휴장 뒤 아침").isEqualTo(kst("2026-12-03T07:50"));
+        assertThat(store.ordersOf(PaperBooks.KR_CLAUDE)).filteredOn(o -> java.util.Objects.equals(o.decisionId(), morning.id()))
+                .singleElement().satisfies(o -> {
+                    assertThat(o.rejectReason()).as("정기 결정의 주문").isNull();
+                    assertThat(o.status()).isEqualTo(PaperBooks.ORDER_PENDING);
+                });
+        assertThat(morning.response().path("inputsStale").asBoolean(true)).isFalse();
+
+        watchKrPlans(after, kst("2026-12-03T09:10:40"), PaperBooks.KR_CLAUDE + " 09:10 1");
+        fake.answer(intradayReply("REPLACE", null, KrClaudeFixtures.freeOrder("373220", "BUY", 5.0, null, PaperBooks.MARKET, null)));
+        clock.set(kst("2026-12-03T09:14"));
+        store.dbNow = kst("2026-12-03T09:14");
+        intradayJob().run();
+
+        Decision judged = store.decisionFor(PaperBooks.KR_CLAUDE, NEXT, RuleBookService.INTRADAY_1).orElseThrow();
+        assertThat(store.ordersOf(PaperBooks.KR_CLAUDE)).filteredOn(o -> java.util.Objects.equals(o.decisionId(), judged.id()))
+                .singleElement().satisfies(o -> {
+                    assertThat(o.rejectReason()).as("그 세션 장중 판단의 새 주문").isNull();
+                    assertThat(o.status()).isEqualTo(PaperBooks.ORDER_PENDING);
+                });
+        assertThat(judged.response().path("inputsStale").asBoolean(true)).isFalse();
     }
 
     @Test

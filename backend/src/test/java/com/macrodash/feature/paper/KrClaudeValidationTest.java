@@ -16,6 +16,7 @@ import com.macrodash.store.PaperStore.Position;
 import com.macrodash.store.PaperStore.SettingsRow;
 import com.macrodash.store.StoreRepository;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ArrayNode;
@@ -55,6 +56,7 @@ class KrClaudeValidationTest {
     private StoreReader reader;
     private MarketRun run;
     private ClaudeDecisionPipeline pipeline;
+    private KrFixtures.MovableClock clock;
 
     static Instant kst(String local) {
         return ZonedDateTime.of(LocalDateTime.parse(local), KrxCalendar.SEOUL).toInstant();
@@ -66,7 +68,7 @@ class KrClaudeValidationTest {
         reader = PaperFixtures.quietReader();
         KrFixtures.stubHolidays(reader, KrFixtures.holidays(2026, 2027));
         PaperMarketData marketData = new PaperMarketData(reader, mock(StoreRepository.class));
-        KrFixtures.MovableClock clock = new KrFixtures.MovableClock(kst("2026-10-28T12:00"));
+        clock = new KrFixtures.MovableClock(kst("2026-10-28T12:00"));
         KrRuleBookServiceTest.startedBooks(store, reader, marketData, clock);
         store.updateBookStatus(PaperBooks.KR_CLAUDE, PaperBooks.ACTIVE);
         store.updateBookStartedOn(PaperBooks.KR_CLAUDE, KrRuleBookServiceTest.S);
@@ -84,20 +86,25 @@ class KrClaudeValidationTest {
      * 035420은 항목 없음(봉 없음).
      */
     static Optional<Quotes> quotes() {
-        KrFixtures.Payload payload = new KrFixtures.Payload(D);
-        Instant fetched = kst("2026-11-03T21:58");
-        stock(payload, "005930", 49_950, fetched);
-        stock(payload, "207940", 1_200_000, fetched);
-        stock(payload, "000660", 180_000, fetched).bar(D.plusDays(1), 181_000, 199_000, 9_000);
-        stock(payload, "051910", 300_000, fetched);
-        stock(payload, "035720", 40_000, fetched);
-        payload.etf("069500", fetched).bar(D.minusDays(1), 94_000, 94_500, 30_000).bar(D, 94_600, 95_000, 31_000);
-        payload.etf("153130", fetched).bar(D.minusDays(1), 107_990, 108_000, 5_000).bar(D, 108_000, 108_000, 5_100);
-        return KrPaperMarket.INSTANCE.parse(payload.snapshot(kst("2026-11-03T22:00")));
+        return quotes(D, kst("2026-11-03T22:00"));
     }
 
-    private static KrFixtures.Entry stock(KrFixtures.Payload payload, String code, long close, Instant fetched) {
-        return payload.code(code, fetched).bar(D.minusDays(1), close, close, 10_000).bar(D, close, close, 12_000);
+    /** {@link #quotes()}를 세션 {@code day}·수집 시각 {@code collectedAt}으로. */
+    static Optional<Quotes> quotes(LocalDate day, Instant collectedAt) {
+        KrFixtures.Payload payload = new KrFixtures.Payload(day);
+        Instant fetched = collectedAt.minusSeconds(120);
+        stock(payload, "005930", 49_950, day, fetched);
+        stock(payload, "207940", 1_200_000, day, fetched);
+        stock(payload, "000660", 180_000, day, fetched).bar(day.plusDays(1), 181_000, 199_000, 9_000);
+        stock(payload, "051910", 300_000, day, fetched);
+        stock(payload, "035720", 40_000, day, fetched);
+        payload.etf("069500", fetched).bar(day.minusDays(1), 94_000, 94_500, 30_000).bar(day, 94_600, 95_000, 31_000);
+        payload.etf("153130", fetched).bar(day.minusDays(1), 107_990, 108_000, 5_000).bar(day, 108_000, 108_000, 5_100);
+        return KrPaperMarket.INSTANCE.parse(payload.snapshot(collectedAt));
+    }
+
+    private static KrFixtures.Entry stock(KrFixtures.Payload payload, String code, long close, LocalDate day, Instant fetched) {
+        return payload.code(code, fetched).bar(day.minusDays(1), close, close, 10_000).bar(day, close, close, 12_000);
     }
 
     /** 그 결정이 보낸 한국 패킷의 12_hardRules(합성) — 유니버스·ETF·재진입 금지·지금 체결할 수 없는 종목. */
@@ -249,6 +256,22 @@ class KrClaudeValidationTest {
         assertThatThrownBy(() -> KrClaudeValidation.checks(run, PaperBooks.KR_CLAUDE, store, D, false, MAPPER.createObjectNode(),
                 run.settings(), quotes(), Set.of(), NOW)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("12_hardRules.universe");
+    }
+
+    @Test
+    @Disabled("QA-1056 — 한국 신선도를 관측치 나이 24시간으로 세어 주말 뒤 아침 결정의 주문이 전부 STALE_INPUT — 수정 전")
+    @DisplayName("QA-1056: 금요일 밤에 받은 관측치로 월요일 07:50에 내는 정기 결정(ADR 0039)의 주문을 받음 — 한국 관측치는 거래일 밤 한 번만 받아 그 사이 새 "
+            + "값이 없는데 나이(35시간)로 세면 전부 STALE_INPUT")
+    void mondayMorningDecisionTakesFridayNightQuotes() {
+        LocalDate friday = LocalDate.of(2026, 11, 6);
+        clock.set(kst("2026-11-09T07:50"));
+        SettingsRow row = run.settingsRow().orElseThrow();
+
+        Plan plan = pipeline.plan(friday, RuleBookService.SCHEDULED, false, attempt(packet(), "005930", "BUY", 3.0, "051910", "SELL", null),
+                view(), row, ClaudeBookService.ClaudeSettings.from(row.body()), quotes(friday, kst("2026-11-06T20:33")), Set.of(), Map.of());
+
+        assertThat(reasons(plan)).containsExactly("OK", "OK");
+        assertThat(plan.response().path("inputsStale").asBoolean(true)).isFalse();
     }
 
     @Test
