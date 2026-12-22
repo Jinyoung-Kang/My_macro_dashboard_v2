@@ -1,28 +1,417 @@
 package com.macrodash.feature.paper;
 
+import com.macrodash.read.StoreReader;
+import com.macrodash.store.BriefingStore;
+import com.macrodash.store.PaperStore;
+import com.macrodash.store.PaperStore.Book;
+import com.macrodash.store.PaperStore.BookState;
+import com.macrodash.store.PaperStore.Decision;
+import com.macrodash.store.PaperStore.Fill;
+import com.macrodash.store.PaperStore.IntradayPlan;
+import com.macrodash.store.PaperStore.Order;
+import com.macrodash.store.PaperStore.Position;
+import com.macrodash.store.PaperStore.Review;
+import com.macrodash.support.AskSource;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static com.macrodash.feature.paper.PaperFixtures.FRI;
+import static com.macrodash.feature.paper.PaperFixtures.FRI_CLOSE;
+import static com.macrodash.feature.paper.PaperFixtures.MAPPER;
+import static com.macrodash.feature.paper.PaperFixtures.MON;
+import static com.macrodash.feature.paper.PaperFixtures.TUE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-/** 문답이 읽는 통로의 자리(ADR 0059, 계약 커밋) — 만들기 전에는 모두 빈 값입니다(null이 아님). */
+/** 문답이 모의 매매 기록을 읽는 통로(ADR 0059) — 어느 결정을 고르는가, 단위를 글로 적는가, 무엇을 싣지 않는가. 값은 지어낸 것입니다. */
 class PaperAskReaderTest {
 
+    /** 화요일 장중(11:00 ET). */
+    private static final Instant NOW = Instant.parse("2026-10-27T15:00:00Z");
+    private static final LocalDate KR_THU = LocalDate.of(2026, 10, 29);
+
+    private FakePaperStore store;
+    private BriefingStore briefings;
+    private PaperMarketData marketData;
+    private StoreReader reader;
+    private PaperAskReader ask;
+
+    @BeforeEach
+    void setUp() {
+        store = new FakePaperStore();
+        briefings = mock(BriefingStore.class);
+        when(briefings.ready()).thenReturn(true);
+        when(briefings.latest(anyString())).thenReturn(Optional.empty());
+        marketData = mock(PaperMarketData.class);
+        when(marketData.history(anyCollection(), any(), any())).thenReturn(Map.of());
+        when(marketData.sourcedCloseOn(anyString(), any())).thenReturn(Optional.empty());
+        when(marketData.quotes(any())).thenReturn(Optional.empty());
+        when(marketData.krNames()).thenReturn(Map.of("005930", "가상전자"));
+        reader = PaperFixtures.quietReader();
+        KrFixtures.stubHolidays(reader, KrFixtures.holidays(2026, 2027));
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        PaperQueryService query = new PaperQueryService(store, marketData, reader, PaperFixtures.settings(store), PaperFixtures.config(), clock);
+        ask = new PaperAskReader(store, briefings, query, new PaperMarkets(store, reader), reader, clock);
+        book("claude", PaperBooks.KIND_CLAUDE, "Claude 계좌1", Book.MARKET_US, PaperBooks.ACTIVE);
+    }
+
+    private void book(String code, String kind, String label, String market, String status) {
+        String currency = Book.MARKET_KR.equals(market) ? Book.CURRENCY_KRW : Book.CURRENCY_USD;
+        store.books.put(code, new Book(code, kind, label, 100_000, FRI, status, FRI_CLOSE, market, currency));
+        store.states.put(code, new BookState(code, 55_000.5, 100_234.56, 45_234.06, 45.13, NOW, NOW, null, null));
+    }
+
+    private static JsonNode json(String text) {
+        return MAPPER.readTree(text);
+    }
+
+    private long decide(String book, LocalDate asOf, String kind, String at, String status, String response, JsonNode packet) {
+        return store.insertDecisionIfAbsent(new Decision(0, book, asOf, kind, Instant.parse(at), status, null, 1, 1, null, 45.0,
+                packet == null ? json("{}") : packet, "h", null, response == null ? null : json(response), null, "오류글표식", null, true, null, 0, null))
+                .orElseThrow();
+    }
+
+    private Order order(String book, Long decision, String ticker, String side, Integer qty, Double weight, String source, String status, String reject,
+                        String reason, LocalDate asOf) {
+        return new Order(0, book, decision, ticker, side, qty, weight, null, PaperBooks.NEXT_OPEN, source, status, reject, reason == null ? null : json(reason),
+                asOf, NOW, asOf.plusDays(7), null);
+    }
+
+    private static JsonNode golden(String name) throws IOException {
+        try (InputStream in = PaperAskReaderTest.class.getResourceAsStream("/paper/golden/" + name)) {
+            return MAPPER.readTree(in);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> rows(AskSource source, String name) {
+        return (List<Map<String, Object>>) source.body().get(name);
+    }
+
     @Test
-    @DisplayName("두 시장 모두 빈 목록·빈 값을 준다")
-    void emptyUntilBuilt() {
-        PaperAskReader reader = new PaperAskReader();
-        for (String market : new String[]{"US", "KR"}) {
-            assertThat(reader.decisions(market)).isEmpty();
-            assertThat(reader.intraday(market)).isEmpty();
-            assertThat(reader.holdings(market)).isEmpty();
-            assertThat(reader.conditions(market)).isEmpty();
-            assertThat(reader.review(market)).isEmpty();
-            assertThat(reader.briefing(market)).isEmpty();
-            assertThat(reader.orders(market)).isEmpty();
-            assertThat(reader.fills(market)).isEmpty();
-            assertThat(reader.status(market)).isEmpty();
-            assertThat(reader.briefingMessage(market)).isEmpty();
+    @DisplayName("표가 없으면 두 시장 모두 빈 값이고 아무것도 읽지 않는다. 표는 있는데 기록이 없으면 결정·복기·브리핑이 빈다")
+    void emptyWithoutTables() {
+        assertThat(ask.decisions("US")).isEmpty();
+        assertThat(ask.intraday("US")).isEmpty();
+        assertThat(ask.conditions("US")).isEmpty();
+        assertThat(ask.review("US")).isEmpty();
+        assertThat(ask.briefing("US")).isEmpty();
+        assertThat(ask.briefingMessage("US")).isEmpty();
+
+        store.ready = false;
+        when(briefings.ready()).thenReturn(false);
+        for (String market : List.of("US", "KR")) {
+            assertThat(ask.decisions(market)).isEmpty();
+            assertThat(ask.holdings(market)).isEmpty();
+            assertThat(ask.orders(market)).isEmpty();
+            assertThat(ask.fills(market)).isEmpty();
+            assertThat(ask.status(market)).isEmpty();
+            assertThat(ask.review(market)).isEmpty();
+            assertThat(ask.briefing(market)).isEmpty();
+            assertThat(ask.heldNames(market)).isEmpty();
+        }
+        verify(briefings, org.mockito.Mockito.times(2)).latest("US");
+        verify(briefings, never()).latest("KR");
+    }
+
+    @Test
+    @DisplayName("재선정 날의 규칙 계좌는 그날의 REBALANCE가 최근 결정이다 — 앞날의 정기 결정이 아니다")
+    void rebalanceDayIsTheLatestDecision() {
+        book("rules", PaperBooks.KIND_RULES, "규칙 계좌", Book.MARKET_US, PaperBooks.ACTIVE);
+        decide("rules", FRI, RuleBookService.SCHEDULED, "2026-10-24T00:00:00Z", "NO_TRADE", "{\"summary\":\"금요일은 유지\"}", null);
+        long id = decide("rules", MON, RuleBookService.REBALANCE, "2026-10-27T13:46:00Z", "OK",
+                "{\"summary\":\"재선정함\",\"notes\":[\"AAA는 가격이 없어 사지 못함\"]}", null);
+        store.insertOrder(order("rules", id, "BBB", "BUY", null, 9.95, "RULE", "FILLED", null, "{\"text\":\"가상 기관 세 곳 보유\"}", MON));
+
+        AskSource source = ask.decisions("US").stream().filter(s -> s.key().equals("decision:US:rules")).findFirst().orElseThrow();
+
+        assertThat(source.title()).isEqualTo("규칙 계좌(미국) 재선정 · 2026-10-27 세션");
+        assertThat(source.aiWritten()).as("규칙 계좌의 글은 코드가 씀").isFalse();
+        assertThat(source.asOf()).isEqualTo(Instant.parse("2026-10-27T13:46:00Z"));
+        assertThat(source.href()).isEqualTo("/paper/us/decisions");
+        assertThat(source.body()).containsEntry("요약", "재선정함").containsEntry("목표 주식 노출", "45%")
+                .containsEntry("메모", List.of("AAA는 가격이 없어 사지 못함"));
+        assertThat(rows(source, "주문")).containsExactly(Map.of("종목", "BBB", "구분", "매수", "크기", "목표 비중 9.95%", "시점", "다음 세션 시가", "상태", "체결"));
+        assertThat(rows(source, "주문의 근거")).containsExactly(Map.of("종목", "BBB", "구분", "매수", "근거", "가상 기관 세 곳 보유"));
+    }
+
+    @Test
+    @DisplayName("정기 결정과 더 나중의 수동 결정을 함께 싣고, 거절된 주문의 사유와 코드가 낸 스탑 매도를 적으며, 오류 원문은 싣지 않는다")
+    void manualRejectedAndStops() {
+        long regular = decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "OK",
+                "{\"summary\":\"정기 요약\",\"exposureRationale\":\"불확실\",\"noTradeReason\":null}", null);
+        decide("claude", MON, RuleBookService.INTRADAY_1, "2026-10-27T14:30:00Z", "NO_TRADE", "{\"summary\":\"장중 요약\"}", null);
+        decide("claude", MON, RuleBookService.MANUAL, "2026-10-27T14:50:00Z", "NO_TRADE", "{\"summary\":\"수동 요약\",\"noTradeReason\":\"더 볼 것\"}", null);
+        store.insertOrder(order("claude", regular, "AAA", "BUY", null, 7.0, "CLAUDE", "REJECTED", "현금 부족",
+                "{\"thesis\":\"현금흐름\",\"invalidation\":\"마진 하락\"}", MON));
+        store.insertOrder(order("claude", null, "ZZZ", "SELL", null, null, PaperBooks.SOURCE_STOP, "FILLED", null, "{\"trigger\":\"TRAILING_STOP\"}", MON));
+        store.insertOrder(order("claude", null, "OLD", "SELL", null, null, PaperBooks.SOURCE_STOP, "FILLED", null, null, FRI));
+
+        AskSource source = ask.decisions("US").get(0);
+
+        assertThat(source.aiWritten()).isTrue();
+        assertThat(source.body()).containsEntry("종류", "정기 결정").containsEntry("요약", "정기 요약").containsEntry("노출의 근거", "불확실")
+                .containsEntry("수동 결정 요약", "수동 요약").containsEntry("수동 결정 주문을 내지 않은 까닭", "더 볼 것").containsEntry("수동 결정 주문", "없음");
+        assertThat(rows(source, "주문").get(0)).containsEntry("상태", "검증에서 거절").containsEntry("거절 사유", "현금 부족");
+        assertThat(rows(source, "주문의 근거").get(0)).containsEntry("근거", "현금흐름").containsEntry("무효화 조건", "마진 하락");
+        assertThat(rows(source, "결정 없이 코드가 낸 주문(스탑 등)")).singleElement()
+                .satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("크기", "보유 전량").containsEntry("상태", "체결")
+                        .containsEntry("걸린 세션", MON.toString()));
+        assertThat(source.body().toString()).doesNotContain("오류글표식", "장중 요약", "OLD");
+    }
+
+    @Test
+    @DisplayName("장중 감시가 판 스탑은 기준일이 앞 거래일이라도 다음 정기 결정까지 실리고, 그다음 결정부터 빠진다")
+    void intradayStopSurvivesTheNextDecision() {
+        // PaperStopWatchJob이 적는 모양 — 월요일 세션에 팔았고 기준일은 금요일, 만료일이 월요일입니다.
+        store.insertOrder(new Order(0, "claude", null, "ZZZ", "SELL", null, null, null, PaperBooks.AT_MINUTE, PaperBooks.SOURCE_STOP, "FILLED", null,
+                json("{\"stopMode\":\"" + PaperStopWatchJob.STOP_MODE + "\",\"text\":\"장중 스탑\"}"), FRI, NOW, MON, null));
+        decide("claude", FRI, RuleBookService.SCHEDULED, "2026-10-26T13:46:00Z", "NO_TRADE", "{\"summary\":\"월요일 세션\"}", null);
+        assertThat(rows(ask.decisions("US").get(0), "결정 없이 코드가 낸 주문(스탑 등)")).singleElement()
+                .satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("걸린 세션", MON.toString()));
+        decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE", "{\"summary\":\"화요일 세션\"}", null);
+        assertThat(ask.decisions("US").get(0).body().toString()).contains("화요일 세션", "ZZZ");
+        decide("claude", TUE, RuleBookService.SCHEDULED, "2026-10-28T13:46:00Z", "NO_TRADE", "{\"summary\":\"수요일 세션\"}", null);
+        assertThat(ask.decisions("US").get(0).body().toString()).contains("수요일 세션").doesNotContain("ZZZ");
+    }
+
+    @Test
+    @DisplayName("정기 결정보다 앞선 수동 결정은 싣지 않는다")
+    void olderManualIsLeftOut() {
+        decide("claude", MON, RuleBookService.MANUAL, "2026-10-27T01:00:00Z", "NO_TRADE", "{\"summary\":\"앞선 수동\"}", null);
+        decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE", "{\"summary\":\"정기\"}", null);
+        assertThat(ask.decisions("US").get(0).body().toString()).contains("정기").doesNotContain("앞선 수동");
+    }
+
+    @Test
+    @DisplayName("비교 기준 계좌와 시작 전 계좌는 어느 목록에도 없다")
+    void skipsBenchmarksAndUnstartedBooks() {
+        book("bench_spy", PaperBooks.KIND_BENCHMARK, "SPY 계좌", Book.MARKET_US, PaperBooks.ACTIVE);
+        book("claude2", PaperBooks.KIND_CLAUDE, "Claude 계좌2", Book.MARKET_US, PaperBooks.NOT_STARTED);
+        assertThat(ask.holdings("US")).extracting(AskSource::key).containsExactly("holdings:US:claude");
+        assertThat(ask.orders("US")).extracting(AskSource::key).containsExactly("orders:US:claude");
+        assertThat(ask.holdings("KR")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("장중 판단은 최근 정기 결정과 같은 세션의 것만 — 하지 않은 판단은 까닭을 적는다")
+    void intradayOfTheSameSession() {
+        decide("claude", FRI, RuleBookService.INTRADAY_1, "2026-10-26T15:00:00Z", "NO_TRADE", "{\"summary\":\"어제 장중\"}", null);
+        long regular = decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE", "{\"summary\":\"정기\"}", null);
+        assertThat(ask.intraday("US")).as("아직 장중 판단이 없음").isEmpty();
+        decide("claude", MON, RuleBookService.INTRADAY_1, "2026-10-27T14:30:00Z", "NO_TRADE", "{\"summary\":\"오늘 장중\",\"noTradeReason\":\"조건 그대로\"}", null);
+        store.upsertPlannedIntradayPlan(IntradayPlan.planned("claude", TUE, 2, LocalTime.of(15, 20), "MINUTE", List.of(), "질문", "BASE", false, regular, null));
+
+        AskSource source = ask.intraday("US").get(0);
+
+        assertThat(source.title()).isEqualTo("Claude 계좌1(미국) 장중 판단 · 2026-10-27 세션");
+        assertThat(rows(source, "장중 판단")).singleElement().satisfies(row -> assertThat(row).containsEntry("요약", "오늘 장중")
+                .containsEntry("주문을 내지 않은 까닭", "조건 그대로").containsEntry("주문", "없음"));
+        assertThat(rows(source, "하지 않은 판단")).containsExactly(Map.of("확인 시각", "15:20 ET", "상태", "예정"));
+    }
+
+    @Test
+    @DisplayName("보유: 달러와 원, 비율의 단위를 글로 적고 모르는 가격은 '—'다. 가격은 장부의 마지막 값이라고 밝힌다")
+    void holdingsCarryUnits() {
+        store.upsertPosition(new Position("claude", "NEW", 10, 1_234.5, MON, NOW, 1_240, NOW, null, null, false, MON, 1_234.5, null));
+        store.upsertPosition(new Position("claude", "AAA", 100, 40, FRI, FRI_CLOSE, 48, FRI_CLOSE, 45.0, FRI_CLOSE, true, FRI, 40, null));
+
+        AskSource us = ask.holdings("US").get(0);
+
+        assertThat(us.asOf()).isEqualTo(NOW);
+        assertThat(us.aiWritten()).isFalse();
+        assertThat(us.body()).containsEntry("순자산", "$100,234.56").containsEntry("현금", "$55,000.5").containsEntry("주식 노출(현금성 종목 포함)", "45.13%");
+        assertThat(us.body().get("참고").toString()).contains("실시간 시세가 아님");
+        Map<String, Object> known = rows(us, "보유 종목").stream().filter(r -> r.get("종목").equals("AAA")).findFirst().orElseThrow();
+        assertThat(known).containsEntry("평균 매수가", "$40").containsEntry("마지막 가격", "$45 (이전 값)").containsEntry("평가손익률", "+12.5%")
+                .containsEntry("수량", "100주").containsKey("스탑 가격");
+        Map<String, Object> unknown = rows(us, "보유 종목").stream().filter(r -> r.get("종목").equals("NEW")).findFirst().orElseThrow();
+        assertThat(unknown).containsEntry("마지막 가격", "—").containsEntry("평가손익률", "—").containsEntry("평균 매수가", "$1,234.5");
+
+        book("kr_claude", PaperBooks.KIND_CLAUDE, "한국 Claude 계좌1", Book.MARKET_KR, PaperBooks.ACTIVE);
+        store.upsertPosition(new Position("kr_claude", "005930", 20, 71_200, FRI, FRI_CLOSE, 72_000, FRI_CLOSE, 70_000.0, FRI_CLOSE, false, FRI, 71_200, null));
+        AskSource kr = ask.holdings("KR").get(0);
+        assertThat(kr.title()).as("이름에 시장이 있으면 되풀이하지 않음").isEqualTo("한국 Claude 계좌1 보유와 스탑");
+        assertThat(kr.body()).containsEntry("현금", "55,000.5원");
+        assertThat(rows(kr, "보유 종목").get(0)).containsEntry("종목", "가상전자(005930)").containsEntry("평균 매수가", "71,200원").containsEntry("평가손익률", "-1.69%");
+
+        assertThat(ask.heldNames("KR")).containsExactly(Map.entry("005930", "가상전자"));
+        assertThat(ask.heldNames("US")).containsOnlyKeys("AAA", "NEW").containsEntry("AAA", "AAA");
+    }
+
+    @Test
+    @DisplayName("조건: 보유 논거와 결정 때의 값을 싣고, 종목을 붙인 조건을 두 번 적지 않으며, 규칙 계좌에는 없다")
+    void conditionsFromThePacket() throws IOException {
+        book("rules", PaperBooks.KIND_RULES, "규칙 계좌", Book.MARKET_US, PaperBooks.ACTIVE);
+        decide("rules", MON, RuleBookService.SCHEDULED, "2026-10-27T00:00:00Z", "NO_TRADE", "{}", golden("packet-us-ft-claude-continuity-scheduled.json"));
+        decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE",
+                "{\"exposurePlan\":\"나눠서\",\"conditions\":[{\"metric\":\"us10y\",\"op\":\"ABOVE\",\"level\":4.75,\"then\":\"줄임\",\"ticker\":null}]}",
+                golden("packet-us-ft-claude-continuity-scheduled.json"));
+
+        AskSource source = ask.conditions("US").get(0);
+
+        assertThat(ask.conditions("US")).hasSize(1);
+        assertThat(source.aiWritten()).isTrue();
+        assertThat(rows(source, "보유 종목의 논거")).containsExactly(Map.of("종목", "BBB", "산 결정의 기준일", "2026-10-23", "논거", "현금흐름 무결성",
+                "무효화 조건", "유가 급락 시 논거 폐기"));
+        assertThat(rows(source, "보유 종목의 조건")).hasSize(2).last().satisfies(row -> assertThat(row).containsEntry("조건", "brent 90 아래")
+                .containsEntry("결정 때 값", "82.5").containsEntry("충족 여부", "충족"));
+        assertThat(rows(source, "앞 결정에서 이어받은 조건")).extracting(row -> row.get("조건") + " " + row.get("결정 때 값") + " " + row.get("충족 여부"))
+                .containsExactly("us10y 5 위 5.05 충족", "cpi 3 위 — 평가 불가");
+        assertThat(rows(source, "이번 결정이 새로 남긴 조건").get(0)).containsEntry("조건", "us10y 4.75 위").doesNotContainKey("결정 때 값");
+        assertThat(source.body()).containsEntry("노출을 바꿀 계획", "나눠서");
+        assertThat(source.body().get("참고").toString()).contains("2026-10-27 22:46 KST");
+    }
+
+    @Test
+    @DisplayName("조건의 외국인 순매수만 억 원을 붙인다 — 다른 값의 단위는 짐작하지 않는다")
+    void onlyForeignNetHasAKnownUnit() {
+        book("kr_claude", PaperBooks.KIND_CLAUDE, "한국 Claude 계좌1", Book.MARKET_KR, PaperBooks.ACTIVE);
+        decide("kr_claude", KR_THU, RuleBookService.SCHEDULED, "2026-10-29T13:30:00Z", "NO_TRADE", "{}", json("""
+                {"10b_carried":{"conditions":[
+                  {"metric":"kospiForeignNet5","op":"BELOW","level":-12345,"then":"줄임","ticker":null,"current":-8000.5,"status":"미충족"},
+                  {"metric":"usdkrw","op":"ABOVE","level":1360,"then":"현금","ticker":null,"current":1364,"status":"충족"}]}}"""));
+        AskSource source = ask.conditions("KR").get(0);
+        assertThat(source.title()).contains("기준일 2026-10-29");
+        assertThat(rows(source, "앞 결정에서 이어받은 조건")).extracting(row -> row.get("조건") + " / " + row.get("결정 때 값"))
+                .containsExactly("kospiForeignNet5 -12,345억 원 아래 / -8,000.5억 원", "usdkrw 1,360 위 / 1,364");
+    }
+
+    @Test
+    @DisplayName("한국 결정의 겨눈 세션은 휴장을 건너뛴 다음 거래일이고, 휴일을 모르는 해는 기준일로 적는다")
+    void targetSessionFollowsTheKoreanCalendar() {
+        book("kr_claude", PaperBooks.KIND_CLAUDE, "한국 Claude 계좌1", Book.MARKET_KR, PaperBooks.ACTIVE);
+        decide("kr_claude", LocalDate.of(2026, 12, 24), RuleBookService.SCHEDULED, "2026-12-27T22:50:00Z", "NO_TRADE", "{}", null);
+        assertThat(ask.decisions("KR").get(0).title()).as("12-25 성탄절과 주말").isEqualTo("한국 Claude 계좌1 정기 결정 · 2026-12-28 세션");
+        assertThat(ask.decisions("KR").get(0).asOf()).isEqualTo(Instant.parse("2026-12-27T22:50:00Z"));
+
+        KrFixtures.stubHolidays(reader, null);
+        AskSource unknown = ask.decisions("KR").get(0);
+        assertThat(unknown.title()).isEqualTo("한국 Claude 계좌1 정기 결정 · 기준일 2026-12-24");
+        assertThat(unknown.body()).doesNotContainKey("겨눈 세션");
+    }
+
+    @Test
+    @DisplayName("복기: 더 나중에 실패한 주가 있어도 정상으로 끝난 가장 최근 주를 싣는다")
+    void latestGoodReview() {
+        review(LocalDate.of(2026, 10, 16), Review.OK, "{\"recurringErrors\":[\"오래된 것\"]}");
+        review(FRI, Review.OK, "{\"recurringErrors\":[\"늦은 매도\"],\"keep\":[],\"watchItems\":[\"금리\"],\"verdicts\":[]}");
+        review(LocalDate.of(2026, 10, 30), "API_ERROR", null);
+
+        AskSource source = ask.review("US").orElseThrow();
+
+        assertThat(source.key()).isEqualTo("review:US");
+        assertThat(source.aiWritten()).isTrue();
+        assertThat(source.body()).containsEntry("복기한 주의 마지막 거래일", "2026-10-23").containsEntry("반복된 오류", List.of("늦은 매도"))
+                .containsEntry("지킬 것", "없음").containsEntry("지켜볼 것", List.of("금리"));
+        assertThat(ask.review("KR")).isEmpty();
+    }
+
+    private void review(LocalDate week, String status, String response) {
+        store.insertReviewIfAbsent(new Review(week, 1, json("{}"), "{}", response == null ? null : json(response), null, "m", null, status, null, null, 1, 0, NOW,
+                Book.MARKET_US));
+    }
+
+    @Test
+    @DisplayName("브리핑: 사실과 AI 해석을 따로 싣고, 사실에 섞인 결정 요약·조건(모델의 글)은 뺀다. 보낸 글은 고치지 않고 그대로 준다")
+    void briefingIsSplitByAuthor() {
+        JsonNode facts = json("""
+                {"market":"US","session":"2026-10-26","closeKst":"2026-10-27 05:00 KST","macro":[{"key":"vix","name":"가상지수","price":17.25,"pct":-3.4},
+                  {"key":"x","name":"빈 값","price":null,"pct":null}],
+                 "books":[{"code":"claude","label":"Claude 계좌1","nav":100234.56,"navDate":"2026-10-26","dayPct":0.42,"exposurePct":45.1,
+                   "positions":[{"ticker":"AAA","weightPct":4.5,"unrealizedPct":12.5}],"fills":[],"pending":[],
+                   "decisions":[{"summary":"결정요약표식"}],"conditions":[{"metric":"us10y","then":"조건표식"}]}],"notes":[]}""");
+        when(briefings.latest("US")).thenReturn(Optional.of(new BriefingStore.Row("US", MON, "SENT", facts,
+                json("{\"headline\":\"한 줄\",\"reading\":\"해석\",\"accounts\":\"계좌 글\",\"tomorrow\":[\"볼 것\"],\"strategy\":\"\",\"caveats\":\"한계\"}"),
+                "<b>보낸 글</b>", "m", null, null, NOW, NOW)));
+
+        List<AskSource> found = ask.briefing("US");
+
+        assertThat(found).extracting(AskSource::key).containsExactly("briefing:US:facts", "briefing:US:response");
+        assertThat(found).extracting(AskSource::aiWritten).containsExactly(false, true);
+        assertThat(found.get(0).body().toString()).contains("가상지수 17.25 (전일 대비 -3.4%)").contains("빈 값 —").contains("$100,234.56 (2026-10-26 기준)")
+                .contains("+0.42%").contains("AAA 비중 4.5% 평가손익률 +12.5%").doesNotContain("결정요약표식", "조건표식");
+        assertThat(found.get(1).body()).containsEntry("해석", "해석").containsEntry("다음 거래일에 볼 것", List.of("볼 것")).doesNotContainKey("전략 의견");
+        assertThat(ask.briefingMessage("US")).contains("<b>보낸 글</b>");
+    }
+
+    @Test
+    @DisplayName("해석을 만들지 못한 브리핑은 사실 하나뿐이고, 보낸 글이 없으면 빈 값이다")
+    void factsOnlyBriefing() {
+        when(briefings.latest("US")).thenReturn(Optional.of(new BriefingStore.Row("US", MON, "FACTS_ONLY", json("{\"session\":\"2026-10-26\"}"), null, null,
+                null, null, "오류글표식", NOW, null)));
+        assertThat(ask.briefing("US")).singleElement().satisfies(s -> assertThat(s.body().toString()).contains("시장 값=없음").doesNotContain("오류글표식"));
+        assertThat(ask.briefingMessage("US")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("텔레그램 명령의 자료: 대기 주문만, 최근 체결, 정기 작업의 상태")
+    void commandSources() {
+        assertThat(ask.orders("US").get(0).body()).containsEntry("대기 주문", "없음");
+        assertThat(ask.fills("US").get(0).body()).containsEntry("최근 체결", "없음");
+        long filled = store.insertOrder(order("claude", null, "AAA", "BUY", 12, null, "CLAUDE", "FILLED", null, null, MON));
+        store.insertOrder(order("claude", null, "BBB", "BUY", null, 5.0, "CLAUDE", "PENDING", null, null, MON));
+        store.insertFill(new Fill(0, filled, "claude", "AAA", "BUY", 12, 45.25, 45.2, 10, 543, NOW, TUE, "t", false, NOW, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO));
+
+        assertThat(rows(ask.orders("US").get(0), "대기 주문")).singleElement()
+                .satisfies(row -> assertThat(row).containsEntry("종목", "BBB").containsEntry("상태", "대기").containsEntry("만료일", "2026-11-02"));
+        AskSource fills = ask.fills("US").get(0);
+        assertThat(fills.asOf()).isEqualTo(NOW);
+        assertThat(rows(fills, "최근 체결")).containsExactly(Map.of("종목", "AAA", "구분", "매수", "수량", "12주", "체결가", "$45.25",
+                "체결 시각", "2026-10-28 00:00 KST"));
+
+        AskSource status = ask.status("US").orElseThrow();
+        assertThat(status.key()).isEqualTo("status:US");
+        assertThat(status.body()).containsEntry("정기 작업", "켜짐").containsEntry("가격 수집 시각", "—").containsKey("오늘 AI 호출");
+    }
+
+    @Test
+    @DisplayName("모든 자료의 값은 글·글의 목록·칸이 글인 줄의 목록뿐이다 — 텔레그램과 프롬프트가 같은 규칙으로 그린다")
+    void bodiesAreTextOnly() throws IOException {
+        manualRejectedAndStops();
+        store.upsertPosition(new Position("claude", "AAA", 100, 40, FRI, FRI_CLOSE, 48, FRI_CLOSE, 45.0, FRI_CLOSE, true, FRI, 40, null));
+        List<AskSource> all = new ArrayList<>(ask.decisions("US"));
+        all.addAll(ask.intraday("US"));
+        all.addAll(ask.holdings("US"));
+        all.addAll(ask.orders("US"));
+        all.addAll(ask.fills("US"));
+        ask.status("US").ifPresent(all::add);
+        assertThat(all).hasSize(6).allSatisfy(source -> source.body().values().forEach(PaperAskReaderTest::textOnly));
+    }
+
+    private static void textOnly(Object value) {
+        if (value instanceof List<?> list) {
+            assertThat(list).isNotEmpty();
+            list.forEach(row -> {
+                if (row instanceof Map<?, ?> cells) {
+                    assertThat(cells.values()).allSatisfy(cell -> assertThat(cell).isInstanceOf(String.class));
+                } else {
+                    assertThat(row).isInstanceOf(String.class);
+                }
+            });
+        } else {
+            assertThat(value).isInstanceOf(String.class);
         }
     }
 }
