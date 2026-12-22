@@ -715,6 +715,32 @@ class ApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("금리 경로(ADR 0061): 회원은 403(required=OWNER), 운영자는 저장본이 없어도 200 available:false, 있으면 저장본의 칸 그대로(가격은 지어낸 값)")
+    void ratePathIsOwnerOnlyAndReadsTheStore() {
+        HttpHeaders member = new HttpHeaders();
+        member.add(HttpHeaders.COOKIE, login(MEMBER, "test-password"));
+        ResponseEntity<JsonNode> denied = rest.exchange(url("/api/macro/rate-path"), HttpMethod.GET, new HttpEntity<>(null, member), JsonNode.class);
+        assertThat(denied.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(denied.getBody().path("required").asString()).isEqualTo("OWNER");
+
+        JsonNode empty = authorizedGet("/api/macro/rate-path");
+        assertThat(empty.path("available").asBoolean(true)).isFalse();
+        assertThat(empty.path("reason").asString()).isNotBlank();
+
+        insertSnapshot(Datasets.SNAP_FED_FUNDS_FUTURES, """
+                {"contract": 1, "source": "Yahoo Finance", "session": "2026-12-21",
+                 "policy": {"targetLow": 1.0, "targetHigh": 1.25, "targetAsOf": "2026-12-21", "effr": null, "effrAsOf": null},
+                 "months": [{"month": "2026-12", "symbol": "ZQZ26.CBT", "price": 98.86, "impliedRate": 1.14, "impliedRateWeekAgo": null,
+                             "meetings": ["2026-12-09"]}]}
+                """);
+        JsonNode body = authorizedGet("/api/macro/rate-path");
+        assertThat(body.path("available").asBoolean()).isTrue();
+        assertThat(body.path("collectedAtKst").asString()).isNotBlank();
+        assertThat(body.path("months").get(0).path("impliedRate").asDouble()).isEqualTo(1.14);
+        assertThat(body.path("policy").get("effr").isNull()).as("모르는 값은 칸을 빼지 않고 null").isTrue();
+    }
+
+    @Test
     @DisplayName("추정치 KRX 저장본은 isEstimated로 표시된다")
     void estimatedKrxSnapshotIsFlagged() {
         insertSnapshot(Datasets.SNAP_KRX_FUTURES, """
