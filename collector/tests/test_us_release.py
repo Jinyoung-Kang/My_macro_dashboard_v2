@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app import catalog, tasks
+from app.fetch import ladder
 from app.fetch import state as polite_state
 from app.services import us_consensus as svc
 from app.tasks import flex
@@ -313,3 +314,60 @@ def test_다시_묻기가_새_실제치를_더하지_못하면_받은_시각을_
     assert today["fetchedAt"] == first_fetched, "앞서 받은 고용 실제치의 받은 시각 그대로"
     assert next(row for row in today["rows"] if row["name"] == "Nonfarm Payrolls")["actualText"] == "1.5%"
 
+
+# ==============================================================================
+# 출처가 거부해 호스트가 닫혔을 때(QA-1109 — 차단 통과 계층)
+# ==============================================================================
+def _rejected(until: datetime | None, *, sent: bool) -> svc.ConsensusFetchError:
+    cause = ladder.FetchRejected(polite_state.Closed(svc.HOST, "HTTP 429(계층 impersonate)", until, until is None), sent=sent)
+    error = svc.ConsensusFetchError(str(cause))
+    error.__cause__ = cause
+    return error
+
+
+def test_거부당하면_닫힘이_풀린_뒤에_두_번째로_묻는다(store, nasdaq, clock):
+    _consensus(store, [_row("GDP", "08:30")])
+    with pytest.raises(EmptyResult):
+        task.task_us_consensus_release()
+    until = _et(CPI_DAY, 9, 20)
+    nasdaq.error = _rejected(until, sent=True)
+    with pytest.raises(EmptyResult, match="거부됨"):
+        _run_until_request(clock, nasdaq)
+    assert until + timedelta(minutes=1) <= _due() <= until + timedelta(minutes=3), "15~25분 뒤는 아직 닫혀 있음"
+
+    nasdaq.error, nasdaq.rows = None, [_row("GDP", "08:30", actual="4.3%")]
+    assert "실제치 있음" in _run_until_request(clock, nasdaq)
+    assert _status(store)["releaseRefetch"]["slots"]["08:30"] == {"names": ["GDP"], "requests": 2, "filled": True}
+
+
+def test_닫혀_있어_나가지_않은_요청은_시도로_세지_않는다(store, nasdaq, clock):
+    _consensus(store, [_row("GDP", "08:30")])
+    with pytest.raises(EmptyResult):
+        task.task_us_consensus_release()
+    polite_state.set_due_at(task.TV_TASK, _et(CPI_DAY, 12, 0))
+    until = _et(CPI_DAY, 8, 47)
+    nasdaq.error = _rejected(until, sent=False)
+    clock["t"] = _due()
+    ok, detail = tasks.run_task(tasks.TASKS_BY_NAME[task.TASK_NAME])
+    assert ok is False and "묻지 않음(외부 호출 0회)" in detail and "거부됨" not in detail, "거부 이력에 들지 않음"
+    refetch = _status(store)["releaseRefetch"]
+    assert (refetch["nasdaqRequests"], refetch["tvPulls"]) == (0, 1)
+    assert refetch["slots"]["08:30"] == {"names": ["GDP"], "requests": 0, "filled": False}
+    assert _due() > until
+
+    polite_state.set_due_at(task.TV_TASK, _et(CPI_DAY, 12, 0))
+    nasdaq.error, nasdaq.rows = None, [_row("GDP", "08:30")]
+    assert "다시 묻기(08:30)" in _run_until_request(clock, nasdaq), "나간 요청은 이번이 처음이라 한 번 더 남음"
+    refetch = _status(store)["releaseRefetch"]
+    assert (refetch["nasdaqRequests"], refetch["tvPulls"], refetch["slots"]["08:30"]["requests"]) == (1, 1, 1)
+
+
+@pytest.mark.parametrize("until", [None, _et(OTHER_DAY, 1)])
+def test_포기로_닫혔거나_오늘_안에_풀리지_않으면_다음_평일로(store, nasdaq, clock, until):
+    _consensus(store, [_row("GDP", "08:30")])
+    with pytest.raises(EmptyResult):
+        task.task_us_consensus_release()
+    nasdaq.error = _rejected(until, sent=False)
+    with pytest.raises(EmptyResult, match="묻지 않음"):
+        _run_until_request(clock, nasdaq)
+    assert _et(OTHER_DAY, 7, 0) <= _due() <= _et(OTHER_DAY, 7, 20)

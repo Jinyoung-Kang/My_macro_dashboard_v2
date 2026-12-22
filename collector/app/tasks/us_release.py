@@ -19,6 +19,8 @@ flex 그룹 — 미국 경제지표 실제치를 발표 직후에(ADR 0040 단�
   - Nasdaq 추가 요청은 하루(동부) ``NASDAQ_DAILY_CAP``회, TradingView 당기기는 ``TV_DAILY_CAP``회까지. TradingView는 polite 계층의 일정만 당깁니다 —
     하루 예산·닫힘·포기 규칙은 그 태스크가 그대로 지킵니다(운영 서버에서만 — POLITE_FETCH_ENABLED).
   - 그날 남은 발표가 없으면 다음 평일 07:00 ET + 0~20분에 그날 일정을 다시 봅니다(외부 호출 없음).
+  - 출처가 거부해 호스트가 닫혔으면(첫 물러남 30~60분) 풀린 1~3분 뒤에 다시 묻습니다 — 닫힌 동안 나가지 않은 요청은 시도로 세지 않습니다.
+    그날 안에 풀리지 않거나 포기로 닫혔으면 다음 평일로 넘깁니다.
   - Nasdaq은 하루 1회 태스크와 같은 차단 통과 계층 1로 받습니다(services/us_consensus — ADR 0026 덧붙임 2026-12-23). 운영 서버가 아니면
     (``POLITE_FETCH_ENABLED`` 꺼짐) 때가 되어도 묻지 않고 다음 평일로 넘깁니다.
 [저장]
@@ -40,6 +42,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .. import catalog, kst
+from ..fetch import ladder
 from ..fetch import state as polite_state
 from ..services import us_consensus as consensus_service
 from . import flex, polite
@@ -59,6 +62,8 @@ FOMC_TIME = time(14, 0)
 
 AFTER_MINUTES = (2.0, 4.0)
 RETRY_MINUTES = (15.0, 25.0)
+# 닫힌 호스트가 풀린 뒤 다시 묻기까지.
+REOPEN_MINUTES = (1.0, 3.0)
 PLAN_AT = time(7, 0)
 PLAN_JITTER_MINUTES = (0.0, 20.0)
 NASDAQ_DAILY_CAP = consensus_service.RELEASE_DAILY_CAP
@@ -187,6 +192,17 @@ def _next_due(now: datetime, et_day: date, slots: dict[str, list[str]], run_stat
     return min(candidates) if candidates else _next_plan(now)
 
 
+def _retry_at(now: datetime, et_day: date, shut: polite_state.Closed | None) -> datetime:
+    """그 시각을 다시 물을 때 — 15~25분 뒤, 호스트가 닫혔으면 풀린 뒤. 포기로 닫혔거나 오늘(동부)을 넘기면 다음 평일 계획 시각."""
+    at = now + timedelta(minutes=_rng.uniform(*RETRY_MINUTES))
+    if shut is None:
+        return at
+    if shut.until is None:
+        return _next_plan(now)
+    at = max(at, shut.until + timedelta(minutes=_rng.uniform(*REOPEN_MINUTES)))
+    return at if at.astimezone(NEW_YORK).date() == et_day else _next_plan(now)
+
+
 def _pull_tradingview(now: datetime, run_state: dict) -> bool:
     """
     운영 서버면 TradingView 경제 캘린더(polite)의 다음 시각을 지금(Nasdaq 다시 받기 = 발표 + 2~4분) 뒤 1~3분으로 당깁니다 — 발표 약 3~7분 뒤,
@@ -248,7 +264,7 @@ def task_us_consensus_release() -> str:
 
     # 먼저 다음 시각을 적어 둡니다(이 요청 중에 실행이 끊겨도 다음 틱이 곧바로 다시 묻지 않게).
     flex.set_due(TASK_NAME, SCHEDULE_ITEM, now + timedelta(minutes=_rng.uniform(*RETRY_MINUTES)))
-    first_try = [key for key in started if not (run_state["slots"].get(key) or {}).get("requests")]
+    first_try = [key for key in started if key not in run_state["slots"]]
     pulled = _pull_tradingview(now, run_state) if first_try else False
     run_state["nasdaqRequests"] += 1
     for key in started:
@@ -259,9 +275,16 @@ def task_us_consensus_release() -> str:
     stamp = now.isoformat(timespec="seconds")
     try:
         rows = consensus_service.fetch_day(et_day)
-        fetch_error = None
+        fetch_error, shut = None, None
     except (consensus_service.ConsensusFetchError, consensus_service.ConsensusShapeError) as exc:
-        rows, fetch_error = None, str(exc)
+        rows, fetch_error, cause = None, str(exc), exc.__cause__
+        shut = cause.closed if isinstance(cause, ladder.FetchRejected) else None
+        if shut is not None and not cause.sent:
+            # 이미 닫혀 있어 나가지 않은 요청 — 시도로 세지 않고(QA-393과 같은 규칙), 새로 거부당한 것이 아니라 거부 이력에도 들지 않게 적습니다.
+            fetch_error = f"{shut.message()} — 묻지 않음(외부 호출 0회)"
+            run_state["nasdaqRequests"] -= 1
+            for key in started:
+                run_state["slots"][key]["requests"] -= 1
 
     outcome: dict = {}
 
@@ -301,7 +324,7 @@ def task_us_consensus_release() -> str:
             info["filled"] = not missing
             if missing and info["requests"] < SLOT_TRIES and run_state["nasdaqRequests"] < NASDAQ_DAILY_CAP:
                 waiting.append(key)
-        next_at = (now + timedelta(minutes=_rng.uniform(*RETRY_MINUTES))) if waiting else _next_due(now, et_day, slots, run_state)
+        next_at = _retry_at(now, et_day, shut) if waiting else _next_due(now, et_day, slots, run_state)
         flex.set_due(TASK_NAME, SCHEDULE_ITEM, next_at)
         run_state["lastRunAt"] = stamp
         run_state["nextDueAt"] = next_at.isoformat(timespec="seconds")
