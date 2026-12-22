@@ -14,6 +14,7 @@
   배포: Vultr 2026-12-02 04:23 KST `main@77865e73` — 확인(키 이름·참/거짓만, `GET /api/brokerage/account` 시장마다 1회): 두 시장 모두 요약·보유 줄의 `dailyProfitLossPct`가
   일간 손익 ÷ 전일 평가액과 같고 보유 줄 일간 손익의 합이 요약 일간 손익과 같음. 화면의 숫자 확인은 운영자가 직접.
   세 층(수집기·백엔드·화면)이 따르는 응답 계약은 [명세](../specs/2026-11-05-toss-account-readonly.md)입니다. 이 결정은 주문을 열지 않습니다 — 주문(2단계)의 조건은 아래 '2단계 관문'.
+  **덧붙임 — [ADR 0060](0060-ask-account-cards.md)(2026-12-22)**: 결정 9의 분리는 그대로 두고, 웹 문답의 읽기 전용 계좌 카드에 보이는 길을 더함(이 조회 경로와 토스는 부르지 않음, 모델·텔레그램에 보내지 않음).
 - 지키는 방법:
   - `collector/tests/test_toss_account.py`: 공유 `toss` 세션 가드 — 쓰기 경로 6개·다른 호스트·`http://`를 네트워크 전에 `TossReadOnlyViolation`으로 막음(`HTTPAdapter.send` 기록기로
     아무것도 나가지 않았음을 확인), AST 검사(`toss.py`의 유일한 쓰기 호출은 `AUTH_URL` POST, `toss_account.py`에는 쓰기 호출이 없음). 계좌 경로의 401은

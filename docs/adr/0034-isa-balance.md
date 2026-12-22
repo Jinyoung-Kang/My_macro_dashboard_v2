@@ -1,6 +1,7 @@
 # 0034. ISA 계좌를 장부(거래 누적)에서 잔고(현재 상태가 정답)로 — 지시 '확인'이 잔고에 바로 반영
 
 - 상태: 채택 (2026-11-09, 사용자 결정 — 수동 입력 계좌라 시간순 재계산·검사 구조에서 오류가 반복됨(QA-337 등)). 구현은 브랜치 `claude/isa-balance-2026-11`.
+  **덧붙임 — [ADR 0060](0060-ask-account-cards.md)(2026-12-22)**: 웹 문답의 읽기 전용 계좌 카드가 이 잔고와 지시를 보임(직전 종가 기준, 확인·건너뜀은 ISA 탭에서만).
 - 바꾸는 결정: [ADR 0029](0029-isa-manual-account.md) 결정 3(지시대로 자동 기록 + 다르면 장부에서 고침)·결정 1의 알림 시각(밤·아침)과 정본(장부 행 → 잔고 행), [ADR 0033](0033-real-isa-open-offset-and-stops.md)의 ISA 쪽 자동 기록(시각 맞추기·스탑 지시의 1분봉 사다리 자동 기록·종가 어림). 지시 계산([명세](../specs/2026-11-06-isa-manual-account.md) §2 규칙 계좌 목표 맞추기·시각 맞추기·dueOrders 게이트)·장중 스탑 지시 감지·즉시 알림·주문 없음·텔레그램 종목·수량만은 그대로.
 - 지키는 방법: 백엔드 `ManualAccountBalanceTest`(잔고 계산)·`ManualAccountPlannerTest`(음수 현금이면 계산하지 않음·손절 매도만은 평가액 없이 정수 보유 전량)·`ManualAccountServiceDbTest`·`ManualAccountJobDbTest`·`ManualAccountNoticesTest`·`ManualAccountStopStoreDbTest`, `AccessPolicyTest`·`RouteInventoryTest`(경로), 수집기 `test_table_ownership`(새 표), 화면 `isaScreen`·`isa.test`·`isaBoundary`.
 
