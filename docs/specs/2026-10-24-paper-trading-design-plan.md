@@ -454,7 +454,7 @@ decideRules(asOf):
 
 ### 5-1. 호출 방식 (`AiService.structured`, C2·C3)
 
-`MessageCreateParams.builder().model(model).maxTokens(16_000).systemOfTextBlockParams([TextBlockParam(system, cacheControl=ephemeral)]).addUserMessage(packet).outputConfig(OutputConfig.builder().effort(effort).format(JsonOutputFormat(schema)))`. 스키마는 `src/main/resources/paper/*.schema.json`을 Jackson 3로 읽어 키마다 `JsonOutputFormat.Schema.builder().putAdditionalProperty(키, JsonValue.from(값))`으로 넣는다(단계 0 확인). `thinking`·`temperature`·`fallbacks` 없음(D5 자동 전환 없음). 오류 분류는 기존 표. `REFUSAL`은 `stopDetails`. `Usage.cacheReadInputTokens`·`cacheCreationInputTokens` 기록.
+`MessageCreateParams.builder().model(model).maxTokens(16_000).systemOfTextBlockParams([TextBlockParam(system, cacheControl=ephemeral)]).addUserMessage(packet).outputConfig(OutputConfig.builder().effort(effort).format(JsonOutputFormat(schema)))`. 스키마는 `src/main/resources/paper/*.schema.json`을 Jackson 3로 읽어 키마다 `JsonOutputFormat.Schema.builder().putAdditionalProperty(키, JsonValue.from(값))`으로 넣는다(단계 0 확인). `thinking`·`temperature`·`fallbacks` 없음(D5 자동 전환 없음). 오류 분류는 기존 표. `REFUSAL`은 `stopDetails`. `Usage.cacheReadInputTokens`·`cacheCreationInputTokens` 기록. (2026-12-22 QA-1057부터 결정·장중 판단·프레임 제안은 스트리밍 호출 `structuredStreaming`에 출력 32,000토큰 — [결함 기록](../qa/2026-12-22-defects.md))
 
 **스키마 제약은 둘로 나눈다(단계 0).** API는 숫자 `minimum`·`maximum`을 400으로 거절하고, 문자열 `minLength`·`maxLength`·배열 크기 제한도 지원하지 않는다(모든 객체에 `additionalProperties: false` 필요). 그래서 스키마 파일은 전체 제약을 그대로 담고, 보낼 때는 `StructuredSchema.forApi`가 지원하지 않는 키를 걷어 낸다. 응답은 같은 스키마 파일 전체로 `StructuredSchema.validate`가 검사하고(형·enum·const·required·추가 키·범위·길이·개수·pattern), 어기면 C3 "응답 형식 오류"다.
 
