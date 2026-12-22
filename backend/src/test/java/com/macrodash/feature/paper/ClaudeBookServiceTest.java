@@ -19,7 +19,6 @@ import com.macrodash.support.InvalidRequestException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -521,7 +520,6 @@ class ClaudeBookServiceTest {
     }
 
     @Test
-    @Disabled("QA-1058 수정 전 — 이어 붙인 글을 JSON으로 읽지 못해 FORMAT_ERROR로 끝나고 다시 부르지 않음")
     @DisplayName("QA-1058: 답 앞의 텍스트 블록에 쓰다 만 JSON이 온 응답(Sonnet 5.6부터)도 결정으로 읽는다 — OK, 통과 주문은 대기로")
     void unfinishedJsonBeforeTheAnswerDoesNotDropTheDecision() throws Exception {
         activeWithHolding();

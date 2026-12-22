@@ -6,7 +6,6 @@ import ch.qos.logback.core.read.ListAppender;
 import com.macrodash.ClaudeSse;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -290,7 +289,6 @@ class AiServiceStructuredTest {
     private static final String UNFINISHED = "{\"schemaVersion\":2,\"stance\":\"RISK_OFF\",\"orders\":[{\"ticker\":\"SP";
 
     @Test
-    @Disabled("QA-1058 수정 전 — 텍스트 블록을 모두 이어 붙여, 앞 블록의 쓰다 만 JSON이 답 앞에 붙음")
     @DisplayName("QA-1058: 앞 텍스트 블록에 쓰다 만 JSON이 와도 답은 마지막 텍스트 블록의 JSON이다 — 스트리밍도 같다")
     void readsTheAnswerFromTheLastTextBlock() throws Exception {
         String base = startServer(200, message(textBlocks(UNFINISHED, ANSWER), "end_turn", "", USAGE));
@@ -305,6 +303,26 @@ class AiServiceStructuredTest {
             assertThat(result.outputTokens()).as("토큰은 응답 전체의 값 그대로").isEqualTo(3_100L);
         }
         assertThat(hits.get()).as("경로마다 한 번씩 — 다시 부르지 않음").isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("QA-1058: 앞 텍스트 블록을 답으로 읽지 않았다는 사실은 로그에 남긴다 — 블록 수와 글자 수만, 내용은 없음. 블록이 하나면 남기지 않는다")
+    void skippedEarlierTextIsLoggedWithoutItsContent() throws Exception {
+        appender.start();
+        logger.addAppender(appender);
+        String base = startServer(200, message(textBlock(ANSWER), "end_turn", "", USAGE));
+        service(base, KEY).structured(MODEL, "프레임", "패킷", schema(), "high", 60);
+        assertThat(appender.list).as("블록이 하나인 보통 응답").isEmpty();
+        stop();
+
+        appender.start();
+        logger.addAppender(appender);
+        base = startServer(200, message(textBlocks(UNFINISHED, ANSWER), "end_turn", "", USAGE));
+        service(base, KEY).structured(MODEL, "프레임", "패킷", schema(), "high", 60);
+
+        assertThat(appender.list).singleElement().satisfies(event -> assertThat(event.getFormattedMessage())
+                .contains(MODEL, "텍스트 블록 2개", "앞 글 " + UNFINISHED.length() + "자", "답 " + ANSWER.length() + "자")
+                .doesNotContain("RISK_OFF", "RISK_ON", "schemaVersion"));
     }
 
     @Test

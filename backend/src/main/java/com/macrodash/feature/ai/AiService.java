@@ -21,6 +21,7 @@ import com.anthropic.models.messages.MessageDeltaUsage;
 import com.anthropic.models.messages.OutputConfig;
 import com.anthropic.models.messages.RawMessageStreamEvent;
 import com.anthropic.models.messages.StopReason;
+import com.anthropic.models.messages.TextBlock;
 import com.anthropic.models.messages.TextBlockParam;
 import com.anthropic.models.messages.Usage;
 import org.slf4j.Logger;
@@ -975,8 +976,8 @@ public class AiService {
      * 모의 매매 Claude 책의 결과 한 건(설계 §5-1, 명세 C2·C3·C7).
      *
      * @param ok               응답 텍스트를 받았고 거절·잘림이 아님. 텍스트가 스키마에 맞는지는 부른 쪽이 검사합니다(D26)
-     * @param text             응답의 텍스트 블록을 이어 붙인 것(사고 블록 제외). 받은 것이 없으면 null — 실패여도 받은 텍스트는
-     *                         남깁니다(출력 한도로 잘린 JSON 등, 결정 기록의 원문용)
+     * @param text             성공이면 답 — 마지막 텍스트 블록({@link #answerOf}, QA-1058). 실패면 받은 텍스트 블록을 모두 이어 붙인 것
+     *                         (출력 한도로 잘린 JSON 등, 결정 기록의 원문용)이고 받은 것이 없으면 null. 사고 블록은 어느 쪽에도 없음
      * @param stopReason       API의 {@code stop_reason} 원문(예: end_turn·refusal·max_tokens). 응답이 없으면 null
      * @param errorKind        NOT_ALLOWED · NO_KEY · UNAUTHORIZED · FORBIDDEN · NOT_FOUND · RATE_LIMIT · HTTP · IO · TIMEOUT · SCHEMA ·
      *                         REFUSAL · EMPTY · MAX_TOKENS. 성공이면 null. NOT_ALLOWED·NO_KEY는 요청을 보내지 않은 것
@@ -1162,8 +1163,8 @@ public class AiService {
 
             StopReason stop = message.stopReason().orElse(null);
             String stopText = stop == null ? null : stop.asString();
-            String text = textOf(message);
-            String kept = text.isBlank() ? null : text;
+            String received = textOf(message);
+            String kept = received.isBlank() ? null : received;
             Long[] usage = usageOf(message);
 
             String kind = null;
@@ -1185,7 +1186,9 @@ public class AiService {
                 kind = "EMPTY";
                 error = "응답 텍스트 추출 실패 (stop_reason=" + stopText + ")";
             }
-            if (kind != null) {
+            if (kind == null) {
+                kept = answerOf(message, model);
+            } else {
                 log.warn("Claude 구조화 출력 실패 ({}): {} — {}", model, kind, error);
             }
             return new StructuredResult(kind == null, kept, stopText, kind, error, true,
@@ -1315,11 +1318,30 @@ public class AiService {
         return out;
     }
 
-    /** 응답의 텍스트 블록만 순서대로 이어 붙입니다(사고 블록은 건너뜀). */
+    /** 응답의 텍스트 블록만 순서대로 이어 붙입니다(사고 블록은 건너뜀) — 자유 글 리포트의 답과, 실패한 구조화 출력의 기록용 원문. */
     private static String textOf(Message message) {
         StringBuilder text = new StringBuilder();
         message.content().forEach(block -> block.text().ifPresent(t -> text.append(t.text())));
         return text.toString();
+    }
+
+    /**
+     * 구조화 출력의 답(JSON) — 비지 않은 <b>마지막</b> 텍스트 블록만 읽습니다(QA-1058). Sonnet 5.6·Opus 5.6부터 앞 텍스트 블록에 쓰다 만 JSON이 올 수
+     * 있어(공식 마이그레이션 안내서), 이어 붙이면 JSON으로 읽지 못합니다. 읽은 답이 스키마에 맞는지는 부른 쪽이 검사합니다(D26).
+     *
+     * <p>앞 블록의 글은 결정 기록의 원문에 남지 않으므로, 그런 응답이 왔다는 사실은 로그에 남깁니다(블록 수와 글자 수만 — 내용은 적지 않음).
+     *
+     * @param message 비지 않은 텍스트 블록이 하나는 있는 응답(없으면 부르는 쪽이 먼저 {@code EMPTY}로 나눔)
+     */
+    private static String answerOf(Message message, String model) {
+        List<String> texts = message.content().stream().flatMap(block -> block.text().stream()).map(TextBlock::text)
+                .filter(text -> !text.isBlank()).toList();
+        String answer = texts.getLast();
+        if (texts.size() > 1) {
+            log.warn("Claude 구조화 출력 ({}): 텍스트 블록 {}개 가운데 마지막 것만 답으로 읽습니다 — 앞 글 {}자, 답 {}자", model, texts.size(),
+                    texts.stream().mapToInt(String::length).sum() - answer.length(), answer.length());
+        }
+        return answer;
     }
 
     /** 하나뿐인 Claude 클라이언트. 기본 대기 한도는 설정값(timeoutSeconds)이고, 호출마다 요청 옵션의 한도가 덮어씁니다. */
