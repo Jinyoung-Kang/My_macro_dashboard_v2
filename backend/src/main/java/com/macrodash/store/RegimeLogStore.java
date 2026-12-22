@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.TreeMap;
 
 /**
  * 국면 판정 라이브 기록({@code regime_log}) — 백엔드가 쓰는 테이블(ADR 0008).
@@ -86,6 +87,26 @@ public class RegimeLogStore {
     public long count() {
         Long count = jdbc.queryForObject("SELECT COUNT(*) FROM regime_log", Long.class);
         return count == null ? 0 : count;
+    }
+
+    /** 입력들의 기준일을 이름 순으로 이은 문자열(예: "hy=2026-10-08;nfci=2026-10-03"). 하나도 없으면 null. */
+    public static String inputStamp(JsonNode inputs) {
+        if (inputs == null || !inputs.isObject()) {
+            return null;
+        }
+        TreeMap<String, String> asOf = new TreeMap<>();
+        inputs.properties().forEach(entry -> {
+            JsonNode date = entry.getValue().get("asOf");
+            if (date != null && !date.isNull()) {
+                asOf.put(entry.getKey(), date.asString(""));
+            }
+        });
+        if (asOf.isEmpty()) {
+            return null;
+        }
+        StringBuilder out = new StringBuilder();
+        asOf.forEach((key, date) -> out.append(key).append('=').append(date).append(';'));
+        return out.toString();
     }
 
     private RowMapper<Entry> mapper() {
