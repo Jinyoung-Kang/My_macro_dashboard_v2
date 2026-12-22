@@ -64,6 +64,15 @@ export interface SeriesRef {
   isEstimated?: boolean;
 }
 
+/** 상관계수의 95% 구간(변화끼리만). effectiveSamples는 자기상관·변동성 몰림만큼 줄인 표본 수입니다. */
+export interface CorrelationInterval {
+  level: number;
+  low: number;
+  high: number;
+  effectiveSamples: number;
+  includesZero: boolean;
+}
+
 export interface CorrelationResponse {
   available: boolean;
   message?: string;
@@ -73,6 +82,9 @@ export interface CorrelationResponse {
   window: number;
   /** 전체 구간 상관계수. 계산할 수 없으면 null입니다(0이 아닙니다). */
   overall: number | null;
+  /** 내지 못했으면 null이고 사유는 intervalReason. 계산하기 전에 돌아온 응답에는 칸이 없습니다. */
+  interval?: CorrelationInterval | null;
+  intervalReason?: string | null;
   samples: number;
   firstDate?: string | null;
   lastDate?: string | null;

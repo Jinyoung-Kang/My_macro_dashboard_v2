@@ -208,6 +208,43 @@ describe("상관 화면의 칸 틀", () => {
     expect(within(pair).queryAllByRole("link")).toHaveLength(0);
   });
 
+  it("상관계수의 95% 구간은 '비교' 목록 한 줄 — 바깥쪽으로 맞춘 두 끝과 유효 표본, 0이 들어 있으면 타일이 방향을 말하지 않는다 (ADR 0062)", async () => {
+    const compare = async () => {
+      await screen.findByRole("region", { name: "상관 요약" });
+      return screen.getByRole("region", { name: "비교" });
+    };
+    const interval = { level: 95, low: -0.3127, high: -0.1411, effectiveSamples: 412.6, includesZero: false };
+    reads[CORRELATION] = correlation({ interval, intervalReason: null });
+    const { unmount } = render(<CorrelationPage />);
+    expect(propertyValue(await compare(), "95% 구간").textContent).toBe("−0.32 ~ −0.14상관계수의 오차 범위 — 유효 표본 412개(표본 496개)로 쟀습니다.");
+    expect(within(await coefficientTile()).getByText("약하게 반대 방향으로 움직였습니다.")).toBeTruthy();
+    // 타일 수는 그대로, 참값이 그 안에 있을 확률이라고 쓰지 않습니다.
+    expect(within(screen.getByRole("region", { name: "상관 요약" })).getAllByRole("group")).toHaveLength(2);
+    expect(document.body.textContent).not.toContain("확률");
+    unmount();
+
+    reads[CORRELATION] = correlation({ interval: { ...interval, high: 0.004, includesZero: true }, intervalReason: null });
+    const second = render(<CorrelationPage />);
+    expect(propertyValue(await compare(), "95% 구간").textContent).toContain("−0.32 ~ 0.01");
+    const tile = await coefficientTile();
+    expect(within(tile).getByText("95% 구간에 0이 들어 있어 방향을 말하기 어렵습니다.")).toBeTruthy();
+    expect(tile.textContent).not.toContain("반대 방향");
+    second.unmount();
+
+    // 내지 못했으면 —와 사유, 칸이 없는 옛 응답이면 줄도 없이 지금과 같음.
+    reads[CORRELATION] = correlation({ interval: null, intervalReason: "표본이 30개보다 적어 구간을 내지 않습니다." });
+    const third = render(<CorrelationPage />);
+    const empty = propertyValue(await compare(), "95% 구간");
+    expect(empty.textContent).toContain("—");
+    expect(within(empty).getByText("표본이 30개보다 적어 구간을 내지 않습니다.")).toBeTruthy();
+    third.unmount();
+
+    reads[CORRELATION] = correlation();
+    render(<CorrelationPage />);
+    expect(within(await compare()).queryByText("95% 구간")).toBeNull();
+    expect(within(await coefficientTile()).getByText("약하게 반대 방향으로 움직였습니다.")).toBeTruthy();
+  });
+
   it("계산하지 못한 쌍도 계열 목록의 정의로 고른 쌍을 보인다", async () => {
     reads[SERIES] = CATALOG;
     reads[CORRELATION] = { available: false, message: "표본이 부족합니다.", mode: "change", window: 60, overall: null, samples: 0 };

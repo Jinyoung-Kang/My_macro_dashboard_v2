@@ -17,7 +17,7 @@ import {
 import { StatusText } from "@/components/ui/icons";
 import { firstLoadPending, useApi } from "@/hooks/useApi";
 import { EMPTY, formatNumber, withMinusSign } from "@/lib/format";
-import { correlationEstimated, correlationStrength } from "@/lib/correlation";
+import { correlationEstimated, correlationReading, intervalText } from "@/lib/correlation";
 import type { CorrelationResponse, SeriesRef } from "@/lib/types";
 import { endpoints } from "@/lib/endpoints";
 import { EventReactionSection } from "./EventReactionSection";
@@ -74,6 +74,20 @@ function seriesItems(ref: SeriesRef | null): PropertyItem[] {
   ];
 }
 
+/** 상관계수의 95% 구간 한 줄 — 내지 못했으면 —와 사유, 칸이 없는 응답(계산하기 전에 돌아온 것)이면 줄도 없습니다. */
+function intervalItems(data: CorrelationResponse): PropertyItem[] {
+  if (data.interval === undefined) return [];
+  const interval = data.interval;
+  return [
+    {
+      label: "95% 구간",
+      value: interval && intervalText(interval),
+      emptyReason: data.intervalReason,
+      note: interval && `상관계수의 오차 범위 — 유효 표본 ${Math.floor(interval.effectiveSamples).toLocaleString("ko-KR")}개(표본 ${data.samples.toLocaleString("ko-KR")}개)로 쟀습니다.`,
+    },
+  ];
+}
+
 /**
  * 지표 상관관계.
  *
@@ -126,7 +140,7 @@ export default function CorrelationPage() {
           label: `상관계수 (${mode === "change" ? "변화" : "수준"})`,
           // 소수 셋째 자리, 음수는 −(U+2212). 등락이 아니라 계수라 + 부호·등락 색을 붙이지 않습니다.
           value: data.overall === null ? null : withMinusSign(formatNumber(data.overall, 3)),
-          note: correlationStrength(data.overall),
+          note: correlationReading(data.overall, data.interval),
           // 두 계열 가운데 하나라도 추정치면 상관계수도 추정치입니다 — 배지를 늘 보입니다(QA-634).
           isEstimated: correlationEstimated(data),
         },
@@ -202,6 +216,7 @@ export default function CorrelationPage() {
                   { label: "롤링 창", value: `${data?.window ?? window} 관측` },
                   { label: "조회 기간", value: `최근 ${years}년` },
                   { label: "계산 기간", value: period, note: "두 지표가 모두 값을 가진 날짜만 표본으로 셉니다." },
+                  ...(data ? intervalItems(data) : []),
                 ]}
               />
             </div>

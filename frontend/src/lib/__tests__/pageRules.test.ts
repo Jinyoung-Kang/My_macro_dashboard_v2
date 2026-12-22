@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { visualWidth } from "@/lib/chartAxis";
 import { consensusBars, securityNote } from "@/lib/consensus";
-import { correlationStrength } from "@/lib/correlation";
+import { correlationReading, correlationStrength, intervalText } from "@/lib/correlation";
 import { stanceText, streakText } from "@/lib/flows";
 import { liquidityChartSeries } from "@/lib/liquidity";
 import { sortBySourceOrder, sourceLabel, splitFundamentals, historySelection } from "@/lib/radar";
@@ -60,6 +60,22 @@ describe("correlation", () => {
     expect(correlationStrength(-0.35)).toBe("약하게 반대 방향으로 움직였습니다.");
     expect(correlationStrength(0.5)).toBe("어느 정도 같은 방향으로 움직였습니다.");
     expect(correlationStrength(0.9)).toBe("뚜렷하게 같은 방향으로 움직였습니다.");
+  });
+
+  it("구간에 0이 들어 있으면 방향을 말하지 않고, 아니면(구간이 없을 때도) 세기와 방향 그대로", () => {
+    const interval = { level: 95, low: -0.41, high: 0.02, effectiveSamples: 40, includesZero: true };
+    expect(correlationReading(-0.21, interval)).toBe("95% 구간에 0이 들어 있어 방향을 말하기 어렵습니다.");
+    expect(correlationReading(-0.21, { ...interval, high: -0.02, includesZero: false })).toBe("약하게 반대 방향으로 움직였습니다.");
+    expect(correlationReading(-0.21, null)).toBe("약하게 반대 방향으로 움직였습니다.");
+    expect(correlationReading(-0.21, undefined)).toBe("약하게 반대 방향으로 움직였습니다.");
+  });
+
+  it("구간의 두 끝은 바깥쪽으로 맞춘다 — 0을 살짝 지나는 끝이 0.00으로 가려지지 않게, 음수는 −(U+2212)", () => {
+    expect(intervalText({ low: -0.3127, high: -0.1411 })).toBe("−0.32 ~ −0.14");
+    expect(intervalText({ low: -0.004, high: 0.1201 })).toBe("−0.01 ~ 0.13");
+    expect(intervalText({ low: -0.1201, high: 0.004 })).toBe("−0.13 ~ 0.01");
+    expect(intervalText({ low: -0.5012, high: -0.004 })).toBe("−0.51 ~ 0.00");
+    expect(intervalText({ low: 0.9871, high: 0.9991 })).toBe("0.98 ~ 1.00");
   });
 });
 

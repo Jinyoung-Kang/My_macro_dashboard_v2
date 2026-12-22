@@ -2,6 +2,7 @@ package com.macrodash.feature.insight;
 
 import com.macrodash.Kst;
 import com.macrodash.analytics.Correlation;
+import com.macrodash.analytics.CorrelationInterval;
 import com.macrodash.analytics.Regime;
 import com.macrodash.analytics.SeriesMath;
 import com.macrodash.read.StoreReader;
@@ -174,6 +175,9 @@ public class AnalyticsService {
 
         out.put("available", overall != null);
         out.put("overall", overall);
+        CorrelationInterval.Result interval = CorrelationInterval.of(used.x(), used.y(), asChange);
+        out.put("interval", intervalMap(interval.interval()));
+        out.put("intervalReason", interval.reason());
         out.put("samples", used.size());
         out.put("rolling", rollingPoints);
         out.put("scatter", scatter);
@@ -198,6 +202,20 @@ public class AnalyticsService {
         }
         notes.add("상관은 같이 움직였다는 뜻일 뿐, 어느 쪽이 원인인지는 말해 주지 않습니다.");
         out.put("notes", notes);
+        return out;
+    }
+
+    /** 상관계수의 95% 구간. 내지 못했으면 null이고 사유는 응답의 {@code intervalReason}에 있습니다. */
+    private static Map<String, Object> intervalMap(CorrelationInterval.Interval interval) {
+        if (interval == null) {
+            return null;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("level", CorrelationInterval.LEVEL);
+        out.put("low", interval.low());
+        out.put("high", interval.high());
+        out.put("effectiveSamples", interval.effectiveSamples());
+        out.put("includesZero", interval.includesZero());
         return out;
     }
 

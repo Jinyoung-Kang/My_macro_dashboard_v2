@@ -1,3 +1,6 @@
+import { formatNumber, withMinusSign } from "./format";
+import type { CorrelationInterval } from "./types";
+
 /** 상관계수의 세기를 말로 옮깁니다. 숫자만 보면 0.35가 큰지 작은지 알기 어렵습니다. */
 export function correlationStrength(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
@@ -23,4 +26,15 @@ export function correlationStrength(value: number | null | undefined): string {
  */
 export function correlationEstimated(pair: { x?: { isEstimated?: boolean } | null; y?: { isEstimated?: boolean } | null } | null | undefined): boolean {
   return Boolean(pair?.x?.isEstimated || pair?.y?.isEstimated);
+}
+
+/** 상관계수 타일의 보조 글 — 구간에 0이 들어 있으면 방향을 말하지 않고, 아니면(구간이 없을 때도) 세기와 방향. */
+export function correlationReading(overall: number | null | undefined, interval: CorrelationInterval | null | undefined): string {
+  return interval?.includesZero ? "95% 구간에 0이 들어 있어 방향을 말하기 어렵습니다." : correlationStrength(overall);
+}
+
+/** 구간의 글 — 소수 둘째 자리에서 바깥쪽으로(낮은 끝은 내림, 높은 끝은 올림) 맞춥니다. 반올림하면 −0.004가 0.00이 되어 0을 지나는 구간이 닿기만 한 것처럼 보입니다. */
+export function intervalText(interval: Pick<CorrelationInterval, "low" | "high">): string {
+  const bound = (value: number) => withMinusSign(formatNumber(value / 100, 2));
+  return `${bound(Math.floor(interval.low * 100))} ~ ${bound(Math.ceil(interval.high * 100))}`;
 }
