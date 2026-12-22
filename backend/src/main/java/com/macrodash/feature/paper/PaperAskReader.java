@@ -272,11 +272,12 @@ public class PaperAskReader {
         }
         // 스탑 매도는 결정이 낸 주문이 아닙니다 — 빼면 '왜 팔았어?'에 판 적이 없다고 답하게 됩니다.
         putRows(body, "결정 없이 코드가 낸 주문(스탑 등)", store.recentOrders(book.code(), ORDERS_BACK).stream()
-                .filter(o -> o.decisionId() == null && !stopDay(o).isBefore(d.asOfTradingDate())).map(o -> {
+                .filter(o -> o.decisionId() == null && !orderSession(view, o).isBefore(d.asOfTradingDate())).map(o -> {
                     Map<String, Object> row = order(view, book, o);
-                    row.put("걸린 세션", stopDay(o).toString());
+                    row.put("걸린 세션", orderSession(view, o).toString());
                     row.put("출처", PaperBooks.SOURCE_STOP.equals(o.source()) ? "스탑(최고가에서 정한 비율만큼 내리면 매도)" : text(o.source()));
-                    put(row, "근거", first(o.reason(), "text", "note"));
+                    stopPrices(book, o, row);
+                    put(row, "근거", first(o.reason(), "text", "note", "detection"));
                     return row;
                 }).toList());
         // 주문마다의 근거는 길어 맨 뒤에 둡니다 — 자료가 길이를 넘으면 뒤의 줄부터 빠집니다.
@@ -289,11 +290,29 @@ public class PaperAskReader {
     }
 
     /**
-     * 결정 없는 주문이 걸린 세션 — 장중 감시 스탑의 기준일은 그 세션의 <b>앞</b> 거래일이고(만료일이 그 세션), 장부가 낸 스탑은 기준일이 그 세션입니다. 기준일로만
-     * 거르면 다음 정기 결정이 난 뒤 장중에 판 것만 사라집니다.
+     * 결정 없는 주문이 팔리는 세션. 적힌 날짜의 뜻이 길마다 다릅니다: 장중 감시는 만료일이 그 세션이고, 관측가로 바로 판 것({@code IMMEDIATE})은 기준일이 그
+     * 세션이며, 한국의 밤 감지는 기준일이 감지한 날이라 그다음 거래일에 팝니다. 기준일로만 거르면 다음 정기 결정이 난 뒤 앞 세션에 판 것이 사라집니다.
      */
-    private static LocalDate stopDay(Order o) {
-        return StopWatch.intradayStop(o) && o.expiresOn() != null ? o.expiresOn() : o.asOfTradingDate();
+    private static LocalDate orderSession(View view, Order o) {
+        if (StopWatch.intradayStop(o) && o.expiresOn() != null) {
+            return o.expiresOn();
+        }
+        LocalDate next = PaperBooks.IMMEDIATE.equals(o.timing()) ? null : view.target(o.asOfTradingDate());
+        return next == null ? o.asOfTradingDate() : next;
+    }
+
+    /** 스탑이 걸린 값 셋 — 관측가로 바로 판 스탑은 근거 문장이 없어 이 값이 '왜 팔았어?'의 답입니다. */
+    private static void stopPrices(Book book, Order o, Map<String, Object> row) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("산 뒤 최고가", "highWatermark");
+        fields.put("스탑 가격", "stopPrice");
+        fields.put("스탑이 걸린 가격", "observedPrice");
+        fields.forEach((name, field) -> {
+            Double value = Json.asDouble(o.reason(), field);
+            if (value != null) {
+                row.put(name, money(book, value));
+            }
+        });
     }
 
     /** 출발 결정은 기준일 종가로 체결해 다음 세션을 겨누지 않습니다. */

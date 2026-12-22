@@ -264,7 +264,8 @@ public class PaperAskReader {
 - `MARKET`은 `SnapshotTextService.fullText()`를 줄 맨 앞 `## `에서 나누고 실제 제목의 앞부분으로 고른다: `거시경제 매크로 지표`·`심화 매크로 지표`·`금융 리스크`·`연준 순유동성`·`섹터 & 자산군`·`글로벌 투기세력`·`국내 파생`·`국내 수급 레이더`·`기관 13F`. 첫 절 앞의 '표기' 줄은 함께 싣고 꼬리 `=====` 뒤는 뺀다.
 - **수집을 깨우지 않는 것은 `quietly`만으로 부족하다.** 수급 레이더의 저장본이 없으면 `RadarService.ranking`이 수집기를 직접 부른다. 원본 데이터 글을 만들기 전에 그 글이 쓰는 세 조합을 `readStored`로 확인하고, 하나라도 없으면 `MARKET`을 싣지 않는다.
 - 아무 낱말도 맞지 않으면 앞 질문의 주제, 그것도 없으면 `DECISION`+`HOLDINGS`+`REGIME`.
-- 시장은 요청 → 글자(미국·한국) → 종목 → 앞 질문 → 둘 다의 순서로 정한다.
+- 시장은 요청 → 질문에 나온 시장 이름과 종목 → 앞 질문 → 둘 다의 순서로 정한다. 시장 이름과 종목이 갈리면('미국 금리 때문에 삼성전자 판 거야?') 두 시장을 모두 읽는다 — 한쪽만 읽으면 묻지 않은 계좌의 자료로 답한다.
+- '마감 40분 전'처럼 장 마감 앞을 묻는 말은 `BRIEFING`이 아니라 `DECISION`(장중 판단)이다.
 - '오늘'을 날짜로 거르지 않는다. 미국 결정은 밤, 한국 결정은 아침이라 계좌마다 최근 정기 결정을 기준으로 하고 기준일을 함께 적는다.
 - 자료 합계 40,000자, 하나 6,000자. 넘으면 항목을 통째로 빼고 뺀 이름을 프롬프트에 적는다. 숫자 중간에서 자르지 않는다.
 - 싣지 않는 것: 프레임 본문, 결정 패킷 전체, 설정 전체, 한국 규칙 계좌 되돌아보기(ADR 0055), 장중 평가값, 시장 폭·금리 경로, 국면 전환 뒤의 움직임(`confirmed`·`afterBaseline`).
@@ -425,7 +426,7 @@ public interface AccountAnswerSource {
 | `NFCI`·`STLFSI4` / `CPF3M` | 같음 | 16일 / 75일 | 켬 |
 | `liquidity.fed_net` | 새 칸 `componentDates: {"WALCL": "…", "WTREGEN": "…", "RRPONTSYD": "…"}`(채우기 전 원 시계열의 끝 날짜). `rows`는 앞 값으로 채워져 쓸 수 없음 | `WALCL`·`WTREGEN` 11일. `RRPONTSYD`는 날짜만 | 켬 |
 | `cot.multi_asset` | `assets[n].rows[-1].date` 가운데 가장 이른 날짜(`isStale` 뺌) | 15일 | 켬 |
-| `paper.kr.quotes` | `codes[code].bars[-1].date`의 최빈값(`isStale` 뺌 — `session`은 받으려던 세션이라 쓰지 않음) | 한국 거래일 23:30까지 | 켬 |
+| `paper.kr.quotes` | `codes[code].bars[-1].date`의 최빈값(`isStale` 뺌 — `session`은 받으려던 세션이라 쓰지 않음) | 한국 거래일 23:30까지(서버 실행 기록 11-09~12-22의 거래일 밤은 모두 21:23까지 한 번에 받음) | 켬 |
 | `kr.fsc_prices_meta` | `latestBasDt` | 다음 거래일 19:00까지 | 켬 |
 | `market.breadth.spx`·`market.fed_funds_futures` | `session` | 다음 날 뉴욕 07:00까지 | 켬 |
 | 한국 수급·선물·네이버·KRX 일별 | 각자의 날짜 칸 | 정하지 않음 | 화면만, 1주 관찰 |
