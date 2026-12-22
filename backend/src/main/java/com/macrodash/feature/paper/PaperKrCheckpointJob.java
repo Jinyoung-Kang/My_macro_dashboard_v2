@@ -318,7 +318,7 @@ public class PaperKrCheckpointJob {
     /**
      * 확인 결정 행과 장중 확인 행 DONE(장부 잠금 안 한 트랜잭션) — 미국 {@link PaperCheckpointJob}의 쓰기와 같은 규칙(클래스 설명).
      * REPLACE 검증의 신선도는 밤 결정 순간({@code sourceDecidedAt})으로 셉니다 — 검증이 쓰는 관측치·12_hardRules가 그 결정의 입력 그대로라서
-     * (입력 동결). 지금 시각으로 세면 주말·휴장 다음 세션에는 밤 관측치가 24시간을 넘어 새 주문이 모두 STALE_INPUT이 됩니다(QA-172, QA-165와 같은 원인).
+     * (입력 동결 — QA-172, QA-165와 같은 원인). 묵었는지의 경계는 {@link KrClaudeValidation#inputsStale}입니다.
      * 새로 받은 입력인 감시 저장본은 {@link #freshWatch}가 따로 봅니다.
      */
     private Long write(ClaudeDecisionPipeline pipeline, Checkpoint c, LocalDate asOf, SettingsRow row,

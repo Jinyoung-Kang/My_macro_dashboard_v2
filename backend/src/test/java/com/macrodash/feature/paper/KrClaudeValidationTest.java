@@ -16,7 +16,6 @@ import com.macrodash.store.PaperStore.Position;
 import com.macrodash.store.PaperStore.SettingsRow;
 import com.macrodash.store.StoreRepository;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ArrayNode;
@@ -252,14 +251,13 @@ class KrClaudeValidationTest {
         assertThat(KrClaudeValidation.checks(run, PaperBooks.KR_CLAUDE, store, D, false, packet().body(), run.settings(), Optional.empty(),
                 Set.of(), NOW).stale()).as("관측치 없음 → 전부 STALE_INPUT").isTrue();
         assertThat(KrClaudeValidation.checks(run, PaperBooks.KR_CLAUDE, store, D, false, packet().body(), run.settings(), quotes(), Set.of(),
-                kst("2026-11-04T22:01")).stale()).as("24시간 넘은 관측치").isTrue();
+                kst("2026-11-04T22:35")).stale()).as("다음 거래일 관측치가 와 있어야 하는 때부터").isTrue();
         assertThatThrownBy(() -> KrClaudeValidation.checks(run, PaperBooks.KR_CLAUDE, store, D, false, MAPPER.createObjectNode(),
                 run.settings(), quotes(), Set.of(), NOW)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("12_hardRules.universe");
     }
 
     @Test
-    @Disabled("QA-1056 — 한국 신선도를 관측치 나이 24시간으로 세어 주말 뒤 아침 결정의 주문이 전부 STALE_INPUT — 수정 전")
     @DisplayName("QA-1056: 금요일 밤에 받은 관측치로 월요일 07:50에 내는 정기 결정(ADR 0039)의 주문을 받음 — 한국 관측치는 거래일 밤 한 번만 받아 그 사이 새 "
             + "값이 없는데 나이(35시간)로 세면 전부 STALE_INPUT")
     void mondayMorningDecisionTakesFridayNightQuotes() {
@@ -272,6 +270,36 @@ class KrClaudeValidationTest {
 
         assertThat(reasons(plan)).containsExactly("OK", "OK");
         assertThat(plan.response().path("inputsStale").asBoolean(true)).isFalse();
+    }
+
+    @Test
+    @DisplayName("QA-1056: 한국 신선도의 경계 = 저장본이 덮는 세션 다음 거래일 22:35 KST(개요 화면의 늦음과 같은 순간) — 주말·성탄절·연말 휴장이 끼면 그만큼 "
+            + "뒤로. 관측치 없음·결정 세션보다 앞 저장본·달력이 모르는 해는 묵은 것, 실행이 아닌 시장 묶음은 조용히 넘기지 않고 던짐")
+    void quotesAreStaleFromTheNextCollectionDeadline() {
+        assertStaleFrom(D, kst("2026-11-03T22:00"), kst("2026-11-04T22:35"));
+        assertStaleFrom(LocalDate.of(2026, 11, 6), kst("2026-11-06T20:33"), kst("2026-11-09T22:35"));
+        assertStaleFrom(LocalDate.of(2026, 12, 24), kst("2026-12-24T20:33"), kst("2026-12-28T22:35"));
+        assertStaleFrom(LocalDate.of(2026, 12, 30), kst("2026-12-30T20:33"), kst("2027-01-04T22:35"));
+
+        assertThat(KrClaudeValidation.inputsStale(run, Optional.empty(), D, NOW)).as("관측치 없음").isTrue();
+        assertThat(KrClaudeValidation.inputsStale(run, null, D, NOW)).isTrue();
+        assertThat(KrClaudeValidation.inputsStale(run, quotes(), D.plusDays(1), kst("2026-11-04T22:30")))
+                .as("결정 세션(11-04)보다 앞 세션의 저장본 — 경계(22:35) 전이어도").isTrue();
+        Quotes headless = quotes().orElseThrow();
+        Optional<Quotes> withoutSession = Optional.of(new Quotes(headless.collectedAt(), headless.bars(), null, headless.absent()));
+        assertThat(KrClaudeValidation.inputsStale(run, withoutSession, D, kst("2026-11-04T22:34"))).as("머리에 세션이 없으면 수집 시각으로").isFalse();
+        assertThat(KrClaudeValidation.inputsStale(run, withoutSession, D, kst("2026-11-04T22:35"))).isTrue();
+        LocalDate lastKnown = LocalDate.of(2027, 12, 30);
+        assertThat(KrClaudeValidation.inputsStale(run, quotes(lastKnown, kst("2027-12-30T20:33")), lastKnown, kst("2027-12-30T22:30")))
+                .as("다음 거래일이 달력이 모르는 해(2028)").isTrue();
+        assertThatThrownBy(() -> KrClaudeValidation.inputsStale(KrPaperMarket.INSTANCE, quotes(), D, NOW))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    /** 세션 {@code day}의 저장본이 {@code lateAt} 바로 앞까지는 새 것, 그 순간부터 묵은 것. */
+    private void assertStaleFrom(LocalDate day, Instant collectedAt, Instant lateAt) {
+        assertThat(KrClaudeValidation.inputsStale(run, quotes(day, collectedAt), day, lateAt.minusSeconds(1))).as(day + " 저장본 — 경계 바로 앞").isFalse();
+        assertThat(KrClaudeValidation.inputsStale(run, quotes(day, collectedAt), day, lateAt)).as(day + " 저장본 — 경계").isTrue();
     }
 
     @Test

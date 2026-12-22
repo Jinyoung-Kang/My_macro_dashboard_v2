@@ -1,6 +1,8 @@
 package com.macrodash.feature.paper;
 
+import com.macrodash.analytics.CalendarUnavailableException;
 import com.macrodash.analytics.OrderValidator;
+import com.macrodash.analytics.TradingCalendar;
 import com.macrodash.feature.paper.PaperMarketData.Bar;
 import com.macrodash.feature.paper.PaperMarketData.Quotes;
 import com.macrodash.store.PaperStore;
@@ -41,8 +43,8 @@ import java.util.TreeSet;
  *       장부는 기준일 뒤 첫 관측 봉으로만 체결합니다.</li>
  *   <li><b>이달 재량 주문 수</b>: 출발 결정(INITIAL)의 주문을 빼고 셉니다({@link KrPacketBuilder#monthlyDiscretionaryOrders} — 패킷
  *       {@code 9_portfolio}와 같은 함수, E1a). 출발 결정 자신은 0부터(그 결정 안에서 월 상한까지).</li>
- *   <li><b>신선도</b>: 미국과 같은 규칙({@link ClaudeBookService#inputsStale} — 관측치가 없거나 24시간보다 오래되면 전부 STALE_INPUT). 한국 출발도
- *       그 밤 관측치로 보므로 같습니다.</li>
+ *   <li><b>신선도</b>({@link #inputsStale}): 관측치가 없거나 더 새 저장본이 와 있어야 하는 때(덮는 세션 다음 거래일 22:35 KST)가 지났으면 전부
+ *       STALE_INPUT. 미국의 나이 24시간으로 세지 않습니다(QA-1056). 한국 출발도 그 밤 관측치로 보므로 같습니다.</li>
  * </ul>
  */
 final class KrClaudeValidation {
@@ -102,9 +104,37 @@ final class KrClaudeValidation {
         OrderValidator.WholeShares shares = new OrderValidator.WholeShares(referencePrices(quotes, asOf),
                 paper.costRates().rates(paper.slippageBp()));
         int monthly = initial ? 0 : KrPacketBuilder.monthlyDiscretionaryOrders(store, book, asOf);
-        boolean stale = ClaudeBookService.inputsStale(quotes, now);
+        boolean stale = inputsStale(market, quotes, asOf, now);
         return new ClaudeDecisionPipeline.MarketChecks(universe, etfs, lockedOut, Set.of(), monthly, stale, unfillable,
                 shares);
+    }
+
+    /**
+     * 그 결정의 재량 주문이 전부 {@code STALE_INPUT}인가 — 한국 관측치의 신선도(QA-1056).
+     *
+     * <p>한국 관측치는 KR 거래일 20:30 KST 뒤에 하루 한 번만 받으므로 다음 거래일 밤까지는 더 새 저장본이 있을 수 없습니다. 미국처럼 나이 24시간
+     * ({@link ClaudeBookService#inputsStale})으로 세면, 다음 거래일 개장 전에 내는 결정(ADR 0039)이 주말·휴장 뒤마다 묵은 입력이 되어 그 결정과 그
+     * 세션 장중 판단의 주문이 모두 거절됩니다. 그래서 개요 화면의 '늦음'과 같은 순간({@link PaperMarket#quotesLateAt})부터 묵은 것으로 봅니다.
+     *
+     * @param market 한국 실행 — 달력을 읽으므로 실행이 아니면 {@link IllegalStateException}이 그대로 나갑니다
+     * @param asOf   기준 KR 세션 D — 저장본 머리의 세션이 그보다 앞이면 그 결정의 입력이 아니라 묵은 것입니다
+     * @param now    신선도를 세는 순간(결정이면 지금, 장중 확인·장중 판단이면 그 입력을 얼린 결정의 순간)
+     */
+    static boolean inputsStale(PaperMarket market, Optional<Quotes> quotes, LocalDate asOf, Instant now) {
+        if (quotes == null || quotes.isEmpty() || quotes.get().collectedAt() == null) {
+            return true;
+        }
+        Quotes read = quotes.get();
+        if (read.session() != null && read.session().isBefore(asOf)) {
+            return true;
+        }
+        TradingCalendar calendar = market.calendar();
+        try {
+            return !now.isBefore(market.quotesLateAt(read.collectedAt(), read.session(), calendar));
+        } catch (CalendarUnavailableException e) {
+            // 달력이 모르는 해 — 다음 수집이 언제인지 몰라 새 자료라고 말할 수 없으므로 막는 쪽으로 봅니다.
+            return true;
+        }
     }
 
     /**

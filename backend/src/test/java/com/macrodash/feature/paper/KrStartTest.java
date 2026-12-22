@@ -10,7 +10,6 @@ import com.macrodash.store.PaperStore.NavRow;
 import com.macrodash.store.PaperStore.Order;
 import com.macrodash.support.InvalidRequestException;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -845,7 +844,7 @@ class KrStartTest {
     }
 
     @Test
-    @DisplayName("QA-172: 휴장(주말) 다음 세션의 장중 확인 REPLACE — 밤 관측치의 신선도를 밤 결정 순간으로 세어 새 주문을 받음(지금 시각으로 세면 24시간이 넘어 전부 STALE_INPUT)")
+    @DisplayName("QA-172: 휴장(주말) 다음 세션의 장중 확인 REPLACE — 밤 결정이 본 관측치 그대로라 새 주문을 받음(예전에는 지금 시각까지의 나이 24시간으로 세어 전부 STALE_INPUT)")
     void krCheckpointReplaceAfterClosure() {
         // 12-02를 임시휴장으로 — 12-01 밤 결정의 장중 확인 세션이 12-03이 되고, 12-01 21:57 관측치는 그때 37시간 지남(금요일 밤 → 월요일과 같은 모양).
         LocalDate after = closeE();
@@ -853,8 +852,7 @@ class KrStartTest {
         Decision night = krClaude2NightWithCheckpoint(fake, kst("2026-12-01T22:30"),
                 KrClaudeFixtures.claude2Order("005930", "BUY", 8.0, null, PaperBooks.AT_1000),
                 KrClaudeFixtures.claude2Order("000660", "BUY", 5.0, null, PaperBooks.AT_1400));
-        // 전제: 밤 결정 순간 = 실제 밤(12-01 22:30 — 관측치 12-01 21:57보다 33분 뒤). 가짜 저장소 기본값(10-26)이면 관측치보다 한 달 앞이라
-        // 신선도 기준을 무엇으로 잡든(EPOCH·관측치 수집 시각 등) STALE이 아니게 되어 '밤 결정 순간으로 셈'을 가르지 못함.
+        // 전제: 밤 결정 순간 = 실제 밤(12-01 22:30 — 관측치 12-01 21:57보다 33분 뒤). '밤 결정 순간으로 셈'은 아래 반대 경우가 가름.
         assertThat(night.decidedAt()).isEqualTo(kst("2026-12-01T22:30"));
         assertThat(store.checkpoint(PaperBooks.KR_CLAUDE2, after)).as("확인 세션 = 휴장 다음 거래일").isPresent();
         Order two = store.ordersOf(PaperBooks.KR_CLAUDE2).stream().filter(o -> PaperBooks.AT_1400.equals(o.timing())).findFirst().orElseThrow();
@@ -878,17 +876,17 @@ class KrStartTest {
     }
 
     @Test
-    @DisplayName("QA-172 반대 경우: 밤 결정 순간이 관측치 수집보다 24시간 넘게 뒤였으면 장중 확인 REPLACE의 새 주문은 여전히 STALE_INPUT — 신선도 기준이 밤 결정 "
-            + "순간이지 '절대 묵지 않는' 시각(EPOCH·관측치 수집 시각)이 아님")
+    @DisplayName("QA-172 반대 경우: 밤 결정 순간에 관측치가 이미 묵었으면(다음 거래일 22:35 뒤) 장중 확인 REPLACE의 새 주문은 여전히 STALE_INPUT — 신선도 기준이 "
+            + "밤 결정 순간이지 지금 시각이나 '절대 묵지 않는' 시각(EPOCH·관측치 수집 시각)이 아님")
     void krCheckpointReplaceStaysStaleWhenNightInputsWereOld() {
         LocalDate after = closeE();
         KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
-        // 밤 결정 행의 decided_at(DB 시각)을 12-02 22:30으로 — 관측치(12-01 21:57)보다 24시간 33분 뒤. 실제 한국 밤 결정은 기한 안이라 이런 간격이
-        // 생기지 않지만, 장중 확인 검증이 쓰는 기준 시각만 가르려고 나머지(관측치·감시 저장본·응답·확인 시각)는 위 QA-172 시험과 같게 둡니다.
-        Decision night = krClaude2NightWithCheckpoint(fake, kst("2026-12-02T22:30"),
+        // 밤 결정 행의 decided_at(DB 시각)을 12-03 22:35로 — 관측치(12-01 세션)의 다음 거래일 22:35라 묵기 시작하는 순간. 실제 한국 결정은 기한 안이라
+        // 이런 간격이 생기지 않지만, 장중 확인 검증이 쓰는 기준 시각만 가르려고 나머지(관측치·감시 저장본·응답·확인 시각 11:04)는 위 QA-172 시험과 같게 둡니다.
+        Decision night = krClaude2NightWithCheckpoint(fake, kst("2026-12-03T22:35"),
                 KrClaudeFixtures.claude2Order("005930", "BUY", 8.0, null, PaperBooks.AT_1000),
                 KrClaudeFixtures.claude2Order("000660", "BUY", 5.0, null, PaperBooks.AT_1400));
-        assertThat(night.decidedAt()).isEqualTo(kst("2026-12-02T22:30"));
+        assertThat(night.decidedAt()).isEqualTo(kst("2026-12-03T22:35"));
         assertThat(store.checkpoint(PaperBooks.KR_CLAUDE2, after)).as("확인 세션 = 휴장 다음 거래일").isPresent();
         watchKr(after, kst("2026-12-03T11:00:40"));
         fake.answer("{\"schemaVersion\":2,\"action\":\"REPLACE\",\"summary\":\"000660 대신 373220\",\"orders\":["
@@ -901,7 +899,7 @@ class KrStartTest {
         assertThat(store.ordersOf(PaperBooks.KR_CLAUDE2)).filteredOn(o -> java.util.Objects.equals(o.decisionId(), cp.id()))
                 .singleElement().satisfies(o -> {
                     assertThat(o.timing()).isEqualTo(PaperBooks.MARKET);
-                    assertThat(o.rejectReason()).as("밤 결정 순간에 이미 24시간 넘게 묵은 관측치").isEqualTo("STALE_INPUT");
+                    assertThat(o.rejectReason()).as("밤 결정 순간에 이미 묵은 관측치").isEqualTo("STALE_INPUT");
                     assertThat(o.status()).isEqualTo("REJECTED");
                 });
         assertThat(cp.response().path("inputsStale").asBoolean(false)).as("검증 응답의 신선도 판정").isTrue();
@@ -1167,7 +1165,6 @@ class KrStartTest {
     }
 
     @Test
-    @Disabled("QA-1056 — 한국 신선도를 관측치 나이 24시간으로 세어 휴장 뒤 아침 결정과 그 세션 장중 판단의 새 주문이 전부 STALE_INPUT — 수정 전")
     @DisplayName("QA-1056: 개장 전 결정(ADR 0039 — kr.decisionBeforeOpenMinutes 70)이 휴장 뒤 아침 07:50에 나면 그 정기 결정의 주문과, 그 결정을 "
             + "기준으로 신선도를 세는 09:10 장중 판단 REPLACE의 새 주문을 모두 받음 — 관측치는 앞 거래일 밤에 받은 것뿐이라 나이로는 24시간이 넘음")
     void krMorningDecisionAfterClosureAndItsIntradayReplaceAreAccepted() {
