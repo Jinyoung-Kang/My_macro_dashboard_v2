@@ -188,8 +188,9 @@ public class AiService {
     static final long ANTHROPIC_MAX_TOKENS = 16_000L;
 
     /**
-     * 구조화 출력(모의 매매 Claude 책)의 응답 한도(토큰). 리포트 한도와 지금은 같지만 정한 이유가 달라 따로 둡니다 — 이 값은
-     * 명세 C2가 정한 실험 조건이고, 리포트 한도는 Haiku의 사고 분량에 맞춘 값이라 그쪽을 바꿔도 따라 움직이면 안 됩니다.
+     * 구조화 출력의 기본 응답 한도(토큰) — 마감 브리핑·정보 번역·검색 요약처럼 답이 짧은 호출이 씁니다. 모의 매매의 결정·프레임 제안과 주간 복기는
+     * 사고가 길어 부르는 쪽이 한도를 정하고 스트리밍으로 부릅니다({@link #structuredStreaming}, QA-475·QA-1057). 리포트 한도와 지금은 같지만 정한
+     * 이유가 달라 따로 둡니다 — 리포트 한도는 Haiku의 사고 분량에 맞춘 값이라 그쪽을 바꿔도 따라 움직이면 안 됩니다.
      */
     static final long STRUCTURED_MAX_TOKENS = 16_000L;
 
@@ -206,10 +207,11 @@ public class AiService {
     public static final long STRUCTURED_MAX_TOKENS_CEILING = 20_000L;
 
     /**
-     * 스트리밍 구조화 출력({@link #structuredStreaming})의 응답 한도 위 끝(토큰) — 주간 복기의 한도(사용자 결정 2026-11-15, QA-475). 스트리밍이라
-     * 응답이 길어도 연결이 사건을 계속 받습니다. 모델의 출력 상한까지 열지 않고 쓰는 값까지만 받습니다(비용 상한 — 출력 토큰이 곧 비용).
+     * 스트리밍 구조화 출력({@link #structuredStreaming})의 응답 한도 위 끝(토큰) — 고를 수 있는 모델(Sonnet 5.6·5.5, Haiku 5.5)의 최대 출력(공식 문서
+     * 2026-12-22 확인)이고, 주간 복기가 이 값까지 씁니다(QA-1057 — 그전에는 64,000, QA-475). 스트리밍이라 응답이 길어도 연결이 사건을 계속 받습니다.
+     * 이보다 큰 한도는 모델이 받지 않으므로 보내기 전에 멈춥니다.
      */
-    public static final long STRUCTURED_STREAMING_MAX_TOKENS_CEILING = 64_000L;
+    public static final long STRUCTURED_STREAMING_MAX_TOKENS_CEILING = 128_000L;
 
     /**
      * 남은 예산이 이보다 적으면 다음 엔진을 부르지 않습니다(초). 번역도 같습니다 — 원문을 그대로 보여 줍니다(QA-094).
@@ -1032,24 +1034,9 @@ public class AiService {
     }
 
     /**
-     * {@link #structured(String, String, String, Map, String, int)}와 같은 요청이되, 시스템 프롬프트를 캐시 블록 둘로 나눠 보냅니다 —
-     * 앞 {@code sharedPrefixChars}자(여러 호출이 함께 쓰는 앞부분)와 그 뒤(호출마다 다른 꼬리). 두 블록을 이으면 {@code system}과 같은
-     * 글자라 내용은 바뀌지 않고, 앞부분이 같은 다른 호출(같은 주기에 이어 부르는 같은 시장의 다른 계좌)이 그 블록의 캐시를 읽을 수
-     * 있습니다(블록 하나로 보내면 꼬리가 달라 전체가 다른 캐시 항목이 됨 — 2026-12-05 운영 표본 56건의 캐시 읽기 0). 두 블록 모두
-     * 캐시 표시를 달아 같은 계좌의 재호출은 지금처럼 전체를 읽습니다.
-     *
-     * @param sharedPrefixChars 앞 블록의 글자 수({@code String} 색인). 0 이하이거나 {@code system} 길이 이상이면 블록 하나로 보냅니다
-     */
-    public StructuredResult structured(String model, String system, int sharedPrefixChars, String user,
-                                       Map<String, Object> apiSchema, String effort, int timeoutSeconds) {
-        return structuredCall(model, system, sharedPrefixChars, user, apiSchema, effort, timeoutSeconds,
-                STRUCTURED_MAX_TOKENS, false);
-    }
-
-    /**
      * {@link #structured(String, String, String, Map, String, int)}와 같되 응답 한도를 부르는 쪽이 정합니다 — 기본 한도
-     * ({@value #STRUCTURED_MAX_TOKENS})로는 잘릴 수 있는 호출용입니다. 결정 호출은 기본 한도 그대로입니다(실험 조건, C2). 이보다 큰 한도는
-     * {@link #structuredStreaming}을 씁니다(주간 복기 — QA-475).
+     * ({@value #STRUCTURED_MAX_TOKENS})로는 잘릴 수 있는 호출용입니다. 이보다 큰 한도는 {@link #structuredStreaming}을 씁니다(결정·프레임 제안·
+     * 주간 복기 — QA-475·QA-1057).
      *
      * @param maxTokens 응답 한도(토큰) — {@value #STRUCTURED_MAX_TOKENS} 이상 {@value #STRUCTURED_MAX_TOKENS_CEILING} 이하
      * @throws IllegalArgumentException 한도가 그 범위 밖(스트리밍이 아닌 요청이라 너무 큰 한도는 받지 않음)
@@ -1066,8 +1053,8 @@ public class AiService {
     /**
      * 스트리밍 구조화 출력(QA-475) — {@link #structured(String, String, String, Map, String, int, long)}와 같은 요청에 {@code stream}만
      * 더하고, 받은 사건을 SDK의 {@link MessageAccumulator}로 모아 스트리밍이 아닌 응답과 같은 {@link Message}로 읽습니다. 그래서 거절·출력
-     * 한도·빈 응답의 종류, 받은 텍스트, 토큰 사용량, 예외의 종류·과금 표시는 그 경로와 같습니다. 주간 복기의 출력 한도(64,000토큰 — 사용자
-     * 결정 2026-11-15)처럼 큰 한도용입니다: 스트리밍이 아니면 응답이 끝날 때까지 연결 하나가 아무것도 받지 않고 열려 있어야 해, SDK가 큰
+     * 한도·빈 응답의 종류, 받은 텍스트, 토큰 사용량, 예외의 종류·과금 표시는 그 경로와 같습니다. 결정·프레임 제안(32,000토큰)과 주간 복기
+     * (128,000토큰)처럼 큰 한도용입니다: 스트리밍이 아니면 응답이 끝날 때까지 연결 하나가 아무것도 받지 않고 열려 있어야 해, SDK가 큰
      * 출력에는 스트리밍을 권합니다(SDK가 스스로 고르는 대기 한도도 스트리밍이 아니면 10분이 위 끝).
      *
      * <p>대기 한도({@code timeoutSeconds})는 스트림을 끝까지 받는 데까지 전체에 겁니다(OkHttp 호출 한도 — 응답 본문 읽기 포함). 스트림 도중의
@@ -1082,11 +1069,26 @@ public class AiService {
      */
     public StructuredResult structuredStreaming(String model, String system, String user, Map<String, Object> apiSchema,
                                                 String effort, int timeoutSeconds, long maxTokens) {
+        return structuredStreaming(model, system, 0, user, apiSchema, effort, timeoutSeconds, maxTokens);
+    }
+
+    /**
+     * {@link #structuredStreaming(String, String, String, Map, String, int, long)}와 같은 요청이되, 시스템 프롬프트를 캐시 블록 둘로 나눠 보냅니다 —
+     * 앞 {@code sharedPrefixChars}자(여러 호출이 함께 쓰는 앞부분)와 그 뒤(호출마다 다른 꼬리). 두 블록을 이으면 {@code system}과 같은
+     * 글자라 내용은 바뀌지 않고, 앞부분이 같은 다른 호출(같은 주기에 이어 부르는 같은 시장의 다른 계좌)이 그 블록의 캐시를 읽을 수
+     * 있습니다(블록 하나로 보내면 꼬리가 달라 전체가 다른 캐시 항목이 됨 — 2026-12-05 운영 표본 56건의 캐시 읽기 0). 두 블록 모두
+     * 캐시 표시를 달아 같은 계좌의 재호출은 지금처럼 전체를 읽습니다.
+     *
+     * @param sharedPrefixChars 앞 블록의 글자 수({@code String} 색인). 0 이하이거나 {@code system} 길이 이상이면 블록 하나로 보냅니다
+     */
+    public StructuredResult structuredStreaming(String model, String system, int sharedPrefixChars, String user,
+                                                Map<String, Object> apiSchema, String effort, int timeoutSeconds,
+                                                long maxTokens) {
         if (maxTokens < STRUCTURED_MAX_TOKENS || maxTokens > STRUCTURED_STREAMING_MAX_TOKENS_CEILING) {
             throw new IllegalArgumentException("스트리밍 응답 한도는 " + STRUCTURED_MAX_TOKENS + "~"
                     + STRUCTURED_STREAMING_MAX_TOKENS_CEILING + " 토큰이어야 합니다: " + maxTokens);
         }
-        return structuredCall(model, system, 0, user, apiSchema, effort, timeoutSeconds, maxTokens, true);
+        return structuredCall(model, system, sharedPrefixChars, user, apiSchema, effort, timeoutSeconds, maxTokens, true);
     }
 
     /**

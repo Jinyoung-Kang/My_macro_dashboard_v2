@@ -66,7 +66,7 @@ import static com.macrodash.feature.paper.ClaudeDecisionPipeline.usageView;
  * 프레임 제안을 모두 셈 — {@link PaperApiCalls}. 두 책이 한 줄을 함께 쓰고, 수동 호출(미리보기·시작·수동 결정·프레임 제안·수동 복기)은 정기 작업 몫
  * {@code apiScheduledReserve}(기본 7)를 남긴 문턱까지, 정기 작업은 상한까지 — 2단계 명세 §4-10, {@link ClaudeSettings#callLimit}) → ② 시스템 프롬프트(지금 프레임 판을 결정 시점 설정으로 렌더링한 것 —
  * {@link FrameworkService#render}, 판이 없으면 임시 v0을 시드) → ③ 패킷({@link PacketBuilder}, 섹션 1에 그 판 번호) →
- * ④ 구조화 출력 호출 한 번({@link AiService#structured}, 설정 {@code model}·{@code effort}, 자동 전환 없음 — D5) → ⑤ 사용량 기록
+ * ④ 구조화 출력 호출 한 번({@link AiService#structuredStreaming}, 설정 {@code model}·{@code effort}, 자동 전환 없음 — D5) → ⑤ 사용량 기록
  * (성공·실패 모두 호출 +1, 토큰·추정 비용 합산) → ⑥ 스키마 전체 검사({@link StructuredSchema#validate} — API에는 보낼 수 없는 범위·길이·개수
  * 제약까지, D26) → ⑦ 검증기({@link OrderValidator}) → 통과 주문은 대기(PENDING, 출처 CLAUDE, 시점은 응답대로), 거절 주문은 사유와
  * 함께 REJECTED → ⑧ 결정 기록(패킷·해시·원문·검증한 응답·사용량·모델·프레임 판·설정 판·목표 노출·exposureMismatch·메모 번호·지연·
@@ -201,7 +201,14 @@ public class ClaudeBookService {
     static final double MISMATCH_PCT = 15;
     /** 종목 저장본이 이보다 오래되면 그날 재량 주문 전부 STALE_INPUT(설계 §5-4). */
     static final Duration STALE_INPUT_AFTER = Duration.ofHours(24);
-    /** 호출 하나의 대기 한도 기본값(초). Sonnet·effort high·출력 16,000토큰이 다 차도 끝나는 여유. */
+    /**
+     * 결정·프레임 제안 응답의 출력 한도(토큰, 사고 포함 — QA-1057, 명세 C2의 실험 조건). Sonnet 5.6은 effort high의 첫 두 결정에서 10,491·12,789토큰을
+     * 써(Sonnet 5.5는 가장 긴 결정이 5,213토큰) 그전 한도 16,000에 가까웠고, 한도에서 잘린 응답은 다시 부르지 않는 {@code FORMAT_ERROR}라 그날
+     * 판단이 통째로 빠집니다. 이 크기는 스트리밍으로만 보냅니다({@link AiService#structuredStreaming}). 아래 대기 한도와 한 벌입니다 — 이 값을 더
+     * 올리면 대기 한도도 함께 올려야 합니다.
+     */
+    static final long DECISION_MAX_TOKENS = 32_000L;
+    /** 호출 하나의 대기 한도 기본값(초). 출력 {@link #DECISION_MAX_TOKENS}토큰이 다 차도 초당 약 107토큰이면 끝남(운영 결정은 초당 117~154토큰). */
     static final int DEFAULT_TIMEOUT_SECONDS = 300;
     /** 결정 기록의 오류 문구에 싣는 스키마 위반 수(전부는 응답의 failure.violations에). */
     static final int VIOLATIONS_IN_ERROR = 5;

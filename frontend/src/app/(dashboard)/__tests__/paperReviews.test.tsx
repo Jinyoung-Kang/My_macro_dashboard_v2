@@ -5,7 +5,7 @@
  *  - 결정 로그 → '주간 복기': 시각순 목록(주마다 한 줄 — 상태·창·판정 수·제안·남긴 시각) → 주를 고르면 그 주의 복기(판정 표·반복 오류·지킬 것·제안)를
  *    검사 칸에(jsdom은 좁은 배치 — 대화상자). 가장 최근 주는 화면을 열 때 읽어 둡니다(넓은 배치는 그 주가 고른 줄)
  *  - 제안 링크 → 프레임 탭으로 옮겨 그 제안을 강조(자동 반영 없음 — 승인은 프레임 탭)
- *  - 수동 실행은 확인 단계("Sonnet 5.6 호출 1회(… 최대 약 $0.9 …), 하루 호출 상한에 포함") → POST /api/paper/reviews/run → 결과 한 줄, 서버 400은 경고로
+ *  - 수동 실행은 확인 단계("Sonnet 5.6 호출 1회(… 최대 약 $1.5 …), 하루 호출 상한에 포함") → POST /api/paper/reviews/run → 결과 한 줄, 서버 400은 경고로
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -288,7 +288,7 @@ describe("결정 로그 — 주간 복기", () => {
   it("수동 실행은 확인(비용·하루 상한) 뒤 POST /api/paper/reviews/run, 결과 한 줄 — 취소하면 부르지 않음, 서버 400은 경고로", async () => {
     await openReviews();
     fireEvent.click(await screen.findByRole("button", { name: "지금 복기 실행" }));
-    expect(screen.getByText(/Sonnet 5\.6 호출 1회\(.*최대 약 \$0\.9.*\), 하루 호출 상한에 포함/)).toBeTruthy();
+    expect(screen.getByText(/Sonnet 5\.6 호출 1회\(.*최대 약 \$1\.5.*\), 하루 호출 상한에 포함/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "취소" }));
     expect(api.apiPost).not.toHaveBeenCalled();
 

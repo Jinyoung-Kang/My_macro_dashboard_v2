@@ -38,6 +38,7 @@ import static com.macrodash.feature.paper.PaperFixtures.quotes;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
@@ -128,7 +129,8 @@ class PaperCheckpointJobTest {
         when(packets.macroSection(any(), any())).thenReturn(MAPPER.readTree("{\"cards\":[]}"));
         ai = mock(AiService.class);
         answer = ok("{\"schemaVersion\":2,\"action\":\"KEEP\",\"summary\":\"계획대로\",\"orders\":[],\"noTradeReason\":\"갭 유지\"}");
-        when(ai.structured(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt())).thenAnswer(invocation -> {
+        when(ai.structuredStreaming(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt(), anyLong()))
+                .thenAnswer(invocation -> {
             sent.add(new String[]{invocation.getArgument(1), invocation.getArgument(3),
                     MAPPER.writeValueAsString(invocation.getArgument(4))});
             Runnable hook = duringCall.getAndSet(null);
@@ -237,7 +239,8 @@ class PaperCheckpointJobTest {
         assertThat(store.jobRuns).hasSize(1);
         runAt(job, T.plus(Duration.ofMinutes(30)));
         assertThat(store.jobRuns).as("PLANNED 행이 없으면 기록 없음").hasSize(1);
-        verify(ai, never()).structured(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt());
+        verify(ai, never()).structuredStreaming(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt(),
+                anyLong());
     }
 
     // ------------------------------------------------------------------ 창·한 번

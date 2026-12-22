@@ -107,10 +107,11 @@ public class ReviewService {
     /** 종가 이력을 읽는 기간(달력일) — 200거래일 이동평균(약 290달력일)과 4주 창이 들어가는 여유. */
     static final int HISTORY_CALENDAR_DAYS = 420;
     /**
-     * 복기 응답 한도(토큰, 사고 포함) — 사용자 결정 2026-11-15(QA-475). 입력 판 2(ADR 0038)로 입력이 커진 뒤 effort high의 사고가 그전 한도
-     * 20,000을 다 써 두 시장 복기가 답 없이 끝났습니다. 이 크기는 스트리밍으로만 보냅니다({@link AiService#structuredStreaming}).
+     * 복기 응답 한도(토큰, 사고 포함) — 모델의 최대 출력까지 엽니다(QA-1057). 20,000에서는 effort high의 사고가 한도를 다 써 두 시장 복기가 답 없이
+     * 끝났고(QA-475 — 64,000으로 올림), Sonnet 5.6은 같은 effort의 결정에서 5.5보다 몇 배 긴 출력을 써 5.5의 복기 출력(23,548~45,223토큰)이
+     * 그만큼 늘면 64,000도 넘습니다. 이 크기는 스트리밍으로만 보냅니다({@link AiService#structuredStreaming}).
      */
-    static final long MAX_TOKENS = 64_000L;
+    static final long MAX_TOKENS = AiService.STRUCTURED_STREAMING_MAX_TOKENS_CEILING;
     static final int ERROR_CHARS = 1_000;
     static final int VIOLATIONS_IN_ERROR = 5;
     /** 시장을 받지 않는 옛 시그니처·화면 응답의 시장(클래스 설명). */

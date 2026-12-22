@@ -549,8 +549,8 @@ final class ClaudeDecisionPipeline {
         AiService.StructuredResult result;
         try {
             // 캐시 블록을 '모든 계좌가 함께 쓰는 앞부분 / 계좌별 꼬리'로 나눠 보냅니다 — 글자는 그대로(FrameworkService.sharedPrefixLength).
-            result = ai.structured(claude.model(), system, sharedPrefix, packet.text(),
-                    responseSchema.forApi(), claude.effort(), timeout);
+            result = ai.structuredStreaming(claude.model(), system, sharedPrefix, packet.text(),
+                    responseSchema.forApi(), claude.effort(), timeout, ClaudeBookService.DECISION_MAX_TOKENS);
         } catch (RuntimeException e) {
             // 요청을 보내기 전에 멈춘 경우(인자 검사 — 코드 오류)라 잡은 호출을 돌려놓고 그대로 던집니다.
             calls.release(today);

@@ -19,7 +19,6 @@ import com.macrodash.support.InvalidRequestException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -332,7 +331,8 @@ class ClaudeBookServiceTest {
         // 요청: 지금 판(임시 v0)의 렌더링(캐시 블록)·패킷·스키마(API가 받지 않는 키 없음)·effort, temperature 없음
         JsonNode request = requests.get(0);
         assertThat(request.path("model").asString()).isEqualTo("claude-sonnet-5-6");
-        assertThat(request.path("max_tokens").asLong()).isEqualTo(16_000);
+        assertThat(request.path("max_tokens").asLong()).isEqualTo(32_000).isEqualTo(ClaudeBookService.DECISION_MAX_TOKENS);
+        assertThat(request.path("stream").asBoolean(false)).as("큰 한도는 스트리밍으로만(QA-1057)").isTrue();
         assertThat(com.macrodash.Golden.systemText(request))
                 .isEqualTo(FrameworkService.render(FrameworkService.interimBody(MAPPER), 0, store.settings().orElseThrow()
                         .body()))
@@ -505,7 +505,6 @@ class ClaudeBookServiceTest {
 
     // ------------------------------------------------------------------ QA-1057(2026-12-22 첫 Sonnet 5.6 결정: 출력 10,491·12,789토큰 / 한도 16,000)
     @Test
-    @Disabled("QA-1057 수정 전 — 결정의 출력 한도 16,000토큰에서 잘려 FORMAT_ERROR로 끝나고 다시 부르지 않음")
     @DisplayName("QA-1057: 출력이 16,000토큰을 넘는 결정 응답(사고 포함 18,000 — Sonnet 5.6 effort high)도 잘리지 않고 OK, 통과 주문은 대기로")
     void decisionLongerThan16kOutputTokensIsNotCut() throws Exception {
         activeWithHolding();
@@ -518,6 +517,36 @@ class ClaudeBookServiceTest {
         assertThat(d.usage().path("outputTokens").asLong()).isEqualTo(18_000);
         assertThat(d.usage().path("stopReason").asString()).isEqualTo("end_turn");
         assertThat(claudeOrders("PENDING")).singleElement().extracting(Order::ticker).isEqualTo("AAA");
+    }
+
+    @Test
+    @DisplayName("QA-1057: 스트림 도중의 실패(과부하 사건, 끝 사건 없이 끊김)는 형식 오류가 아니라 API_ERROR — 주문·장부는 그대로, 같은 행에서 한 번만 더 부르고 받은 입력 토큰은 남긴다")
+    void midStreamFailuresAreRetriedOnce() throws Exception {
+        activeWithHolding();
+        List<String> events = ClaudeSse.events(message("[{\"type\":\"text\",\"text\":"
+                + MAPPER.writeValueAsString(decision(5, "오늘은 주문 없음")) + "}]", "end_turn", ""));
+        answer(200, String.join("", events.subList(0, 3)) + ClaudeSse.error("overloaded_error", "Overloaded"));
+
+        Decision overloaded = service().decide(MON, RuleBookService.SCHEDULED, true);
+
+        assertThat(overloaded.status()).isEqualTo(ClaudeBookService.STATUS_API_ERROR);
+        assertThat(overloaded.error()).startsWith("[HTTP]").contains("overloaded_error");
+        assertThat(overloaded.usage().path("inputTokens").asLong()).as("message_start에서 받은 입력 토큰").isEqualTo(21_000);
+        assertThat(overloaded.usage().path("outputTokens").isNull()).as("받지 못한 출력은 null(0으로 채우지 않음)").isTrue();
+        assertThat(overloaded.responseRaw()).as("반쯤 받은 글은 답으로 남기지 않음").isNull();
+        assertThat(ClaudeBookService.retryable(overloaded)).isTrue();
+
+        answer(200, String.join("", events.subList(0, events.size() - 2)));
+        Decision cut = service().decide(MON, RuleBookService.SCHEDULED, true);
+
+        assertThat(cut.id()).isEqualTo(overloaded.id());
+        assertThat(cut.retryCount()).isEqualTo(1);
+        assertThat(cut.status()).isEqualTo(ClaudeBookService.STATUS_API_ERROR);
+        assertThat(cut.error()).startsWith("[IO]").contains("message_stop");
+        assertThat(store.ordersOf(PaperBooks.CLAUDE)).isEmpty();
+        assertThat(store.states.get(PaperBooks.CLAUDE).cash()).isEqualTo(95_000);
+        assertThat(service().decide(MON, RuleBookService.SCHEDULED, true).id()).isEqualTo(cut.id());
+        assertThat(hits.get()).as("재시도는 한 번뿐").isEqualTo(2);
     }
 
     @Test

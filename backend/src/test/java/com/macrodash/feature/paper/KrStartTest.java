@@ -1760,6 +1760,7 @@ class KrStartTest {
         assertThat(fake.requests.get(0).system()).contains("\n## 엔진\n").doesNotContain(FrameActivation.MAP_HEADING)
                 .doesNotContain(FrameActivation.EXPANDED_HEADING).doesNotContain(FrameActivation.STUB_HEADING);
         assertThat(fake.splits.get(0)).isEqualTo(FrameworkService.sharedPrefixLength(fake.requests.get(0).system()));
+        assertThat(fake.limits).as("한국 결정도 같은 출력 한도(QA-1057)").containsOnly(ClaudeBookService.DECISION_MAX_TOKENS);
     }
 
     /** 그 결정을 재실행 대조 도구로 다시 보낸 요청과 캐시 블록 자리 — 결정 행의 패킷 글자·해시, 그 장면의 프레임·설정으로. */

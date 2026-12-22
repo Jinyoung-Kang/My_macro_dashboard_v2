@@ -1,5 +1,5 @@
 {
-  "max_tokens" : 16000,
+  "max_tokens" : 32000,
   "messages" : [ {
     "content" : "<<고정본 proposal-user-us.txt>>",
     "role" : "user"
@@ -74,5 +74,6 @@
     "cache_control" : {
       "type" : "ephemeral"
     }
-  } ]
+  } ],
+  "stream" : true
 }

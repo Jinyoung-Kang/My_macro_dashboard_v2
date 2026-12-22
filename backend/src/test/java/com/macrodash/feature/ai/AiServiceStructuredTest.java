@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * <p>요청 모양(스키마·effort·시스템 캐시 블록·temperature/thinking 없음·출력 한도), 정상 응답의 텍스트와 토큰(캐시 포함),
  * 거절·출력 한도·빈 응답·HTTP 오류·연결 실패·시간 초과의 종류와 과금 표시, 키 없음, 로그에 키·주소가 남지 않음을 고정합니다.
- * 스트리밍 판({@link AiService#structuredStreaming} — 주간 복기, QA-475)은 가짜 서버가 같은 응답을 SSE 사건 열로 답해({@link ClaudeSse})
+ * 스트리밍 판({@link AiService#structuredStreaming} — 주간 복기 QA-475, 결정·프레임 제안 QA-1057)은 가짜 서버가 같은 응답을 SSE 사건 열로 답해({@link ClaudeSse})
  * 같은 결과·종류가 나오는지와, 스트리밍에만 있는 실패(스트림 도중 오류 사건·끝 사건 없음·스트림 도중 시간 초과)와 그때 남기는
  * 사용량(받은 사건의 토큰만 — 검토 지적)을 봅니다.
  */
@@ -242,9 +242,9 @@ class AiServiceStructuredTest {
         String system = "머리\n원칙\n규칙\n## 꼬리\n계좌별 글";
         int at = system.indexOf("## 꼬리");
 
-        ai.structured(MODEL, system, at, "패킷", schema(), "high", 5);
-        ai.structured(MODEL, system, 0, "패킷", schema(), "high", 5);
-        ai.structured(MODEL, system, system.length(), "패킷", schema(), "high", 5);
+        ai.structuredStreaming(MODEL, system, at, "패킷", schema(), "high", 5, 32_000);
+        ai.structuredStreaming(MODEL, system, 0, "패킷", schema(), "high", 5, 32_000);
+        ai.structuredStreaming(MODEL, system, system.length(), "패킷", schema(), "high", 5, 32_000);
 
         JsonNode split = requests.get(0).path("system");
         assertThat(split.size()).isEqualTo(2);
@@ -499,9 +499,9 @@ class AiServiceStructuredTest {
         assertThat(hits.get()).isZero();
     }
 
-    // ------------------------------------------------------------------ 스트리밍 구조화 출력(QA-475 — 주간 복기)
+    // ------------------------------------------------------------------ 스트리밍 구조화 출력(주간 복기 QA-475, 결정·프레임 제안 QA-1057)
     @Test
-    @DisplayName("스트리밍 요청 본문은 스트리밍이 아닌 요청과 같고 stream만 더한다 — 64,000토큰 한도, 기본 경로의 위 끝 20,000은 그대로")
+    @DisplayName("스트리밍 요청 본문은 스트리밍이 아닌 요청과 같고 stream만 더한다 — 모델의 최대 128,000토큰까지, 기본 경로의 위 끝 20,000은 그대로")
     void streamingRequestIsTheSameRequestPlusStream() throws Exception {
         String base = startServer(200, message(textBlock(ANSWER), "end_turn", "", USAGE));
         AiService service = service(base, KEY);
@@ -509,14 +509,14 @@ class AiServiceStructuredTest {
         service.structured(MODEL, "프레임 — 시스템", "패킷", schema(), "high", 120, AiService.STRUCTURED_MAX_TOKENS_CEILING);
         service.structuredStreaming(MODEL, "프레임 — 시스템", "패킷", schema(), "high", 120,
                 AiService.STRUCTURED_MAX_TOKENS_CEILING);
-        service.structuredStreaming(MODEL, "프레임 — 시스템", "패킷", schema(), "high", 120, 64_000);
+        service.structuredStreaming(MODEL, "프레임 — 시스템", "패킷", schema(), "high", 120, 128_000);
 
-        assertThat(requests.get(0).has("stream")).as("스트리밍이 아닌 경로(결정·제안·브리핑·장중 판단)는 stream을 보내지 않음").isFalse();
+        assertThat(requests.get(0).has("stream")).as("스트리밍이 아닌 경로(브리핑·번역·검색 요약)는 stream을 보내지 않음").isFalse();
         ObjectNode streamed = (ObjectNode) requests.get(1).deepCopy();
         assertThat(streamed.path("stream").asBoolean(false)).isTrue();
         streamed.remove("stream");
         assertThat(streamed).as("stream 말고는 바이트까지 같은 요청(스키마·effort·시스템 캐시 블록·thinking 없음)").isEqualTo(requests.get(0));
-        assertThat(requests.get(2).path("max_tokens").asLong()).isEqualTo(64_000L)
+        assertThat(requests.get(2).path("max_tokens").asLong()).isEqualTo(128_000L)
                 .isEqualTo(AiService.STRUCTURED_STREAMING_MAX_TOKENS_CEILING);
         assertThat(requests.get(2).path("output_config").path("effort").asString()).isEqualTo("high");
         assertThat(AiService.STRUCTURED_MAX_TOKENS_CEILING).as("다른 호출의 위 끝은 그대로").isEqualTo(20_000L);
@@ -677,14 +677,14 @@ class AiServiceStructuredTest {
     }
 
     @Test
-    @DisplayName("한도 범위: 스트리밍은 16,000~64,000, 스트리밍이 아닌 경로는 16,000~20,000 그대로 — 밖이면 호출 전에 멈춤, 키 없음·허용 목록 밖은 나가지 않음")
+    @DisplayName("한도 범위: 스트리밍은 16,000~128,000, 스트리밍이 아닌 경로는 16,000~20,000 그대로 — 밖이면 호출 전에 멈춤, 키 없음·허용 목록 밖은 나가지 않음")
     void streamingLimitsAndGuards() throws Exception {
         String base = startServer(200, message(textBlock(ANSWER), "end_turn", "", USAGE));
         AiService service = service(base, KEY);
         Map<String, Object> schema = schema();
 
-        assertThatThrownBy(() -> service.structuredStreaming(MODEL, "s", "u", schema, "high", 60, 64_001))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("64000");
+        assertThatThrownBy(() -> service.structuredStreaming(MODEL, "s", "u", schema, "high", 60, 128_001))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("128000");
         assertThatThrownBy(() -> service.structuredStreaming(MODEL, "s", "u", schema, "high", 60, 15_999))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> service.structured(MODEL, "s", "u", schema, "high", 60, 64_000))

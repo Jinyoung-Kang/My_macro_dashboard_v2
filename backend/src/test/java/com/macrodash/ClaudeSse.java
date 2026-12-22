@@ -37,11 +37,14 @@ public final class ClaudeSse {
 
     /**
      * 받은 요청에 맞춘 응답(QA-1057) — 200 응답은 실제 API처럼 요청의 출력 한도를 지키고({@link #capped}), 스트리밍 요청이면 같은 결과의 SSE 사건
-     * 열로 답합니다. 오류 상태는 스트리밍이어도 JSON 본문 그대로입니다.
+     * 열로 답합니다. 오류 상태는 스트리밍이어도 JSON 본문 그대로입니다. 본문이 이미 SSE 사건 열이면(시험이 만든 끊긴 스트림) 그대로 보냅니다.
      */
     public static Reply reply(int status, String body, JsonNode request) {
         if (status != 200) {
             return new Reply("application/json", body.getBytes(StandardCharsets.UTF_8));
+        }
+        if (body.startsWith("event: ")) {
+            return new Reply(CONTENT_TYPE, body.getBytes(StandardCharsets.UTF_8));
         }
         String within = capped(body, request);
         boolean sse = requested(request);

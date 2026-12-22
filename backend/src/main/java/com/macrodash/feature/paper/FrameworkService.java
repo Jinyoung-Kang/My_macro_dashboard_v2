@@ -931,8 +931,9 @@ public class FrameworkService {
     /**
      * POST /api/paper/framework/proposals — INSIGHT 메모({@code noteId}) 또는 직접 붙인 글({@code text}) 하나를 지금 판과 대조해 달라고
      * Claude에 한 번 묻고(OS 절차 B — {@link ClaudePrompts#PROPOSAL} + 지금 판 렌더링, 사용자 메시지는 구분자로 감싼 글), 형식을 검사해
-     * 제안으로 남깁니다. <b>자동 반영하지 않습니다.</b> 모델·effort는 설정({@code model}·{@code effort}), 대기 한도는
-     * {@code dashboard.paper.claude-timeout-seconds}, 하루 호출 상한은 Claude 책 결정과 같이 셉니다(F7·C8).
+     * 제안으로 남깁니다. <b>자동 반영하지 않습니다.</b> 모델·effort는 설정({@code model}·{@code effort}), 출력 한도와 대기 한도는
+     * 결정과 같고({@link ClaudeBookService#DECISION_MAX_TOKENS}·{@code dashboard.paper.claude-timeout-seconds}), 하루 호출 상한은 Claude 책 결정과
+     * 같이 셉니다(F7·C8).
      *
      * <p>실패(키 없음·HTTP·거절·형식 오류·지금 판에 적용할 수 없는 연산)는 {@code FAILED} 제안으로 남기고 {@code ok:false}입니다 —
      * 과금된 실패는 사용량에 남고, 키가 없어 보내지 않았으면 잡은 호출을 돌려놓습니다. 형식을 지났더라도 연산이 지금 판에 적용되지
@@ -988,8 +989,8 @@ public class FrameworkService {
             String system = ClaudePrompts.PROPOSAL + render(base.body(), base.version(), settingsBody);
             AiService.StructuredResult result;
             try {
-                result = ai.structured(claude.model(), system, userMessage(noteId, request), schema.forApi(),
-                        claude.effort(), timeoutSeconds);
+                result = ai.structuredStreaming(claude.model(), system, userMessage(noteId, request), schema.forApi(),
+                        claude.effort(), timeoutSeconds, ClaudeBookService.DECISION_MAX_TOKENS);
             } catch (RuntimeException e) {
                 // 요청을 보내기 전에 멈춘 경우(인자 검사 — 코드 오류)라 잡은 호출을 돌려놓고 그대로 던집니다.
                 calls.release(today);

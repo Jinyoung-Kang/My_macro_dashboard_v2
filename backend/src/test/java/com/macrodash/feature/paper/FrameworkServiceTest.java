@@ -10,7 +10,6 @@ import com.macrodash.support.InvalidRequestException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -732,7 +731,6 @@ class FrameworkServiceTest {
     }
 
     @Test
-    @Disabled("QA-1057 수정 전 — 제안의 출력 한도 16,000토큰에서 잘려 FAILED로 끝남(운영 제안 #6과 같은 모양)")
     @DisplayName("QA-1057: 출력이 16,000토큰을 넘는 제안 응답(사고 포함 18,000)도 잘리지 않고 PENDING으로 남는다")
     void proposalLongerThan16kOutputTokensIsNotCut() throws Exception {
         answerJson(proposal(op("ADD_RULE", "E2", "집중형 기관의 신규 편입은 두 그룹 확인 없이도 후보로 본다.")), 18_000);

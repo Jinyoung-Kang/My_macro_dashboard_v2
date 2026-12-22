@@ -115,6 +115,7 @@ class FrameReplayTest {
         String fullText = FrameworkService.render(ClaudeBookProfile.KR_CLAUDE_FT, frame().body(), 7, settings, true);
         assertThat(fake.requests.get(0).system()).isEqualTo(fullText);
         assertThat(fake.splits.get(0)).isEqualTo(FrameworkService.sharedPrefixLength(fullText));
+        assertThat(fake.limits).as("재실행도 운영 결정과 같은 출력 한도").containsOnly(ClaudeBookService.DECISION_MAX_TOKENS);
         assertThat(full.frameUse()).as("전체 로드 팔은 펼치기를 계산하지 않음").isNull();
         assertThat(fake.requests.get(1).system()).as("결정 호출 — 내린 규칙도 전문이라 지도 절만 더해짐").contains(FrameActivation.MAP_HEADING)
                 .doesNotContain(FrameActivation.STUB_HEADING);

@@ -1,5 +1,5 @@
 {
-  "max_tokens" : 16000,
+  "max_tokens" : 32000,
   "messages" : [ {
     "content" : "{\"0_instructions\":\"가짜 패킷\"}",
     "role" : "user"
@@ -105,5 +105,6 @@
     "cache_control" : {
       "type" : "ephemeral"
     }
-  } ]
+  } ],
+  "stream" : true
 }

@@ -140,8 +140,8 @@ describe("주간 복기 목록", () => {
 
   it("수동 실행 확인 문구는 비용과 하루 상한을 함께 적는다", () => {
     expect(REVIEW_COST_NOTE).toContain("하루 호출 상한에 포함");
-    // 출력 한도 64,000토큰(QA-475)을 다 쓸 때의 위 끝 — 그전의 '약 $0.1'(결정 1회 규모)은 몇 배 낮은 숫자라 쓰지 않음(검토 지적).
-    expect(REVIEW_COST_NOTE).toContain("출력 한도 64,000토큰을 다 쓰면 기본 단가로 최대 약 $0.9 — 출력만 약 $0.64");
+    // 출력 한도 128,000토큰(QA-1057)을 다 쓸 때의 위 끝 — 그전의 '약 $0.1'(결정 1회 규모)은 몇 배 낮은 숫자라 쓰지 않음(검토 지적).
+    expect(REVIEW_COST_NOTE).toContain("출력 한도 128,000토큰을 다 쓰면 기본 단가로 최대 약 $1.5 — 출력만 약 $1.28");
     expect(REVIEW_COST_NOTE).not.toContain("약 $0.1)");
     // QA-475: 이미 있는 주라도 아직 다시 부르지 않은 API 오류·응답 형식 오류 주는 수동 실행이 한 번 더 부른다(서버 ReviewService.retryable).
     expect(REVIEW_COST_NOTE).toContain("API 오류·응답 형식 오류로 끝나 아직 다시 부르지 않은 주만 같은 기록에서 한 번 더 부릅니다");

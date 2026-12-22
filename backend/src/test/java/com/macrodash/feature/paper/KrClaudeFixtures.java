@@ -16,6 +16,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static com.macrodash.feature.paper.PaperFixtures.MAPPER;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -43,17 +44,21 @@ final class KrClaudeFixtures {
         final List<Request> requests = new CopyOnWriteArrayList<>();
         /** 요청마다 캐시 블록을 나눈 자리({@code sharedPrefixChars}) — {@link #requests}와 같은 순서. */
         final List<Integer> splits = new CopyOnWriteArrayList<>();
+        /** 요청마다의 출력 한도(토큰) — {@link #requests}와 같은 순서. */
+        final List<Long> limits = new CopyOnWriteArrayList<>();
         /** 부르는 사이에 할 일(시계를 기한 뒤로 옮기기 등) — 한 번 쓰고 비움. */
         volatile Runnable duringCall;
 
         @SuppressWarnings("unchecked")
         FakeAi() {
-            when(ai.structured(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt()))
+            when(ai.structuredStreaming(anyString(), anyString(), anyInt(), anyString(), any(), anyString(), anyInt(),
+                    anyLong()))
                     .thenAnswer(invocation -> {
                         requests.add(new Request(invocation.getArgument(0), invocation.getArgument(1),
                                 invocation.getArgument(3), (Map<String, Object>) invocation.getArgument(4),
                                 invocation.getArgument(5), invocation.getArgument(6)));
                         splits.add(invocation.getArgument(2));
+                        limits.add(invocation.getArgument(7));
                         Runnable hook = duringCall;
                         if (hook != null) {
                             duringCall = null;

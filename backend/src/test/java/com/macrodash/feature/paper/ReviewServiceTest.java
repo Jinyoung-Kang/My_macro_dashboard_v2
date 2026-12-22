@@ -18,7 +18,6 @@ import com.macrodash.support.InvalidRequestException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -580,8 +579,8 @@ class ReviewServiceTest {
 
     // ------------------------------------------------------------------ QA-475(2026-11-15 운영: 두 시장 복기 모두 출력 한도 20,000토큰에서 FORMAT_ERROR)
     @Test
-    @DisplayName("QA-475: 복기는 스트리밍 요청(stream)으로 출력 한도 64,000토큰·effort high를 보내고, 스트림을 모은 응답으로 OK 행과 토큰 사용량을 남긴다")
-    void reviewStreamsWith64kOutputLimit() throws Exception {
+    @DisplayName("QA-475·QA-1057: 복기는 스트리밍 요청(stream)으로 출력 한도 128,000토큰(모델의 최대)·effort high를 보내고, 스트림을 모은 응답으로 OK 행과 토큰 사용량을 남긴다")
+    void reviewStreamsWithTheModelsMaximumOutput() throws Exception {
         long decisionId = scene();
         answerJson(reviewJson(decisionId, "null"));
 
@@ -589,8 +588,8 @@ class ReviewServiceTest {
 
         JsonNode sent = requests.get(0);
         assertThat(sent.path("stream").asBoolean(false))
-                .as("스트리밍 — 사고가 긴 64,000토큰 응답을 연결 하나가 끝까지 조용히 기다리지 않게(SDK 권장)").isTrue();
-        assertThat(sent.path("max_tokens").asLong()).as("사용자 결정(2026-11-15)").isEqualTo(64_000L);
+                .as("스트리밍 — 사고가 긴 응답을 연결 하나가 끝까지 조용히 기다리지 않게(SDK 권장)").isTrue();
+        assertThat(sent.path("max_tokens").asLong()).as("64,000(2026-11-15) → 모델의 최대(2026-12-22)").isEqualTo(128_000L);
         assertThat(sent.path("output_config").path("effort").asString()).as("effort는 high 그대로").isEqualTo("high");
         assertThat(sent.path("output_config").path("format").path("type").asString()).isEqualTo("json_schema");
         assertThat(outcome.kind()).isEqualTo(ReviewService.Kind.CALLED);
@@ -606,7 +605,6 @@ class ReviewServiceTest {
     }
 
     @Test
-    @Disabled("QA-1057 수정 전 — 복기의 출력 한도 64,000토큰에서 잘려 FORMAT_ERROR로 끝남")
     @DisplayName("QA-1057: 출력이 64,000토큰을 넘는 복기 응답(사고 포함 90,000 — 5.5의 최대 45,223에 5.6의 늘어난 사고)도 잘리지 않고 OK")
     void reviewLongerThan64kOutputTokensIsNotCut() throws Exception {
         long decisionId = scene();
@@ -622,20 +620,20 @@ class ReviewServiceTest {
     }
 
     @Test
-    @DisplayName("QA-475: 사고만 하다 출력 한도로 끝나면 FORMAT_ERROR(정기 실행에는 그 주의 끝)이고 오류는 64,000토큰 한도를 적는다 — MAX_TOKENS·EMPTY → FORMAT_ERROR는 그대로")
-    void thinkingOnlyMaxTokensIsFormatErrorAt64k() throws Exception {
+    @DisplayName("QA-475: 사고만 하다 출력 한도로 끝나면 FORMAT_ERROR(정기 실행에는 그 주의 끝)이고 오류는 128,000토큰 한도를 적는다 — MAX_TOKENS·EMPTY → FORMAT_ERROR는 그대로")
+    void thinkingOnlyMaxTokensIsFormatError() throws Exception {
         scene();
         answerMessage("[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"sig\"}]", "max_tokens",
-                "{\"input_tokens\":61000,\"output_tokens\":64000,\"cache_read_input_tokens\":0,"
+                "{\"input_tokens\":61000,\"output_tokens\":128000,\"cache_read_input_tokens\":0,"
                         + "\"cache_creation_input_tokens\":5000}");
         ReviewService service = service();
 
         Review review = service.review(WE).review();
 
         assertThat(review.status()).isEqualTo(Review.FORMAT_ERROR);
-        assertThat(review.error()).isEqualTo("[MAX_TOKENS] 출력 한도(64000 토큰)에 걸려 답을 쓰기 전에 끝났습니다");
+        assertThat(review.error()).isEqualTo("[MAX_TOKENS] 출력 한도(128000 토큰)에 걸려 답을 쓰기 전에 끝났습니다");
         assertThat(review.responseRaw()).as("받은 텍스트 없음").isNull();
-        assertThat(review.usage().path("outputTokens").asLong()).isEqualTo(64_000);
+        assertThat(review.usage().path("outputTokens").asLong()).isEqualTo(128_000);
         assertThat(review.usage().path("stopReason").asString()).isEqualTo("max_tokens");
         assertThat(review.usage().path("errorKind").asString()).isEqualTo("MAX_TOKENS");
         assertThat(service.review(WE).kind()).as("정기 실행은 형식 오류를 다시 부르지 않음").isEqualTo(ReviewService.Kind.EXISTING);
@@ -648,7 +646,7 @@ class ReviewServiceTest {
     void manualRunRetriesFormatErrorOnceOnSameRow() throws Exception {
         long decisionId = scene();
         answerMessage("[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"sig\"}]", "max_tokens",
-                "{\"input_tokens\":61000,\"output_tokens\":64000,\"cache_read_input_tokens\":0,"
+                "{\"input_tokens\":61000,\"output_tokens\":128000,\"cache_read_input_tokens\":0,"
                         + "\"cache_creation_input_tokens\":5000}");
         ReviewService service = service();
 
@@ -716,7 +714,7 @@ class ReviewServiceTest {
     }
 
     @Test
-    @DisplayName("QA-475: 복기 대기 한도는 따로(application.yml dashboard.paper.review-timeout-seconds) — 64,000토큰 스트리밍에 맞춘 SDK 기본(1,800초) 이상, 결정 호출의 300초는 그대로")
+    @DisplayName("QA-475·QA-1057: 복기 대기 한도는 따로(application.yml dashboard.paper.review-timeout-seconds) — 1,800초 이상, 결정 호출은 300초. 출력 한도를 다 쓰는 응답도 운영에서 본 가장 느린 속도로 그 안에 끝난다")
     void reviewHasItsOwnTimeout() throws Exception {
         List<PropertySource<?>> yaml = new YamlPropertySourceLoader().load("application",
                 new ClassPathResource("application.yml"));
@@ -727,6 +725,9 @@ class ReviewServiceTest {
         assertThat(review).as("dashboard.paper.review-timeout-seconds").isNotNull();
         assertThat(Integer.parseInt(review.toString())).isGreaterThanOrEqualTo(1_800);
         assertThat(String.valueOf(decision)).as("결정·제안·브리핑의 대기 한도는 그대로").isEqualTo("300");
+        // 출력 한도와 대기 한도는 한 벌 — 한도만 올리면 다 쓰는 응답이 끝나기 전에 끊깁니다. 117 = 2026-11~12 운영 결정에서 본 가장 느린 초당 출력 토큰.
+        assertThat(ClaudeBookService.DECISION_MAX_TOKENS / 300.0).as("결정: 필요한 초당 토큰").isLessThan(117);
+        assertThat(ReviewService.MAX_TOKENS / Double.parseDouble(review.toString())).as("복기: 필요한 초당 토큰").isLessThan(117);
 
         Constructor<?> spring = Arrays.stream(ReviewService.class.getConstructors())
                 .filter(c -> c.isAnnotationPresent(Autowired.class)).findFirst().orElseThrow();
