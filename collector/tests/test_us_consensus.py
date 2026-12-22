@@ -466,7 +466,6 @@ def test_시간_상한이_지나면_남은_날은_다음_실행(store, nasdaq):
 # ==============================================================================
 # 5. 출처 상태 — 백엔드가 이 표를 읽어 끊김을 알립니다(QA-1110)
 # ==============================================================================
-@pytest.mark.xfail(strict=True, raises=TypeError, reason="QA-1110 — 받지 못해도 출처 상태를 남기지 않아 끊김 알림이 없음")
 def test_QA_1110_받지_못하면_출처_상태에_남겨_끊김_알림이_걸린다(store, nasdaq):
     """백엔드 SourceIncidents의 문턱은 '받지 못함' 연속 3회입니다."""
     task_module.task_us_calendar_consensus()
@@ -479,3 +478,60 @@ def test_QA_1110_받지_못하면_출처_상태에_남겨_끊김_알림이_걸�
     state = store.source_state("us_calendar_consensus")
     assert (state["status"], state["streak"], state["last_ok_at"]) == ("failed", 3, NOW)
     assert "api.nasdaq.com ReadTimeout" in state["reason"]
+
+
+def _state(store) -> tuple | None:
+    row = store.source_state("us_calendar_consensus")
+    return None if row is None else (row["status"], row["streak"])
+
+
+def test_출처_상태는_물은_실행만_남긴다(store, nasdaq):
+    task_module.task_us_calendar_consensus()
+    assert _state(store) == ("ok", 1)
+    task_module.task_us_calendar_consensus()                        # 이미 받은 날 — 묻지 않음
+    assert _state(store) == ("ok", 1)
+    assert store.source_state("us_calendar_consensus")["stale_after_minutes"] == 3 * 24 * 60
+
+    nasdaq.clock["now"] = datetime(2026, 10, 28, 13, 0, tzinfo=timezone.utc)
+    nasdaq.seconds_per_call = task_module.TIME_LIMIT_SECONDS / 2    # 시간이 모자라 일부를 보내지 않음 — 출처의 문제가 아님
+    task_module.task_us_calendar_consensus()
+    assert len(_payload(store)["failed"]) == 10 and _state(store) == ("ok", 1)
+
+
+def test_거부는_차단으로_남고_닫힌_동안에도_그대로다(store, nasdaq):
+    nasdaq.outcomes["2026-10-28"] = _reply(403, {})
+    tasks.run_task(tasks.TASKS_BY_NAME["us_calendar_consensus"])
+    row = store.source_state("us_calendar_consensus")
+    assert row["status"] == "blocked" and row["reason"].startswith("api.nasdaq.com HTTP 403(계층 impersonate) · ")
+
+    tasks.run_task(tasks.TASKS_BY_NAME["us_calendar_consensus"])
+    assert nasdaq.calls == ["2026-10-28"] and _state(store) == ("blocked", 2)
+
+    nasdaq.outcomes.clear()
+    nasdaq.clock["now"] = NOW + timedelta(hours=2)                  # 첫 물러남은 30~60분
+    task_module.task_us_calendar_consensus()
+    assert _state(store) == ("ok", 1)
+
+
+def test_모양이_다르거나_날짜가_밀리면_형식_바뀜으로_남긴다(store, nasdaq):
+    days = task_module.horizon_days(date(2026, 10, 27))
+    for day in days:
+        nasdaq.outcomes[svc.query_date(day).isoformat()] = _reply(200, {"data": {}})
+    with pytest.raises(EmptyResult, match="data.rows"):
+        task_module.task_us_calendar_consensus()
+    assert _state(store) == ("format", 1)
+
+    for day in days:
+        nasdaq.outcomes[svc.query_date(day).isoformat()] = _reply(200, THURSDAY if day.weekday() == 2 else EMPTY)
+    with pytest.raises(EmptyResult, match="날짜 어긋남"):
+        task_module.task_us_calendar_consensus()
+    assert _state(store) == ("format", 2)
+
+
+def test_출처_상태를_쓰지_못해도_저장은_된다(store, nasdaq, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("DB")
+
+    monkeypatch.setattr(store, "note_source_state", broken)
+    task_module.task_us_calendar_consensus()
+    assert len(_payload(store)["days"]) == 14
