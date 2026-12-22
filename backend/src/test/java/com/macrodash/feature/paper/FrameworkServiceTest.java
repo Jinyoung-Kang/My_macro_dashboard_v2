@@ -1,5 +1,6 @@
 package com.macrodash.feature.paper;
 
+import com.macrodash.ClaudeSse;
 import com.macrodash.Golden;
 import com.macrodash.feature.ai.AiService;
 import com.macrodash.store.PaperStore.ApiUsage;
@@ -9,6 +10,7 @@ import com.macrodash.support.InvalidRequestException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -18,7 +20,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -65,17 +66,19 @@ class FrameworkServiceTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/messages", exchange -> {
             hits.incrementAndGet();
-            requests.add(MAPPER.readTree(exchange.getRequestBody().readAllBytes()));
+            JsonNode request = MAPPER.readTree(exchange.getRequestBody().readAllBytes());
+            requests.add(request);
             String[] answer;
             synchronized (answers) {
                 answer = answers.isEmpty() ? new String[]{"500", "{\"type\":\"error\",\"error\":{\"type\":\"api_error\","
                         + "\"message\":\"no answer queued\"}}"} : answers.poll();
             }
-            byte[] bytes = answer[1].getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(Integer.parseInt(answer[0]), bytes.length);
+            int status = Integer.parseInt(answer[0]);
+            ClaudeSse.Reply reply = ClaudeSse.reply(status, answer[1], request);
+            exchange.getResponseHeaders().set("Content-Type", reply.contentType());
+            exchange.sendResponseHeaders(status, reply.body().length);
             try (OutputStream out = exchange.getResponseBody()) {
-                out.write(bytes);
+                out.write(reply.body());
             }
         });
         server.start();
@@ -101,9 +104,15 @@ class FrameworkServiceTest {
     }
 
     private void answerJson(String json) throws Exception {
+        answerJson(json, 3_100);
+    }
+
+    /** 출력 토큰(사고 포함)이 {@code outputTokens}인 정상 응답 — 요청의 한도가 그보다 작으면 가짜 서버가 한도에서 자릅니다. */
+    private void answerJson(String json, long outputTokens) throws Exception {
         String body = "{\"id\":\"msg_test\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-sonnet-5-6\","
                 + "\"content\":[{\"type\":\"text\",\"text\":" + MAPPER.writeValueAsString(json) + "}],"
-                + "\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":" + USAGE + "}";
+                + "\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"usage\":"
+                + USAGE.replace("\"output_tokens\":3100", "\"output_tokens\":" + outputTokens) + "}";
         synchronized (answers) {
             answers.add(new String[]{"200", body});
         }
@@ -720,6 +729,21 @@ class FrameworkServiceTest {
         }
         // 구분자가 아닌 글자(호환 자모·원문자·꺾쇠 하나)는 바꾸지 않습니다 — NFKC를 쓰지 않음.
         assertThat(FrameworkService.stripDelimiters("ㅋㅋ ① 10 < 20 > 5 《글》 <글>")).isEqualTo("ㅋㅋ ① 10 < 20 > 5 《글》 <글>");
+    }
+
+    @Test
+    @Disabled("QA-1057 수정 전 — 제안의 출력 한도 16,000토큰에서 잘려 FAILED로 끝남(운영 제안 #6과 같은 모양)")
+    @DisplayName("QA-1057: 출력이 16,000토큰을 넘는 제안 응답(사고 포함 18,000)도 잘리지 않고 PENDING으로 남는다")
+    void proposalLongerThan16kOutputTokensIsNotCut() throws Exception {
+        answerJson(proposal(op("ADD_RULE", "E2", "집중형 기관의 신규 편입은 두 그룹 확인 없이도 후보로 본다.")), 18_000);
+
+        Map<String, Object> out = service().propose(null, "집중 투자가 낫다.");
+
+        assertThat(out.get("ok")).isEqualTo(true);
+        assertThat(store.proposals.values()).singleElement().satisfies(p -> {
+            assertThat(p.error()).isNull();
+            assertThat(p.status()).isEqualTo("PENDING");
+        });
     }
 
     @Test

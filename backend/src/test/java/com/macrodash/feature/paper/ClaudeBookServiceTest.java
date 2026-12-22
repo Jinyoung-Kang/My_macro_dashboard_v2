@@ -1,5 +1,6 @@
 package com.macrodash.feature.paper;
 
+import com.macrodash.ClaudeSse;
 import com.macrodash.Golden;
 import com.macrodash.analytics.OrderValidator;
 import com.macrodash.analytics.PaperLedger;
@@ -18,6 +19,7 @@ import com.macrodash.support.InvalidRequestException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -26,7 +28,6 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -125,7 +126,8 @@ class ClaudeBookServiceTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/messages", exchange -> {
             hits.incrementAndGet();
-            requests.add(MAPPER.readTree(exchange.getRequestBody().readAllBytes()));
+            JsonNode request = MAPPER.readTree(exchange.getRequestBody().readAllBytes());
+            requests.add(request);
             Runnable hook = duringCall;
             if (hook != null) {
                 duringCall = null;
@@ -136,11 +138,12 @@ class ClaudeBookServiceTest {
                 answer = answers.isEmpty() ? new String[]{"500", "{\"type\":\"error\",\"error\":{\"type\":\"api_error\","
                         + "\"message\":\"no answer queued\"}}"} : answers.poll();
             }
-            byte[] bytes = answer[1].getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(Integer.parseInt(answer[0]), bytes.length);
+            int status = Integer.parseInt(answer[0]);
+            ClaudeSse.Reply reply = ClaudeSse.reply(status, answer[1], request);
+            exchange.getResponseHeaders().set("Content-Type", reply.contentType());
+            exchange.sendResponseHeaders(status, reply.body().length);
             try (OutputStream out = exchange.getResponseBody()) {
-                out.write(bytes);
+                out.write(reply.body());
             }
         });
         server.start();
@@ -210,8 +213,14 @@ class ClaudeBookServiceTest {
 
     /** 정상 응답(사고 블록 뒤 텍스트 블록에 JSON). */
     private void answerJson(String json) throws Exception {
+        answerJson(json, 3_100);
+    }
+
+    /** 출력 토큰(사고 포함)이 {@code outputTokens}인 정상 응답 — 요청의 한도가 그보다 작으면 가짜 서버가 한도에서 자릅니다. */
+    private void answerJson(String json, long outputTokens) throws Exception {
         answer(200, message("[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"sig\"},{\"type\":\"text\",\"text\":"
-                + MAPPER.writeValueAsString(json) + "}]", "end_turn", ""));
+                + MAPPER.writeValueAsString(json) + "}]", "end_turn", "")
+                .replace("\"output_tokens\":3100", "\"output_tokens\":" + outputTokens));
     }
 
     private static String message(String content, String stopReason, String extra) {
@@ -492,6 +501,23 @@ class ClaudeBookServiceTest {
         Decision manual = service().decide(MON, RuleBookService.MANUAL, true);
         assertThat(manual.status()).isEqualTo(ClaudeBookService.STATUS_FORMAT_ERROR);
         assertThat(manual.error()).contains("JSON");
+    }
+
+    // ------------------------------------------------------------------ QA-1057(2026-12-22 첫 Sonnet 5.6 결정: 출력 10,491·12,789토큰 / 한도 16,000)
+    @Test
+    @Disabled("QA-1057 수정 전 — 결정의 출력 한도 16,000토큰에서 잘려 FORMAT_ERROR로 끝나고 다시 부르지 않음")
+    @DisplayName("QA-1057: 출력이 16,000토큰을 넘는 결정 응답(사고 포함 18,000 — Sonnet 5.6 effort high)도 잘리지 않고 OK, 통과 주문은 대기로")
+    void decisionLongerThan16kOutputTokensIsNotCut() throws Exception {
+        activeWithHolding();
+        answerJson(decision(15, null, order("AAA", "BUY", 8.0, null, "NEXT_OBSERVATION")), 18_000);
+
+        Decision d = service().decide(MON, RuleBookService.SCHEDULED, true);
+
+        assertThat(d.error()).isNull();
+        assertThat(d.status()).isEqualTo(ClaudeBookService.STATUS_OK);
+        assertThat(d.usage().path("outputTokens").asLong()).isEqualTo(18_000);
+        assertThat(d.usage().path("stopReason").asString()).isEqualTo("end_turn");
+        assertThat(claudeOrders("PENDING")).singleElement().extracting(Order::ticker).isEqualTo("AAA");
     }
 
     @Test

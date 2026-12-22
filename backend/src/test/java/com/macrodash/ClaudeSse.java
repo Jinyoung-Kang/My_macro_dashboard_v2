@@ -4,6 +4,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,6 +29,46 @@ public final class ClaudeSse {
     /** 받은 요청 본문이 스트리밍을 청했는가({@code "stream": true}). */
     public static boolean requested(JsonNode request) {
         return request != null && request.path("stream").asBoolean(false);
+    }
+
+    /** 가짜 서버가 보낼 응답 한 건 — 머리의 Content-Type과 본문. */
+    public record Reply(String contentType, byte[] body) {
+    }
+
+    /**
+     * 받은 요청에 맞춘 응답(QA-1057) — 200 응답은 실제 API처럼 요청의 출력 한도를 지키고({@link #capped}), 스트리밍 요청이면 같은 결과의 SSE 사건
+     * 열로 답합니다. 오류 상태는 스트리밍이어도 JSON 본문 그대로입니다.
+     */
+    public static Reply reply(int status, String body, JsonNode request) {
+        if (status != 200) {
+            return new Reply("application/json", body.getBytes(StandardCharsets.UTF_8));
+        }
+        String within = capped(body, request);
+        boolean sse = requested(request);
+        return new Reply(sse ? CONTENT_TYPE : "application/json",
+                (sse ? fromMessage(within) : within).getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * 요청의 {@code max_tokens}보다 출력 토큰(사고 포함 — {@code usage.output_tokens})이 많은 응답을 그 한도에서 잘린 응답으로 바꿉니다: 사고 블록은
+     * 그대로, 글은 앞 절반만, 멈춘 까닭은 {@code max_tokens}, 출력 토큰은 한도. 한도 안의 응답은 그대로 돌려줍니다.
+     */
+    static String capped(String messageJson, JsonNode request) {
+        JsonNode message = MAPPER.readTree(messageJson);
+        long limit = request == null ? 0 : request.path("max_tokens").asLong(0);
+        if (limit <= 0 || message.path("usage").path("output_tokens").asLong(0) <= limit) {
+            return messageJson;
+        }
+        ObjectNode cut = (ObjectNode) message.deepCopy();
+        for (JsonNode block : cut.path("content")) {
+            if ("text".equals(block.path("type").asString())) {
+                String text = block.path("text").asString();
+                ((ObjectNode) block).put("text", text.substring(0, text.length() / 2));
+            }
+        }
+        cut.put("stop_reason", "max_tokens");
+        ((ObjectNode) cut.path("usage")).put("output_tokens", limit);
+        return MAPPER.writeValueAsString(cut);
     }
 
     /** {@code messageJson}과 같은 결과가 되는 SSE 본문 전체. */

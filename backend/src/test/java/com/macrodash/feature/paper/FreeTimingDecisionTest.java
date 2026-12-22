@@ -1,5 +1,6 @@
 package com.macrodash.feature.paper;
 
+import com.macrodash.ClaudeSse;
 import com.macrodash.Golden;
 import com.macrodash.feature.ai.AiService;
 import com.macrodash.read.StoreReader;
@@ -102,17 +103,19 @@ class FreeTimingDecisionTest {
         ledger = new PaperLedgerService(store, marketData, MAPPER);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/messages", exchange -> {
-            requests.add(MAPPER.readTree(exchange.getRequestBody().readAllBytes()));
+            JsonNode request = MAPPER.readTree(exchange.getRequestBody().readAllBytes());
+            requests.add(request);
             String[] answer;
             synchronized (answers) {
                 answer = answers.isEmpty() ? new String[]{"500", "{\"type\":\"error\",\"error\":{\"type\":\"api_error\","
                         + "\"message\":\"no answer queued\"}}"} : answers.poll();
             }
-            byte[] bytes = answer[1].getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(Integer.parseInt(answer[0]), bytes.length);
+            int status = Integer.parseInt(answer[0]);
+            ClaudeSse.Reply reply = ClaudeSse.reply(status, answer[1], request);
+            exchange.getResponseHeaders().set("Content-Type", reply.contentType());
+            exchange.sendResponseHeaders(status, reply.body().length);
             try (OutputStream out = exchange.getResponseBody()) {
-                out.write(bytes);
+                out.write(reply.body());
             }
         });
         server.start();

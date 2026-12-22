@@ -18,6 +18,7 @@ import com.macrodash.support.InvalidRequestException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,7 +33,6 @@ import tools.jackson.databind.node.ObjectNode;
 import java.io.OutputStream;
 import java.lang.reflect.Constructor;
 import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -134,13 +134,12 @@ class ReviewServiceTest {
                 answer = answers.isEmpty() ? new String[]{"500", "{\"type\":\"error\",\"error\":{\"type\":\"api_error\","
                         + "\"message\":\"no answer queued\"}}"} : answers.poll();
             }
-            // 스트리밍 요청(QA-475)이면 같은 응답을 SSE 사건 열로 — 오류 상태는 스트리밍이어도 JSON 본문 그대로입니다.
-            boolean sse = "200".equals(answer[0]) && ClaudeSse.requested(request);
-            byte[] bytes = (sse ? ClaudeSse.fromMessage(answer[1]) : answer[1]).getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", sse ? ClaudeSse.CONTENT_TYPE : "application/json");
-            exchange.sendResponseHeaders(Integer.parseInt(answer[0]), bytes.length);
+            int status = Integer.parseInt(answer[0]);
+            ClaudeSse.Reply reply = ClaudeSse.reply(status, answer[1], request);
+            exchange.getResponseHeaders().set("Content-Type", reply.contentType());
+            exchange.sendResponseHeaders(status, reply.body().length);
             try (OutputStream out = exchange.getResponseBody()) {
-                out.write(bytes);
+                out.write(reply.body());
             }
         });
         server.start();
@@ -604,6 +603,22 @@ class ReviewServiceTest {
         assertThat(review.usage().path("stopReason").asString()).isEqualTo("end_turn");
         assertThat(hits.get()).isEqualTo(1);
         assertThat(callsToday()).as("하루 호출 상한에 그대로 셈").isEqualTo(1);
+    }
+
+    @Test
+    @Disabled("QA-1057 수정 전 — 복기의 출력 한도 64,000토큰에서 잘려 FORMAT_ERROR로 끝남")
+    @DisplayName("QA-1057: 출력이 64,000토큰을 넘는 복기 응답(사고 포함 90,000 — 5.5의 최대 45,223에 5.6의 늘어난 사고)도 잘리지 않고 OK")
+    void reviewLongerThan64kOutputTokensIsNotCut() throws Exception {
+        long decisionId = scene();
+        answerMessage("[{\"type\":\"text\",\"text\":" + MAPPER.writeValueAsString(reviewJson(decisionId, "null")) + "}]", "end_turn",
+                "{\"input_tokens\":61000,\"output_tokens\":90000,\"cache_read_input_tokens\":0,"
+                        + "\"cache_creation_input_tokens\":5000}");
+
+        Review review = service().review(WE).review();
+
+        assertThat(review.error()).isNull();
+        assertThat(review.status()).isEqualTo(Review.OK);
+        assertThat(review.usage().path("outputTokens").asLong()).isEqualTo(90_000);
     }
 
     @Test
