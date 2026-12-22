@@ -133,12 +133,12 @@ class DecisionFiguresTest {
     // ------------------------------------------------------------------ 걷기
 
     @Test
-    @DisplayName("관리용 숫자(판·순위·줄과 메모 번호·상한)는 근거에서 빼고, 글이 가리키는 결정 번호·주문 번호는 남긴다 — 종목 코드 K·CAP의 값은 관리용이 아니다")
+    @DisplayName("관리용 숫자(판·순위·줄과 메모 번호·상한·기관 번호)는 근거에서 빼고, 글이 가리키는 결정 번호·주문 번호는 남긴다 — 종목 코드 K·CAP의 값은 관리용이 아니다")
     void administrativeNumbersAreDropped() {
         assertThat(numbers("{'1_basis':{'frameworkVersion':901,'packetVersion':902,'stopWatch':{'intervalMinutes':903,'consecutiveChecks':910}},"
                 + "'2_macroCards':{'items':[{'delayMinutes':911}]},'3_fred':{'series':[{'sample1y':912}]},"
                 + "'11_notes':{'maxChars':904,'notes':[{'id':905,'title':'글'}]},'11b_events':{'items':[{'k':906}]},"
-                + "'6_trackRecord':{'rows':[{'cik':913,'rank':907,'rankA':908}]},'9_portfolio':{'monthly':{'cap':909,'used':12}}}")).containsExactly("+12 UNKNOWN");
+                + "'6_trackRecord':{'rows':[{'cik':913,'entity':914,'rank':907,'rankA':908}]},'9_portfolio':{'monthly':{'cap':909,'used':12}}}")).containsExactly("+12 UNKNOWN");
         assertThat(numbers("{'1_basis':{'sourceDecisionId':777},'10b_carried':{'fromDecision':{'id':778}},'4_portfolio':{'pending':[{'orderId':779}]},"
                 + "'3c_carried':{'prevCloses':{'values':{'K':81.23,'CAP':82.34}}},'8b_fundamentals':{'fcfConversionPct':94.1}}"))
                 .containsExactly("+777 UNKNOWN", "+778 UNKNOWN", "+779 UNKNOWN", "+81.23 UNKNOWN", "+82.34 UNKNOWN", "+94.1 RATE");
