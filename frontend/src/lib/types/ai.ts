@@ -4,6 +4,8 @@
  * 값이 없을 수 있는 필드는 전부 `| null`입니다. 프런트는 그 null을 그대로 "—"로 표시하고,
  * 절대 0으로 바꾸지 않습니다. 가져올 때는 `@/lib/types`(배럴)를 그대로 쓰면 됩니다.
  */
+import type { FigureCheckResult } from "./figureCheck";
+
 export interface AiEngine {
   id: string;
   label: string;
@@ -63,4 +65,6 @@ export interface AiResponse {
   usage?: { inputTokens: number; outputTokens: number };
   /** 오늘(KST) AI 리포트 사용량. limit이 null이면 한도 없음(운영자), shared면 데모 공용 한도. */
   quota?: AiQuota;
+  /** 숫자 대조(ADR 0058) — 성공한 리포트에만. 번역된 답이거나 대조하지 못했으면 null. */
+  figureCheck?: FigureCheckResult | null;
 }

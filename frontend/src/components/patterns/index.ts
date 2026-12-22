@@ -12,6 +12,7 @@ export { ChangeCell, ChangeChip } from "./ChangeChip";
 export { type Column, DataTable } from "./DataTable";
 export { Empty } from "./Empty";
 export { type EntityChange, EntityHeader, type EntityKind, type EntityKindSpec } from "./EntityHeader";
+export { FigureCheckNote } from "./FigureCheckNote";
 export { FilterList, type FilterListItem, type FilterListPendingRow } from "./FilterList";
 export { type HeatmapColumn, type HeatmapRow, HeatmapTable } from "./HeatmapTable";
 export { Hero } from "./Hero";

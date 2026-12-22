@@ -1,11 +1,14 @@
 package com.macrodash.feature.ai;
 
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.feature.auth.UsageService;
 import com.macrodash.feature.snapshot.SnapshotTextService;
 import com.macrodash.support.CurrentUser;
+import com.macrodash.support.FigureChecks;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -42,7 +45,7 @@ public class AiReportService {
      * @param requestedType    리포트 종류. 없거나 모르는 종류면 첫 번째 종류
      * @param extraInstruction 사용자가 덧붙인 지시(비어 있으면 넣지 않음). 길이 검사는 호출하는 쪽에서
      * @return 엔진 응답 + {@code reportType}(실제로 쓴 종류) · {@code promptChars}(프롬프트 길이). 엔진을 못 써
-     *         프롬프트를 만들지 않았으면 {@code promptChars}는 없습니다
+     *         프롬프트를 만들지 않았으면 {@code promptChars}는 없습니다. 성공한 답에만 숫자 대조 {@code figureCheck}가 붙습니다(ADR 0058)
      */
     public Map<String, Object> report(String engineId, String requestedType, String extraInstruction,
                                       CurrentUser user) {
@@ -106,6 +109,9 @@ public class AiReportService {
         Map<String, Object> out = new LinkedHashMap<>(result);
         out.put("reportType", reportType);
         out.put("promptChars", prompt.length());
+        if (Boolean.TRUE.equals(result.get("status"))) {
+            out.put("figureCheck", figureCheck(result, prompt.toString(), systemPrompt));
+        }
         if (quota != null) {
             // 되돌리는 것은 모델에 닿지 않은 실패뿐입니다. 거절·빈 응답·응답 대기 시간 초과는 이미 과금됐을 수 있어
             // 되돌리면, 거절을 유도하는 지시로 하루 한도 없이 비용을 쓸 수 있었습니다(QA-021).
@@ -116,6 +122,19 @@ public class AiReportService {
             out.put("quota", quotaMap(quota));
         }
         return out;
+    }
+
+    /**
+     * 답의 숫자를 모델에 보낸 글(자료·추가 지시·시스템 지시)과 견준 결과(ADR 0058). 번역된 답({@code originalResponse}가 있음)은 견주지 않고
+     * null입니다 — 번역이 단위와 표기를 바꿔, 못 찾은 숫자가 분석의 것인지 번역의 것인지 가를 수 없습니다.
+     */
+    private static Map<String, Object> figureCheck(Map<String, Object> result, String prompt, String systemPrompt) {
+        if (result.get("originalResponse") != null) {
+            return null;
+        }
+        return FigureChecks.view("ai-report", () -> FigureCheck.check((String) result.get("response"), List.of(
+                new FigureCheck.Source("prompt", false, prompt, List.of()),
+                new FigureCheck.Source("system", false, systemPrompt, List.of()))));
     }
 
     /** 실제로 쓸 리포트 종류 — 없거나 모르는 종류면 첫 번째 종류. */

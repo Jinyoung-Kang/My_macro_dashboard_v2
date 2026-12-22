@@ -8,9 +8,10 @@ import { useAsyncAction } from "@/hooks/useAsyncAction";
 import { useElapsedSeconds } from "@/hooks/useElapsedSeconds";
 import { useSessionUser } from "@/hooks/useSessionUser";
 import { isDemo } from "@/lib/access";
-import { LogPanel, PropertyList } from "@/components/patterns";
+import { FigureCheckNote, LogPanel, PropertyList } from "@/components/patterns";
 import { defaultEngineId, demoQuotaNote, engineAvailability, engineOptions, quotaLabel } from "@/lib/aiEngines";
 import { apiPost } from "@/lib/api";
+import { withFigureCheckLine } from "@/lib/figureCheck";
 import { formatKst, formatLatency, withoutLeadingIcon } from "@/lib/format";
 import type { AiEngines, AiResponse, SnapshotText } from "@/lib/types";
 import { SOURCES } from "@/lib/sources";
@@ -227,7 +228,7 @@ export default function AiReportPage() {
               )}
               {result.status && (
                 <CopyButton
-                  text={result.response}
+                  text={result.response && withFigureCheckLine(result.response, result.figureCheck)}
                   label="리포트 복사"
                   variant="primary"
                   disabled={!result.response}
@@ -257,6 +258,7 @@ export default function AiReportPage() {
                   폴오버 경로: {result.failoverPath.map((step) => withoutLeadingIcon(step)).join(" → ")}
                 </p>
               )}
+              <FigureCheckNote check={result.figureCheck} className="mb-3" />
               {showRaw ? (
                 <LogPanel label="리포트 원문" text={result.response ?? ""} maxHeight="lg" wrap="word" />
               ) : (

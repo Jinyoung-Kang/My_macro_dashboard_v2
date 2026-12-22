@@ -14,6 +14,7 @@ import * as ChangeChip from "../ChangeChip";
 import * as DataTable from "../DataTable";
 import * as Empty from "../Empty";
 import * as EntityHeader from "../EntityHeader";
+import * as FigureCheckNote from "../FigureCheckNote";
 import * as FilterList from "../FilterList";
 import * as HeatmapTable from "../HeatmapTable";
 import * as Hero from "../Hero";
@@ -40,6 +41,7 @@ const MODULES: Record<string, Record<string, unknown>> = {
   DataTable,
   Empty,
   EntityHeader,
+  FigureCheckNote,
   FilterList,
   HeatmapTable,
   Hero,
@@ -90,6 +92,7 @@ describe("components/patterns 배럴", () => {
         "Empty",
         "EntityHeader",
         "EstimateBadge",
+        "FigureCheckNote",
         "FilterList",
         "HeatmapTable",
         "Hero",

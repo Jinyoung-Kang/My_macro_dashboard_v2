@@ -1,5 +1,6 @@
 package com.macrodash.feature.ai;
 
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.feature.auth.DemoViewer;
 import com.macrodash.feature.auth.UsageService;
 import com.macrodash.feature.snapshot.SnapshotTextService;
@@ -8,6 +9,7 @@ import com.macrodash.support.CurrentUser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
@@ -20,10 +22,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -263,5 +267,100 @@ class AiReportFlowTest {
                 .doesNotContain("모두 썼습니다");
         verify(store, never()).tryIncrement(anyLong(), any(), anyString(), anyInt());
         verify(snapshotText, never()).fullText();
+    }
+
+    // ------------------------------------------------------------------ 숫자 대조(ADR 0058)
+
+    private static final FigureCheck.Result ONE_MISSING = new FigureCheck.Result(3, 2, 1, 0, 1, 1,
+            List.of(new FigureCheck.Missing("1,234.5", FigureCheck.Reason.NOT_FOUND, null)), 0, false);
+
+    /** 엔진의 성공 응답 — {@code original}이 있으면 번역된 답. */
+    private void engineAnswers(String response, String original) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", true);
+        result.put("response", response);
+        if (original != null) {
+            result.put("originalResponse", original);
+        }
+        when(ai.generate(anyString(), anyString(), anyString())).thenReturn(result);
+    }
+
+    private Map<String, Object> report(String extraInstruction) {
+        return controller().report(new AiController.ReportRequest("auto", "리스크 점검", extraInstruction), new MockHttpServletRequest());
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 성공한 답을 모델에 보낸 글(자료·추가 지시)과 시스템 지시에 견줘 최상위 figureCheck로 붙인다")
+    void figureCheckComparesAnswerWithWhatWasSent() {
+        engineAnswers("합성 답 1,234.5", null);
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.check(anyString(), anyList())).thenReturn(ONE_MISSING);
+
+            Map<String, Object> out = report("합성 지시");
+
+            ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+            verify(ai).generate(eq("auto"), prompt.capture(), eq("SYSTEM-B"));
+            assertThat(prompt.getValue()).contains("DATA").contains("추가 지시: 합성 지시");
+            check.verify(() -> FigureCheck.check("합성 답 1,234.5", List.of(
+                    new FigureCheck.Source("prompt", false, prompt.getValue(), List.of()),
+                    new FigureCheck.Source("system", false, "SYSTEM-B", List.of()))));
+            assertThat(out).containsEntry("response", "합성 답 1,234.5");
+            assertThat((Map<?, ?>) out.get("figureCheck")).extracting("version", "missingTotal").containsExactly(1, 1);
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 번역된 답은 견주지 않고 칸만 null로 둔다")
+    void figureCheckSkipsTranslatedAnswer() {
+        engineAnswers("합성 번역 1,234.5", "Synthetic answer 1,234.5");
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.check(anyString(), anyList())).thenReturn(ONE_MISSING);
+
+            Map<String, Object> out = report(null);
+
+            assertThat(out).containsEntry("response", "합성 번역 1,234.5").containsEntry("figureCheck", null);
+            check.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 엔진 실패와 엔진을 못 쓴 응답에는 칸 자체가 없다(한도 초과는 demoSharedQuotaExhaustion이 칸 목록으로 고정)")
+    void figureCheckAbsentWithoutAnswer() {
+        when(ai.generate(anyString(), anyString(), anyString())).thenReturn(Map.of("status", false, "error", "합성 실패", "charged", true));
+        assertThat(report(null)).containsEntry("status", false).doesNotContainKey("figureCheck");
+
+        AiService unusable = realAi("", "");
+        assertThat(new AiController(unusable, new AiReportService(unusable, snapshotText, mock(UsageService.class)))
+                .report(new AiController.ReportRequest("anthropic_haiku", null, null), new MockHttpServletRequest()))
+                .containsEntry("status", false).doesNotContainKey("figureCheck");
+    }
+
+    @Test
+    @DisplayName("숫자 대조가 예외로 끝나도 답은 그대로 나가고 한도를 되돌리지 않는다 — 칸만 null")
+    void figureCheckFailureKeepsAnswer() {
+        engineAnswers("합성 답 1,234.5", null);
+        AiController controller = controllerWithDemoLimit(mock(UsageStore.class), 2);
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.check(anyString(), anyList())).thenThrow(new IllegalStateException("합성 대조 실패"));
+
+            Map<String, Object> out = controller.report(new AiController.ReportRequest("auto", null, null), demoRequest());
+
+            assertThat(out).containsEntry("status", true).containsEntry("response", "합성 답 1,234.5").containsEntry("figureCheck", null)
+                    .containsEntry("quota", Map.of("used", 1, "limit", 2, "shared", true));
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조(실제 대조) — 자료·추가 지시에 있는 숫자는 찾고, 어디에도 없는 1,234.5만 못 찾은 숫자로 나온다")
+    void figureCheckFindsNumberMissingFromData() {
+        when(snapshotText.fullText()).thenReturn("합성 지수 5,284.58\n합성 금리 4.128%");
+        engineAnswers("합성 지수는 5,284.58이고 금리는 4.13%입니다. 기준 987.6을 넘었습니다. 다음 목표는 1,234.5입니다.", null);
+
+        Map<?, ?> check = (Map<?, ?>) report("기준은 987.6으로").get("figureCheck");
+
+        assertThat(check).isNotNull();
+        assertThat((List<?>) check.get("missing")).extracting("text", "reason", "line")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("1,234.5", "NOT_FOUND", null));
+        assertThat(check).extracting("checked", "matched", "missingTotal").containsExactly(4, 3, 1);
     }
 }
