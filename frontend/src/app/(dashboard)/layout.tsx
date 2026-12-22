@@ -8,6 +8,7 @@ import { buttonClasses } from "@/components/ui/classes";
 import { ToastProvider } from "@/components/ui/Toast";
 import { AlertTriangleIcon } from "@/components/ui/icons";
 import { useApi } from "@/hooks/useApi";
+import { clearAsk } from "@/hooks/useAsk";
 import { useEntityCrumbLabel } from "@/hooks/useEntityCrumb";
 import { apiBase } from "@/lib/api";
 import { RefreshProvider, useRefreshSignal } from "@/hooks/useRefreshSignal";
@@ -124,7 +125,9 @@ function DashboardShell({
     const toLogin = noLogin
       ? !authenticated && !waitingForOwner   // 로컬 주소가 아니라 운영자로 풀리지 않은 요청
       : sessionLost || unauthorized || (data && !authenticated);
-    if (toLogin) router.replace("/login");
+    if (!toLogin) return;
+    clearAsk(); // 문답(/ask)의 질문과 답은 모듈 메모리라 화면 안 이동으로는 사라지지 않습니다(ADR 0059 — 로그아웃은 hooks/useLogout).
+    router.replace("/login");
   }, [noLogin, waitingForOwner, sessionLost, loading, unauthorized, data, authenticated, router]);
 
   // 로그인 없이 연 화면에서 401이 오면 로그인으로 보내지 않고 세션을 다시 확인합니다. 백엔드가 그 사이
