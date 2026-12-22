@@ -50,7 +50,7 @@ public class PaperTelegram {
     static final String API = "https://api.telegram.org";
     static final Duration TIMEOUT = Duration.ofSeconds(10);
     /** 한 통의 글자 상한 — Bot API 4096자(서식을 푼 뒤)보다 조금 작게. 이스케이프·표시까지 세므로 보이는 글은 늘 이보다 짧습니다. */
-    static final int MAX_CHARS = 4000;
+    public static final int MAX_CHARS = 4000;
     private static final String BULLET = "• ";
     private static final String BRANCH = "   └ ";
 
@@ -145,7 +145,7 @@ public class PaperTelegram {
      * 글을 {@value #MAX_CHARS}자 이하 조각으로 나눕니다 — 줄 경계에서 나누고, 상한보다 긴 줄만 상한마다 끊습니다(서로게이트 쌍은 가르지 않음).
      * 줄 경계에서 나눈 조각은 줄바꿈으로, 긴 줄을 끊은 조각은 그대로 이으면 원래 글입니다.
      */
-    static List<String> parts(String text) {
+    public static List<String> parts(String text) {
         if (text.length() <= MAX_CHARS) {
             return List.of(text);
         }
