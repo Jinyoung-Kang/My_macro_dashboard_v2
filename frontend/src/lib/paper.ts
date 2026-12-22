@@ -23,6 +23,7 @@ import { filerName } from "./holdings";
 import { formatMoney, formatSharePriceFor, marketMeta, marketOfBook, type PaperMarketCode, tickerName } from "./paperMarket";
 import { intradayOriginLabel, intradayTriggerText } from "./paperIntradayLabels";
 import type {
+  FigureCheckResult,
   PaperBookResetResult,
   PaperBookStatusResult,
   PaperBookSummary,
@@ -3181,6 +3182,8 @@ export interface ClaudeDecisionView {
   checkpoint: CheckpointDecisionView | null;
   /** 아침 결정이 다음 세션 장중 확인을 요청했으면(응답 checkpointPlan — 단계 2) 그 한 줄, 아니면 null. */
   checkpointPlan: string | null;
+  /** 판단 글의 숫자 대조(ADR 0058). 칸이 없는 입력(미리보기·옛 응답)이면 undefined — 그리지 않습니다. */
+  figureCheck?: FigureCheckResult | null;
 }
 
 /** 장중 확인 결정의 본문(표시 문자열 — 서버 값 그대로, 화면은 계산하지 않음). */
@@ -3226,6 +3229,8 @@ export interface ClaudeDecisionSource {
   /** 결정 표의 목표 노출(target_exposure_pct). 없으면 response.targetEquityExposurePct. */
   targetExposurePct?: number | null;
   exposureMismatch?: boolean | null;
+  /** 숫자 대조 — 결정 상세 응답의 최상위 칸(ADR 0058). 미리보기에는 없습니다. */
+  figureCheck?: FigureCheckResult | null;
 }
 
 /** 사용량 JSON에서 토큰 수 하나 — 서버 이름(camelCase)과 Anthropic 원래 이름(snake_case) 어느 쪽이든. 모르면 null. */
@@ -3407,6 +3412,7 @@ export function claudeDecisionView(source: ClaudeDecisionSource): ClaudeDecision
     usage: usageCells,
     checkpoint: checkpointKind ? checkpointDecisionView(record, marketOfBook(source.book), intradayKind ? kind : null) : null,
     checkpointPlan: checkpointPlanText(record?.checkpointPlan, record?.checkpointVerdict, marketOfBook(source.book)),
+    figureCheck: source.figureCheck,
   };
 }
 

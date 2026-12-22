@@ -9,6 +9,8 @@
  * 그래서 `available` 밖의 필드는 선택(`?`)입니다.
  */
 
+import type { FigureCheckResult } from "./figureCheck";
+
 /**
  * 모의매매 책의 시장(2단계 명세 §4-16) — 개요·상태 등 시장 단위 경로의 `?market=` 값이자 한국 응답의 `market` 칸. 값이 없으면 미국입니다
  * (미국 응답에는 `market` 칸이 없음 — 시장을 받기 전 글자 그대로). 표기 규칙은 lib/paperMarket.
@@ -1670,6 +1672,8 @@ export interface PaperDecisionDetailResponse {
   message?: string;
   decision?: PaperDecisionDetail | null;
   orders?: PaperOrder[];
+  /** 판단 글의 숫자 대조(ADR 0058) — 열 때 서버가 계산합니다. 규칙 계좌·응답이 없는 기록·대조 실패는 null, 옛 백엔드는 칸이 없음. */
+  figureCheck?: FigureCheckResult | null;
 }
 
 /** 선정 순위표 한 줄(paper_selection_log.ranking, 상위 10). */

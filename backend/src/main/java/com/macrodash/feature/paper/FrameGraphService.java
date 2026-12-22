@@ -129,10 +129,10 @@ public class FrameGraphService {
     static final int SHADOW_RECORDS = 500;
     /** 미리보기·집계의 계좌 순서 — 미국 둘, 한국 둘. */
     private static final List<String> CLAUDE_BOOKS = List.of(PaperBooks.CLAUDE, PaperBooks.CLAUDE2, PaperBooks.KR_CLAUDE, PaperBooks.KR_CLAUDE2);
-    private static final Map<String, ClaudeBookProfile> BASE_PROFILES = Map.of(PaperBooks.CLAUDE, ClaudeBookProfile.US_CLAUDE,
+    static final Map<String, ClaudeBookProfile> BASE_PROFILES = Map.of(PaperBooks.CLAUDE, ClaudeBookProfile.US_CLAUDE,
             PaperBooks.CLAUDE2, ClaudeBookProfile.US_CLAUDE2, PaperBooks.KR_CLAUDE, ClaudeBookProfile.KR_CLAUDE,
             PaperBooks.KR_CLAUDE2, ClaudeBookProfile.KR_CLAUDE2);
-    private static final Map<String, ClaudeBookProfile> FREE_PROFILES = Map.of(PaperBooks.CLAUDE, ClaudeBookProfile.US_CLAUDE_FT,
+    static final Map<String, ClaudeBookProfile> FREE_PROFILES = Map.of(PaperBooks.CLAUDE, ClaudeBookProfile.US_CLAUDE_FT,
             PaperBooks.CLAUDE2, ClaudeBookProfile.US_CLAUDE2_FT, PaperBooks.KR_CLAUDE, ClaudeBookProfile.KR_CLAUDE_FT,
             PaperBooks.KR_CLAUDE2, ClaudeBookProfile.KR_CLAUDE2_FT);
 

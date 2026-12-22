@@ -601,6 +601,7 @@ function DecisionDetail({ id, market }: { id: number; market: PaperMarketCode })
     usage: decision.usage,
     targetExposurePct: decision.targetExposurePct,
     exposureMismatch: decision.exposureMismatch,
+    figureCheck: data.figureCheck,
   });
   const view = ruleDecisionView(decision.response);
   // 한국 규칙 계좌 기록은 한국 본문(KrRuleDecisionBody — 메모 포함)으로 그립니다. 미국 신호 표(13F)는 한국 기록에 그리지 않습니다.

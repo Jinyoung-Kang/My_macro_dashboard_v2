@@ -229,7 +229,7 @@ class BriefingTest {
                 + "모델이 계산했거나 스스로 정한 기준일 수도, 잘못 옮긴 값일 수도 있습니다.");
 
         String factsOnly = Briefing.message(facts(false), null, "까닭");
-        assertThat(Briefing.message(facts(false), null, "까닭", null)).isEqualTo(factsOnly);
+        assertThat(Briefing.message(facts(false), null, "까닭", check(false, 0, "5.3%"))).isEqualTo(factsOnly);
     }
 
     @Test

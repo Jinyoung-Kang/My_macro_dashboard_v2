@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { DataTable, InspectorSubheading } from "@/components/patterns";
+import { DataTable, FigureCheckNote, InspectorSubheading } from "@/components/patterns";
 import { EMPTY } from "@/lib/format";
 import { type ClaudeDecisionView, type ClaudeOrderRow, type ConditionRow, sideClass, type ValidationRow, type WatchRow } from "@/lib/paper";
 import type { KrDecisionExtras } from "@/lib/paperKr";
@@ -97,6 +97,10 @@ export function ClaudeDecisionBody({
             {view.noTradeReason && <Text label="주문 없음 사유" value={view.noTradeReason} />}
             {view.checkpointPlan && <Text label="장중 확인 요청" value={view.checkpointPlan} />}
             {view.skipped && <p className="text-xs leading-relaxed text-warn">{view.skipped}</p>}
+            {view.figureCheck && view.orders.length > 0 && (
+              <p className="text-xs leading-relaxed text-text-3">숫자 대조는 위 글과 아래 주문의 근거를 함께 봅니다.</p>
+            )}
+            <FigureCheckNote check={view.figureCheck} />
           </>
         ) : (
           <p className="whitespace-pre-wrap text-xs leading-relaxed text-text-3">{view.noResponse}</p>

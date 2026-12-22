@@ -345,7 +345,8 @@ public class PaperQueryService {
     }
 
     /**
-     * GET /api/paper/decisions/{id} — 결정 한 건의 전체 기록(패킷·응답·사용량)과 그 결정이 낸 주문.
+     * GET /api/paper/decisions/{id} — 결정 한 건의 전체 기록(패킷·응답·사용량)과 그 결정이 낸 주문, 판단 글의 숫자 대조({@link DecisionFigures} — 읽을 때
+     * 계산하고 저장하지 않음, 견줄 수 없으면 null).
      *
      * @throws InvalidRequestException 없는 결정 번호(404가 아니라 400 — 책 코드와 같은 규칙)
      */
@@ -378,6 +379,7 @@ public class PaperQueryService {
         out.put("available", true);
         out.put("decision", detail);
         out.put("orders", orders.stream().map(PaperQueryService::orderRow).toList());
+        out.put("figureCheck", DecisionFigures.view(store, d));
         return out;
     }
 

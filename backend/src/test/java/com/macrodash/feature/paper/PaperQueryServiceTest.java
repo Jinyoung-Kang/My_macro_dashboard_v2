@@ -270,6 +270,7 @@ class PaperQueryServiceTest {
         assertThat(decision.get("latencyMs")).isEqualTo(5L);
         assertThat(decision.get("orderCount")).isEqualTo(1);
         assertThat((List<?>) detail.get("orders")).hasSize(1);
+        assertThat(detail).as("규칙 계좌 — 모델이 쓴 글이 없어 숫자 대조는 null(칸은 있음)").containsEntry("figureCheck", null);
         assertThatThrownBy(() -> query.decision(12_345)).isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("없는 결정");
         assertThatThrownBy(() -> query.decisions("bench_spy", 50)).isInstanceOf(InvalidRequestException.class)
@@ -280,6 +281,30 @@ class PaperQueryServiceTest {
         assertThat(query.decisions(PaperBooks.KR_CLAUDE, 50)).containsEntry("available", true)
                 .containsEntry("decisions", List.of());
         assertThat(query.decisions(PaperBooks.KR_RULES, 50).get("decisions")).isEqualTo(List.of());
+    }
+
+    @Test
+    @DisplayName("결정 상세의 숫자 대조(ADR 0058): 열 때 계산해 응답 최상위 칸으로 — 목록과 버튼 응답의 요약에는 없고, 결정 행은 그대로다")
+    void decisionDetailCarriesTheFigureCheck() {
+        initWithBenchmarks();
+        var mapper = PaperFixtures.MAPPER;
+        store.frameworks.put(4, new com.macrodash.store.PaperStore.FrameworkVersion(4, FrameGraphTest.frame(), "", 0, "", null, NOW.instant()));
+        tools.jackson.databind.JsonNode response = mapper.valueToTree(Map.of("schemaVersion", 2, "summary", "비중은 12.34%, 없는 숫자는 56.78%다.", "orders",
+                List.of()));
+        long id = store.insertDecisionIfAbsent(new com.macrodash.store.PaperStore.Decision(0, PaperBooks.CLAUDE, MON, "SCHEDULED", null, "OK",
+                "claude-sonnet-5-6", 4, 1, FRI, 30.0, mapper.valueToTree(Map.of("9_portfolio", Map.of("weightPct", 12.34))), "h", "{}", response, null, null,
+                List.of(), true, 10L, 0)).orElseThrow();
+        com.macrodash.store.PaperStore.Decision before = store.decision(id).orElseThrow();
+        Map<String, Object> detail = query.decision(id);
+        assertThat(detail).containsKey("figureCheck");
+        assertThat(mapper.valueToTree(detail.get("decision")).has("figureCheck")).as("결정 칸 안이 아니라 응답 최상위").isFalse();
+        assertThat(store.decision(id)).contains(before);
+        assertThat((List<?>) query.decisions(PaperBooks.CLAUDE, 50).get("decisions")).singleElement()
+                .satisfies(row -> assertThat(((Map<?, ?>) row).containsKey("figureCheck")).isFalse());
+        assertThat(DecisionFigures.inputs(store, before)).as("견줄 수 있는 결정").isNotNull();
+        org.assertj.core.api.Assumptions.assumeThat(detail.get("figureCheck")).as("대조 클래스가 채워진 뒤에만").isNotNull();
+        assertThat(mapper.valueToTree(detail.get("figureCheck")).get("checked").asInt()).isEqualTo(2);
+        assertThat(mapper.valueToTree(detail.get("figureCheck")).get("missingTotal").asInt()).isEqualTo(1);
     }
 
     @Test
