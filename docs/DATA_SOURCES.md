@@ -18,7 +18,7 @@
 | | | `macro_collected` | 매크로 카드 전 지표 (환율·국채·원자재·지수) |
 | | | `radar_rankings` | 국내 수급 랭킹 (이력 누적) |
 | `slow` | 1시간 — 매시 :15 고정(2026-11-08부터, UTC 기준 분이라 KST·ET도 :15; 기동 직후 한 번은 다음 :15까지 15분 넘게 남고 `paper.quotes`가 15분보다 오래됐을 때만 — `main.slow_first_run`; 관측치가 신선한데 이번 회차의 slow 실행이 끊겼으면 그 회차에 끝난 태스크와 `paper_quotes`를 건너뛰고 남은 태스크만 바로 한 번 — `main.slow_resume_skip`, QA-308; 주기 환경변수를 바꾸면 예전처럼 기동 시각 위상) | `fred_series` | FRED 금리·신용 시계열 (이력 누적) |
-| | | `fed_liquidity` | 연준 순유동성 (이력 누적) |
+| | | `fed_liquidity` | 연준 순유동성 (이력 누적). 저장본의 `componentDates`는 앞 값으로 채우기 전 원 시계열(`WALCL`·`WTREGEN`·`RRPONTSYD`)마다의 끝 날짜([ADR 0061](adr/0061-content-age-and-market-data.md)) |
 | | | `krx_futures` | KRX 선물·미결제약정 (이력 누적) |
 | | | `sector_history` | 섹터·자산군 ETF 종가 |
 | | | `fx_history` | 환율·달러인덱스 일별 종가 |
@@ -28,8 +28,8 @@
 | | | `us_calendar` | [모의] 발표·실적 일정 → 스냅샷 `calendar.us_events`. 거시: FRED `release/dates`(CPI 10·PCE 54·고용 50·GDP 53, 앞으로 45일) + FOMC 연간 일정표 상수. 실적: 같은 유니버스(ETF 제외)의 다음 실적일 — yfinance quoteSummary `calendarEvents`, 실행당 120종목(`US_CALENDAR_EARNINGS_BUDGET`)·종목당 24시간 캐시(§5 '모의 매매가 쓰는 저장본과 한계') |
 | | | `us_calendar_consensus` | [모의] 미국 지표 컨센서스 → 스냅샷 `calendar.us_consensus` — 수집기는 **저장만**(백엔드 미국 패킷이 설정 `calendar.consensus`를 켰을 때만 읽어 `1b_calendar` 거시 줄에 붙임 — 한국 책 출발일에 켬, [명세 §4-12·K22·E1b](specs/2026-10-26-v2-kr-paper-spec.md)). Nasdaq `api/calendar/economicevents`(비공식 참고, 키 없음, 브라우저 UA)를 미국 동부 오늘부터 18일 안의 평일마다 1회(약 14회 — 패킷 창 '기준일 + 10거래일'의 끝이 공휴일 둘이면 +18일) — 같은 동부 날짜에 받은 날은 다시 묻지 않음(서버 창이 동부 한 날짜 안). **`date=D`는 동부 D−1의 행을 줘서** 날짜 E는 `date=E+1`로 묻고(2026-10-26 네 날짜로 확인), 실업수당 청구가 목요일에 하나도 없으면 어긋남이 바뀐 것으로 보고 저장하지 않음. 미국 행만, 값은 숫자 + 단위(`1,728K` → 1728·K, 못 나누면 null·글자는 `…Text`), 중요도는 Nasdaq이 주지 않아 null. 날짜 하나의 실패는 직전 값을 `isStale`로 잇고, 출처 거부면 그 실행을 멈춤. TradingView 경제 캘린더는 이 PC에서 403이라 쓰지 않음(G11) |
 | | | `volatility_history` | VIX·MOVE 시계열 |
-| | | `us_breadth` | **S&P 500 시장 폭** — 20·50·200일 이동평균 위에 있는 종목의 비율 → 스냅샷 `market.breadth.spx`, 이력은 timeseries `spx_breadth`(시작한 날부터 쌓기만 하고 지우지 않음 — 출처가 지금 구성 종목의 지금 값만 줘 지난 세션을 다시 셀 수 없음). TradingView `america/scan` 요청 한 번(지수 구성 종목의 종가·이동평균). 운영자 화면(섹터)만 읽고 모의 매매 패킷·AI 입력은 읽지 않음([계약서 §4-1](specs/2026-12-22-ask-checks-contract.md)). slow 안에서 태스크가 때를 가림 — 거래일 뉴욕 18시·21시 회차와 다음 달력일 5시 회차에서, 저장본의 세션이 뒤질 때만 물음(그 밖의 회차는 호출 없이 정상 끝) |
-| | | `fed_funds_futures` | **연방기금선물 13개월** — 세션의 달부터 13개 월물(Yahoo `ZQ….CBT`)의 종가와 그 달 평균 실효금리(100 − 종가, 일주일 전 값도), 지금 목표 범위·EFFR(FRED `DFEDTARU`·`DFEDTARL`·`EFFR`)와 달마다의 FOMC 성명일 → 스냅샷 `market.fed_funds_futures`(이력은 쌓지 않음 — Yahoo에서 다시 받을 수 있음). 운영자 화면(매크로)만 읽고 모의 매매 패킷·AI 입력은 읽지 않음([계약서 §4-2](specs/2026-12-22-ask-checks-contract.md)). slow 안에서 태스크가 때를 가림 — 거래일 뉴욕 18시·19시 회차와 다음 달력일 5시 회차에서만(20~21시는 Yahoo의 끝 봉이 하루 뒤로 가는 때라 묻지 않음) |
+| | | `us_breadth` | **S&P 500 시장 폭** — 20·50·200일 이동평균 위에 있는 종목의 비율 → 스냅샷 `market.breadth.spx`, 이력은 timeseries `spx_breadth`(시작한 날부터 쌓기만 하고 지우지 않음 — 출처가 지금 구성 종목의 지금 값만 줘 지난 세션을 다시 셀 수 없음). TradingView `america/scan` 요청 한 번(지수 구성 종목의 종가·이동평균). 운영자 화면(섹터)만 읽고 모의 매매 패킷·AI 입력은 읽지 않음([계약서 §4-1](specs/2026-12-22-ask-checks-contract.md)). slow 안에서 태스크가 때를 가림 — 거래일 뉴욕 18시·21시 회차와 다음 달력일 5시 회차에서, 저장본의 세션이 뒤질 때만 물음(그 밖의 회차는 호출 없이 정상 끝). 회차마다 한 번 — 묻기 전에 표 `fetch_schedule`의 `us_breadth/next`에 그 회차의 끝을 적어, 회차가 밀리거나 재기동해도 세션마다 많아야 세 번(연결 오류의 자동 재시도는 따로). 실행 기록의 상세 글에 '저장본 세션 / 기다리는 세션'이 남음. 행 480~520개·95% 이상이 그 세션의 봉·장중 응답이 아님에 어긋나면 실패로 남기고 직전 저장본을 지킴 |
+| | | `fed_funds_futures` | **연방기금선물 13개월** — 세션의 달부터 13개 월물(Yahoo `ZQ….CBT`)의 종가와 그 달 평균 실효금리(100 − 종가, 일주일 전 값도), 지금 목표 범위·EFFR(FRED `DFEDTARU`·`DFEDTARL`·`EFFR`)와 달마다의 FOMC 성명일 → 스냅샷 `market.fed_funds_futures`(이력은 쌓지 않음 — Yahoo에서 다시 받을 수 있음). 운영자 화면(매크로)만 읽고 모의 매매 패킷·AI 입력은 읽지 않음([계약서 §4-2](specs/2026-12-22-ask-checks-contract.md)). slow 안에서 태스크가 때를 가림 — 거래일 뉴욕 18시·19시 회차와 다음 달력일 5시 회차에서만(20~21시는 Yahoo의 끝 봉이 하루 뒤로 가는 때라 묻지 않음). 그 세션의 종가가 있는 종목이 10개보다 적으면 저장하지 않고, 한 세션은 한 번만 저장함(같은 세션 안에서 다시 받지 않음). FRED를 받지 못하면 그 칸만 비움 |
 | | | `cot_history` | CFTC COT (주 1회 발표) |
 | | | `daum_futures_trend` | Daum 선물 투자주체별 수급 |
 | | | `fsc_prices` | [키] 금융위 공식 일별 시세 — 전 종목(종목별 누적: 종가·시가·고가·저가·거래량·거래대금·상장주식수·시가총액 — 시가·고가·저가 칸은 v2 2단계 B2 코드가 받은 날부터 — 그 전에 저장된 날(2026-10-21~23 등)에는 칸이 없어 null로 읽음) + 시장별 시가총액·거래대금. 보존 400일 — 최신 쪽(저장된 마지막 기준일 뒤, 실행당 12회)을 메운 뒤 저장 첫 기준일 **이전**을 과거 쪽으로 메움(실행당 따로 90회 ≈ 30기준일, 실패한 날에서 멈춤·자료 없는 날은 건너뜀, 다 메우면 0회 — §7 '서비스별 주의') |
@@ -120,6 +120,24 @@ crumb·쿠키를 받지 못하면 요청마다 다시 받아, 출처가 끊긴 �
 **같은 호스트로 가는 요청 사이에는 최소 간격 + 지터를 둡니다** — 공용·BLS 세션 0.2초, FRED 0.5초(지터 0~0.2초), SEC는 기존 토큰
 버킷(초당 8건)만. yfinance 개별 재시도(`sector`)는 0.3초 간격으로 한 번에 30개까지, 배치·개별 모두 한 종목도 못 받은 채 5번
 연달아 실패하면 멈추고, 이번에 묻지 못한 티커는 다음 실행에서 먼저 묻습니다.
+
+### 자료 날짜 점검 ([ADR 0061](adr/0061-content-age-and-market-data.md))
+
+수집은 성공했는데 출처가 옛 날짜를 돌려준 저장본을 찾습니다. 날짜 자리와 기한은 백엔드 `ContentAgeService`의 표가 정본입니다.
+
+| 저장본 | 기한(넘으면 '날짜 멈춤') |
+|---|---|
+| `paper.quotes`·`sector.etf_history`·`equity.price_history`·`macro.fx_history`·`ticker.VIX.5y`·`ticker.MOVE.5y` | 미국 세션 S는 다음 날 뉴욕 01:00까지 |
+| FRED 일별 9개 | 마지막으로 끝난 미국 세션보다 4세션 이상 뒤 |
+| `NFCI`·`STLFSI4` / `CPF3M` | 16일 / 75일 초과 |
+| `liquidity.fed_net` | `componentDates`의 `WALCL`·`WTREGEN` 가운데 이른 날짜가 11일 초과 |
+| `cot.multi_asset` | 15일 초과 |
+| `paper.kr.quotes` | 한국 거래일 당일 23:30 KST까지 |
+| `kr.fsc_prices_meta` | 다음 한국 거래일 19:00 KST까지 |
+| `market.breadth.spx`·`market.fed_funds_futures` | 다음 날 뉴욕 07:00까지 |
+
+`krx.futures_history`·`krx.daum_futures_trend.d25.CONTRACT`·`kr.toss_market_flows`·`info.naver.flows`·`info.krx.daily`·`kr.paper_flows.status`는 날짜만 보이고
+기한이 없습니다(한 주 지켜본 뒤 정함). 기한 있는 저장본의 날짜 칸 이름을 바꾸면 판정이 '모름'이 되어 알림이 조용히 빠지므로 표도 함께 고칩니다.
 
 ### 차단 통과 수집 계층 (`polite` 속도군)
 

@@ -84,7 +84,8 @@ PostgreSQL ← 수집기(FastAPI, `collector/`). Docker Compose 네 컨테이너
   `decisionBeforeOpenMinutes`·`kr.decisionBeforeOpenMinutes`(정기 결정 = 다음 거래일 개장 N분 전 — 0이면 `decisionTimeKst` 그대로, 모든 계좌의 결정이 함께 옮겨지고 실제 계좌·ISA가 따르는 한국 규칙 계좌의 금요일 세션 결정이 월요일 아침으로 감),
   `briefing.enabled`·`kr.briefing.enabled`(정규장 마감 `afterCloseMinutes`분 뒤 텔레그램 한 통 — 표 `paper_briefings`, **모의 매매의 입력으로 쓰지 않는다**, 실제 계좌 자료를 넣지 않는다).
   끈 판은 바이트까지 그대로여야 하고, **켜는 설정 저장은 시장별로 따로, 그때 사용자에게 다시 확인받는다.**
-- **실제 계좌(토스, ADR 0025·0028·0033) 자료는 모의 장부·패킷·프롬프트·로그·시험 자료·커밋·QA 기록·텔레그램에 넣지 않는다.** 조회는 서버(Vultr)에서만 켜고
+- **실제 계좌(토스, ADR 0025·0028·0033) 자료는 모의 장부·패킷·프롬프트·로그·시험 자료·커밋·QA 기록·텔레그램에 넣지 않는다.** 문답(`/ask`, ADR 0059·0060)의 모델 입력과 텔레그램 답에도 넣지 않는다. 예외는 웹 문답의 계좌 카드(`GET /api/ask/account`) 하나다 —
+  코드가 만든 읽기 전용 카드이고 토스를 부르지 않으며 저장하지 않는다(`ASK_ACCOUNT_CARDS_ENABLED`, 로컬·QA는 `"false"` 고정). 조회는 서버(Vultr)에서만 켜고
   (`TOSS_ACCOUNT_ENABLED` — 로컬 compose는 `"false"` 고정), 주문은 ADR 0028의 길(수집기 `toss_trade.py` 전용 세션 — ADR 0033의 개장 10분 뒤 시각 맞추기·장중 스탑 매도도 이 길과 같은 한도, 세 스위치 `TOSS_TRADING_ENABLED`·`REAL_TRADE_ENABLED`(로컬·QA compose는 `"false"` 고정)·화면)로만 —
   그 밖의 쓰기 경로는 새 ADR과 사용자 승인 없이 만들지 않는다(공유 토스 세션 가드와 쓰기 금지 시험을 풀면 그것이 결정). 실제 매매 기록은 `real_trade_*` 표에만, 텔레그램은 상태·건수·사유 코드만. 예외: 연결되지 않은 ISA 계좌(ADR 0029·0033·0034 — 잔고·지시만, 주문 없음)의 매매 지시·장중 스탑 지시 알림은 종목 코드·이름·수량만 넣는다(금액·평가액 없음).
   **에이전트는 실제 매매 끄기(`POST /api/realtrade/disable`) 외의 켜기류 API(enable·update·resume)를 부르지 않는다** — 켜기는 사용자가 화면에서 확인 글자와 비밀번호로.
