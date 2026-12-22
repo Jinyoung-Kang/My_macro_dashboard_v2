@@ -200,7 +200,7 @@ public final class AskQuestionGuard {
 }
 
 package com.macrodash.feature.paper;
-/** 모의 매매 기록의 유일한 읽기 통로. 스스로 StoreReader.quietly로 감싸고, 표가 없으면 빈 값을 준다. 목록은 계좌마다 하나. */
+/** 모의 매매 기록의 유일한 읽기 통로. 스스로 StoreReader.quietly로 감싸고, 표가 없으면 빈 값을 준다. 목록은 계좌마다 하나(briefing만 다름). */
 public class PaperAskReader {
     public List<AskSource> decisions(String market);     // 최근 정기 결정
     public List<AskSource> intraday(String market);      // 그 세션의 장중 판단
@@ -343,6 +343,7 @@ public interface AccountAnswerSource {
 ```
 
   줄바꿈 없이 한 줄로 이어 쓴다. 막는 예: 'KR ISA 잔고', 'Toss 잔고', '실제 보유 종목이 뭐야?', '실제로 보유한 종목', '실거래 계좌', '실제 체결 내역'. 지나가는 예: '내 보유 종목', '장중 재검토 스탑', '토스 1분봉으로 체결돼?', 'VISA 보유해?', '목표 비중이랑 실제 보유 비중 차이'. 이 예문을 시험으로 옮긴다.
+  알고도 두는 것 하나: '왜 실제 주문은 안 냈어?'는 모의 매매를 물었더라도 막힌다. '실제 주문'은 이 저장소에서 토스 주문을 가리키는 말이고, 낱말로는 두 뜻을 가를 수 없다. 시험에 '막힘'으로 적어 둔다.
   낱말만으로는 다 가리지 못한다. 놓쳐도 계좌 자료가 모델로 가는 길은 없지만, 모의 자료로 만든 답을 실제 계좌의 답으로 읽을 수 있다. 그래서 §3-2의 지시와 화면의 '모의 매매 기록으로 답합니다' 표시를 함께 둔다.
 - **구조 규칙 둘**은 계약 커밋에서 `ArchitectureRulesTest`에 넣는다. 기존 고립 시험은 인터페이스를 거치는 이 길을 보지 못한다.
   - `accountAnswersReachOnlyTheAskCards`: `AccountAnswerSource`를 아는 파일은 `AccountAnswerSource`·`RealAccountAnswers`·`AskAccountCards`·`AskAccountController` 넷뿐이고, `AskAccountCards`를 아는 파일은 자신과 `AskAccountController`뿐이다. 같은 패키지는 import가 없으므로 주석을 뺀 본문을 본다.
