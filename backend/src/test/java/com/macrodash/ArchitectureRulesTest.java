@@ -281,6 +281,29 @@ class ArchitectureRulesTest {
         assertThat(LOOKBACK.matcher("KrRuleBookService rulesLookup").find()).as("다른 낱말은 잡지 않음").isFalse();
     }
 
+    /** 상관계수의 구간과 국면 전환 뒤의 움직임(ADR 0062)을 계산하거나 부를 수 있는 파일 — 순수 계산과 두 화면의 서비스뿐. */
+    private static final Set<String> STAT_NOTES_ALLOWED = Set.of("CorrelationInterval", "AnalyticsService", "ForwardReturns", "RegimeLogService");
+    private static final Pattern STAT_NOTES = Pattern.compile("\\bCorrelationInterval\\b|\\bsessionEntry\\b|\\bsessionReturn\\b");
+
+    @Test
+    @DisplayName("상관계수의 구간과 국면 전환 뒤의 움직임은 모의 매매·AI의 입력이 아니다 — 계산과 두 화면의 서비스 밖에서 참조하지 않음(ADR 0062)")
+    void statNotesAreNotAnInput() {
+        assertThat(SOURCES.values()).extracting(Source::simpleName).as("허용 목록이 실제 파일").containsAll(STAT_NOTES_ALLOWED);
+        List<String> found = new ArrayList<>();
+        SOURCES.forEach((file, source) -> {
+            if (STAT_NOTES_ALLOWED.contains(source.simpleName())) {
+                return;
+            }
+            Matcher matcher = STAT_NOTES.matcher(CODE.get(file));
+            while (matcher.find()) {
+                found.add(source.simpleName() + ": " + matcher.group());
+            }
+        });
+        assertThat(found).isEmpty();
+        assertThat(STAT_NOTES.matcher("ForwardReturns.sessionReturn(closes, entry, 5)").find()).as("규칙이 실제로 잡는지").isTrue();
+        assertThat(STAT_NOTES.matcher("int lastSession = sessions.size();").find()).as("다른 낱말은 잡지 않음").isFalse();
+    }
+
     /** 13F 즐겨찾기 자료(ADR 0048) — 표·저장소·카탈로그·서비스. */
     private static final Pattern FAVORITE_DATA = Pattern.compile(
             "\\bsec13f_favorites\\b|Sec13FFavoriteStore|Sec13FFavoriteService|InstitutionCatalog");
@@ -380,7 +403,7 @@ class ArchitectureRulesTest {
     // ------------------------------------------------------------------ 문답·계좌 카드·새 시장 자료(ADR 0059·0060·0061)
 
     private static final String ASK = "com.macrodash.feature.ask";
-    /** 텔레그램 문답 — 아직 없는 패키지. 규칙을 먼저 세워 둡니다. */
+    /** 텔레그램 문답. */
     private static final String ASK_BOT = "com.macrodash.feature.askbot";
     /** 모의 매매·실제 매매·AI(리포트 원문 포함) — 문답과 새 시장 자료를 모르는 쪽. */
     private static final List<String> TRADING_AND_AI = List.of("com.macrodash.feature.paper", REALTRADE, "com.macrodash.feature.ai",

@@ -70,6 +70,16 @@ describe("수집 끊김 안내(상단바 경고 표시)", () => {
     expect(screen.getByRole("link", { name: "출처 상태 보기" }).getAttribute("href")).toBe("/info/status");
   });
 
+  it("자료 날짜가 멈춘 사건이 있으면 '그 출처만 멈추고'를 적지 않는다 — 수집은 이어지고 있다(ADR 0061)", async () => {
+    respond([{ ...incident("fred_macro", "FRED 일별"), kind: "aged" }]);
+    render(<OnMacro user={OWNER} />);
+    const panel = await openPanel();
+
+    expect(panel.textContent).toContain("자료 날짜가 멈췄습니다");
+    expect(panel.textContent).not.toContain("그 출처만 멈추고");
+    expect(screen.getByRole("link", { name: "출처 상태 보기" })).toBeTruthy();
+  });
+
   it("끊긴 출처가 없으면 경고 표시가 없다", async () => {
     respond([]);
     render(<OnMacro user={OWNER} />);

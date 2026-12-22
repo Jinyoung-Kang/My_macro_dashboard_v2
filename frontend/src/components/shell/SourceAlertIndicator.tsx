@@ -94,7 +94,9 @@ export function SourceAlertIndicator({ pathname, user }: { pathname: string; use
           <Banner tone="warn">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <p className="min-w-0">
-                {bannerText(unseen)}. 그 출처만 멈추고 직전 저장본을 유지합니다.{" "}
+                {bannerText(unseen)}.
+                {/* 자료 날짜가 멈춘 사건은 수집이 이어지고 있어 '멈추고'가 사실이 아닙니다(ADR 0061). */}
+                {unseen.some((incident) => incident.kind === "aged") ? " " : " 그 출처만 멈추고 직전 저장본을 유지합니다. "}
                 <Link href="/info/status" className="font-semibold underline underline-offset-2">
                   출처 상태 보기
                 </Link>
