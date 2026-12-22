@@ -3,7 +3,7 @@
 import Link from "@/components/ui/IntentLink";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LineChart } from "@/components/charts";
-import { ChangeChip, EstimateBadge, Hero, type PropertyItem, RangeTabs, Skeleton } from "@/components/patterns";
+import { ChangeChip, EstimateBadge, FigureCheckNote, Hero, type PropertyItem, RangeTabs, Skeleton } from "@/components/patterns";
 import { Banner, Button, buttonClasses, Card, ErrorState, LINK_CLASSES, Panel, TEXT_TARGET } from "@/components/ui";
 import { LockIcon } from "@/components/ui/icons";
 import { useApi } from "@/hooks/useApi";
@@ -599,6 +599,7 @@ export function AiSummaryCard({
           })}
         </div>
       ) : null}
+      <FigureCheckNote check={result?.figureCheck} className="mt-3" />
       {result?.status && sources.length > 0 ? (
         <ol aria-label="요약 근거" className="mt-4 flex flex-col gap-1 border-t border-border pt-3 text-xs text-text-3">
           {/* 근거 줄은 따로 선 링크가 세로로 쌓인 목록이라(문장 안 링크가 아님) 링크가 좁은 화면(lg 미만) 누르는 자리 44px입니다(QA-458).

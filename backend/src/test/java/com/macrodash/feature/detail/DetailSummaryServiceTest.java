@@ -1,5 +1,6 @@
 package com.macrodash.feature.detail;
 
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.feature.ai.AiService;
 import com.macrodash.feature.auth.UsageService;
 import com.macrodash.support.CurrentUser;
@@ -8,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -21,9 +23,11 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -152,5 +156,91 @@ class DetailSummaryServiceTest {
                 .isInstanceOf(InvalidRequestException.class);
         assertThatThrownBy(() -> service.summarize(new DetailSummaryService.Request("jp", "7203", null, null), PRO))
                 .isInstanceOf(InvalidRequestException.class);
+    }
+
+    // ------------------------------------------------------------------ 숫자 대조(ADR 0058)
+
+    private static final DetailSummaryService.Request APPLE = new DetailSummaryService.Request("us", "AAPL", "Apple", "애플");
+    private static final FigureCheck.Result ONE_MISSING = new FigureCheck.Result(3, 2, 1, 0, 1, 1,
+            List.of(new FigureCheck.Missing("1,234.5", FigureCheck.Reason.NOT_FOUND, null)), 0, false);
+
+    private void engineAnswers(Map<String, Object> result) {
+        when(ai.generate(anyString(), anyString(), anyString())).thenReturn(result);
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 요약(줄 끝 [n]까지 그대로)을 넘긴 자료 글과 견주고, 다시 쓰는 요약에도 같은 칸이 나간다(견주는 것은 한 번)")
+    void figureCheckComparesWithMaterialAndIsCached() {
+        stubQuoteAndNews();
+        engineAnswers(aiOk(" 한 줄 요약: 합성 목표 1,234.5 [1]\n"));
+        String material = service.gather(new DetailService.Target("us", "AAPL"), "Apple").text();
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.check(anyString(), anyList())).thenReturn(ONE_MISSING);
+
+            Map<String, Object> first = service.summarize(APPLE, PRO);
+            Map<String, Object> again = service.summarize(APPLE, PRO);
+
+            check.verify(() -> FigureCheck.check("한 줄 요약: 합성 목표 1,234.5 [1]",
+                    List.of(new FigureCheck.Source("material", false, material, List.of()))), times(1));
+            assertThat((Map<?, ?>) first.get("figureCheck")).extracting("version", "missingTotal").containsExactly(1, 1);
+            assertThat(again).containsEntry("cached", true).containsEntry("figureCheck", first.get("figureCheck"));
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 번역된 요약은 견주지 않고 칸만 null로 둔다")
+    void figureCheckSkipsTranslatedSummary() {
+        stubQuoteAndNews();
+        Map<String, Object> translated = aiOk("합성 번역 1,234.5");
+        translated.put("originalResponse", "Synthetic summary 1,234.5");
+        engineAnswers(translated);
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.check(anyString(), anyList())).thenReturn(ONE_MISSING);
+
+            assertThat(service.summarize(APPLE, PRO)).containsEntry("summary", "합성 번역 1,234.5").containsEntry("figureCheck", null);
+            check.verifyNoInteractions();
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조가 예외로 끝나도 요약은 그대로 나가고 캐시된다 — 칸만 null")
+    void figureCheckFailureKeepsSummary() {
+        stubQuoteAndNews();
+        engineAnswers(aiOk("합성 요약 1,234.5 [1]"));
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.check(anyString(), anyList())).thenThrow(new IllegalStateException("합성 대조 실패"));
+
+            assertThat(service.summarize(APPLE, PRO)).containsEntry("status", true).containsEntry("summary", "합성 요약 1,234.5 [1]")
+                    .containsEntry("figureCheck", null);
+            assertThat(service.summarize(APPLE, PRO)).containsEntry("cached", true).containsEntry("figureCheck", null);
+            verify(usage, never()).refund(any(), anyString());
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 요약이 없는 응답(엔진 실패·한도 초과·자료 없음)에는 칸 자체가 없다")
+    void figureCheckAbsentWithoutSummary() {
+        stubQuoteAndNews();
+        engineAnswers(Map.of("status", false, "error", "합성 실패"));
+        assertThat(service.summarize(APPLE, PRO)).containsEntry("status", false).doesNotContainKey("figureCheck");
+        when(usage.consume(any(), eq(UsageService.AI_DETAIL))).thenReturn(new UsageService.Quota(false, 20, 20));
+        assertThat(service.summarize(APPLE, PRO)).containsEntry("status", false).doesNotContainKey("figureCheck");
+        when(details.news(null, null, "Unknown Fund")).thenReturn(Map.of("available", true, "news", json("{\"items\":[]}")));
+        assertThat(service.summarize(new DetailSummaryService.Request(null, null, "Unknown Fund", null), PRO))
+                .containsEntry("status", false).doesNotContainKey("figureCheck");
+    }
+
+    @Test
+    @DisplayName("숫자 대조(실제 대조) — 자료의 값과 반올림한 값은 찾고, 자료에 없는 1,234.5만 못 찾은 숫자로 나온다. 줄 끝 [n]은 견주지 않는다")
+    void figureCheckFindsNumberMissingFromMaterial() {
+        stubQuoteAndNews();
+        engineAnswers(aiOk("한 줄 요약: 합성 회사 344.63달러, 전일 대비 -1.23% [1]\n핵심:\n- 시가총액 5.03조 달러 [1]\n- 합성 목표 1,234.5달러 [2]"));
+
+        Map<?, ?> check = (Map<?, ?>) service.summarize(APPLE, PRO).get("figureCheck");
+
+        assertThat(check).isNotNull();
+        assertThat((List<?>) check.get("missing")).hasSize(1);
+        assertThat(String.valueOf(((Map<?, ?>) ((List<?>) check.get("missing")).get(0)).get("text"))).startsWith("1,234.5");
+        assertThat(check).extracting("checked", "matched", "missingTotal").containsExactly(4, 3, 1);
     }
 }

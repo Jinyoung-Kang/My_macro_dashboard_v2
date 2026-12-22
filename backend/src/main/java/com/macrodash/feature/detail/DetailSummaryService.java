@@ -1,9 +1,11 @@
 package com.macrodash.feature.detail;
 
 import com.macrodash.Kst;
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.feature.ai.AiService;
 import com.macrodash.feature.auth.UsageService;
 import com.macrodash.support.CurrentUser;
+import com.macrodash.support.FigureChecks;
 import com.macrodash.support.InvalidRequestException;
 import com.macrodash.support.Json;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,7 +79,8 @@ public class DetailSummaryService {
     }
 
     /**
-     * 요약 → {@code {status, summary, model, generatedAtKst, cached, sources:[{n, label, url}], quota?, error}}.
+     * 요약 → {@code {status, summary, model, generatedAtKst, cached, sources:[{n, label, url}], quota?, figureCheck?, error}}. {@code figureCheck}는
+     * 요약을 받았을 때만 붙는 숫자 대조(ADR 0058)이고, 다시 쓰는 요약에도 만들 때의 것이 그대로 나갑니다.
      *
      * @throws InvalidRequestException 시장·코드·검색어가 틀림, 둘 다 없음
      */
@@ -136,6 +139,7 @@ public class DetailSummaryService {
         out.put("sources", material.sources());
         out.put("error", ok ? null : String.valueOf(result.getOrDefault("error", "요약을 받지 못했습니다.")));
         if (ok) {
+            out.put("figureCheck", figureCheck(result, (String) out.get("summary"), material));
             if (cache.size() >= MAX_CACHE) {
                 cache.clear();
             }
@@ -146,6 +150,15 @@ public class DetailSummaryService {
             shown.put("quota", quotaMap(quota));
         }
         return shown;
+    }
+
+    /** 요약의 숫자를 넘긴 자료와 견준 결과. 번역된 요약({@code originalResponse}가 있음)은 표기와 단위가 바뀌어 견주지 않고 null입니다. */
+    private static Map<String, Object> figureCheck(Map<String, Object> result, String summary, Material material) {
+        if (result.get("originalResponse") != null) {
+            return null;
+        }
+        return FigureChecks.view("detail-summary",
+                () -> FigureCheck.check(summary, List.of(new FigureCheck.Source("material", false, material.text(), List.of()))));
     }
 
     /** 모은 자료 — 번호 붙인 글과 번호 → 출처. */

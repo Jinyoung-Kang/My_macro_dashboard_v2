@@ -3,6 +3,8 @@
  * 수집기 실시간 조회를 그대로 전한 것이라 출처·받은 시각·출처별 오류가 함께 옵니다. 없는 값은 null(화면은 "—").
  */
 
+import type { FigureCheckResult } from "./figureCheck";
+
 export type DetailMarket = "us" | "kr";
 
 /** 핵심 지표 한 칸 — 미국·해외는 숫자(value)와 단위, 국내는 네이버가 적은 글(text, 단위 포함). */
@@ -97,5 +99,7 @@ export type DetailSummaryResponse = {
   cached?: boolean;
   sources?: DetailSummarySource[];
   quota?: { used: number; limit: number | null };
+  /** 숫자 대조(ADR 0058) — 요약을 받았을 때만. 번역된 요약이거나 대조하지 못했으면 null. */
+  figureCheck?: FigureCheckResult | null;
   error: string | null;
 };
