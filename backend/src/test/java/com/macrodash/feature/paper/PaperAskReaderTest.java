@@ -166,8 +166,9 @@ class PaperAskReaderTest {
         decide("claude", MON, RuleBookService.MANUAL, "2026-10-27T14:50:00Z", "NO_TRADE", "{\"summary\":\"수동 요약\",\"noTradeReason\":\"더 볼 것\"}", null);
         store.insertOrder(order("claude", regular, "AAA", "BUY", null, 7.0, "CLAUDE", "REJECTED", "현금 부족",
                 "{\"thesis\":\"현금흐름\",\"invalidation\":\"마진 하락\"}", MON));
-        store.insertOrder(order("claude", null, "ZZZ", "SELL", null, null, PaperBooks.SOURCE_STOP, "FILLED", null, "{\"trigger\":\"TRAILING_STOP\"}", MON));
-        store.insertOrder(order("claude", null, "OLD", "SELL", null, null, PaperBooks.SOURCE_STOP, "FILLED", null, null, FRI));
+        filled(order("claude", null, "ZZZ", "SELL", 3, null, PaperBooks.SOURCE_STOP, "FILLED", null,
+                "{\"trigger\":\"TRAILING_STOP\",\"stopPrice\":92,\"observedPrice\":91.5,\"barDate\":\"2026-10-26\"}", MON), MON);
+        filled(order("claude", null, "OLD", "SELL", 2, null, PaperBooks.SOURCE_STOP, "FILLED", null, null, FRI), FRI);
 
         AskSource source = ask.decisions("US").get(0);
 
@@ -177,8 +178,9 @@ class PaperAskReaderTest {
         assertThat(rows(source, "주문").get(0)).containsEntry("상태", "검증에서 거절").containsEntry("거절 사유", "현금 부족");
         assertThat(rows(source, "주문의 근거").get(0)).containsEntry("근거", "현금흐름").containsEntry("무효화 조건", "마진 하락");
         assertThat(rows(source, "결정 없이 코드가 낸 주문(스탑 등)")).singleElement()
-                .satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("크기", "보유 전량").containsEntry("상태", "체결")
-                        .containsEntry("걸린 세션", MON.toString()));
+                .satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("크기", "3주").containsEntry("상태", "체결")
+                        .containsEntry("스탑이 걸린 날", MON.toString()).containsEntry("체결한 날", MON.toString())
+                        .containsEntry("스탑 가격", "$92").containsEntry("스탑이 걸린 가격", "$91.5").doesNotContainKeys("근거", "산 뒤 최고가"));
         assertThat(source.body().toString()).doesNotContain("오류글표식", "장중 요약", "OLD");
     }
 
@@ -186,11 +188,13 @@ class PaperAskReaderTest {
     @DisplayName("장중 감시가 판 스탑은 기준일이 앞 거래일이라도 다음 정기 결정까지 실리고, 그다음 결정부터 빠진다")
     void intradayStopSurvivesTheNextDecision() {
         // PaperStopWatchJob이 적는 모양 — 월요일 세션에 팔았고 기준일은 금요일, 만료일이 월요일입니다.
-        store.insertOrder(new Order(0, "claude", null, "ZZZ", "SELL", null, null, null, PaperBooks.AT_MINUTE, PaperBooks.SOURCE_STOP, "FILLED", null,
-                json("{\"stopMode\":\"" + PaperStopWatchJob.STOP_MODE + "\",\"text\":\"장중 스탑\"}"), FRI, NOW, MON, null));
+        filled(new Order(0, "claude", null, "ZZZ", "SELL", null, null, null, PaperBooks.AT_MINUTE, PaperBooks.SOURCE_STOP, "FILLED", null,
+                json("{\"stopMode\":\"" + PaperStopWatchJob.STOP_MODE + "\",\"barDate\":\"2026-10-26\",\"note\":\"장중 감시 트레일링 스탑\"}"), FRI, NOW, MON, null,
+                LocalTime.of(11, 5)), MON);
         decide("claude", FRI, RuleBookService.SCHEDULED, "2026-10-26T13:46:00Z", "NO_TRADE", "{\"summary\":\"월요일 세션\"}", null);
         assertThat(rows(ask.decisions("US").get(0), "결정 없이 코드가 낸 주문(스탑 등)")).singleElement()
-                .satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("걸린 세션", MON.toString()));
+                .satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("체결한 날", MON.toString())
+                        .containsEntry("시점", "지정 시각 11:05 ET").containsEntry("근거", "장중 감시 트레일링 스탑"));
         decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE", "{\"summary\":\"화요일 세션\"}", null);
         assertThat(ask.decisions("US").get(0).body().toString()).contains("화요일 세션", "ZZZ");
         decide("claude", TUE, RuleBookService.SCHEDULED, "2026-10-28T13:46:00Z", "NO_TRADE", "{\"summary\":\"수요일 세션\"}", null);
@@ -198,34 +202,50 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @DisplayName("한국의 밤 스탑은 감지한 다음 거래일의 매도로 적고 다음 정기 결정까지 싣는다 — 관측가로 바로 판 스탑은 그날의 매도다")
-    void nightStopBelongsToTheNextSession() {
+    @DisplayName("한국의 밤 스탑은 걸린 날과 체결한 날을 따로 적고, 체결한 날의 다음 정기 결정까지 싣는다 — 거래정지로 밀린 것과 아직 대기인 것도 빠지지 않는다")
+    void nightStopBelongsToTheSessionItWasFilled() {
         book("kr_claude", PaperBooks.KIND_CLAUDE, "한국 Claude 계좌1", Book.MARKET_KR, PaperBooks.ACTIVE);
-        LocalDate thu = LocalDate.of(2026, 10, 29);
         LocalDate fri = LocalDate.of(2026, 10, 30);
         LocalDate mon = LocalDate.of(2026, 11, 2);
-        // PaperLedgerService가 적는 두 모양 — 감시가 덮지 못한 종목(지정 시각)과 감시를 끈 판(다음 거래일 시가). 기준일은 감지한 목요일, 매도는 금요일입니다.
-        String prices = "\"highWatermark\":80000,\"stopPrice\":73600,\"observedPrice\":73000";
-        store.insertOrder(new Order(0, "kr_claude", null, "005930", "SELL", null, null, null, PaperBooks.AT_MINUTE, PaperBooks.SOURCE_STOP, "FILLED", null,
-                json("{\"stopMode\":\"" + PaperLedgerService.STOP_MODE_NIGHT_FALLBACK + "\"," + prices + ",\"detection\":\"밤 잠정 종가\"}"), thu, NOW,
-                LocalDate.of(2026, 11, 3), null, LocalTime.of(9, 10)));
-        store.insertOrder(new Order(0, "kr_claude", null, "000660", "SELL", null, null, null, PaperBooks.NEXT_OPEN, PaperBooks.SOURCE_STOP, "FILLED", null,
-                json("{" + prices + "}"), thu, NOW, LocalDate.of(2026, 11, 3), null));
-        decide("kr_claude", thu, RuleBookService.SCHEDULED, "2026-10-29T22:50:00Z", "NO_TRADE", "{}", null);
-        decide("kr_claude", fri, RuleBookService.SCHEDULED, "2026-11-01T22:50:00Z", "NO_TRADE", "{}", null);
-        List<Map<String, Object>> stops = rows(ask.decisions("KR").get(0), "결정 없이 코드가 낸 주문(스탑 등)");
-        assertThat(stops).hasSize(2).allSatisfy(row -> assertThat(row).containsEntry("걸린 세션", fri.toString())
-                .containsEntry("산 뒤 최고가", "80,000원").containsEntry("스탑 가격", "73,600원").containsEntry("스탑이 걸린 가격", "73,000원"));
-        assertThat(stops).filteredOn(row -> "밤 잠정 종가".equals(row.get("근거"))).hasSize(1);
-        decide("kr_claude", mon, RuleBookService.SCHEDULED, "2026-11-02T22:50:00Z", "NO_TRADE", "{}", null);
-        assertThat(ask.decisions("KR").get(0).body()).as("그다음 결정부터 빠짐").doesNotContainKey("결정 없이 코드가 낸 주문(스탑 등)");
+        LocalDate tue = LocalDate.of(2026, 11, 3);
+        // PaperLedgerService가 적는 두 모양 — 감시가 덮지 못한 종목(지정 시각)과 감시를 끈 판(다음 거래일 시가). 기준일은 감지한 목요일입니다.
+        filled(nightStop("005930", PaperBooks.AT_MINUTE, "FILLED"), fri);
+        filled(nightStop("000660", PaperBooks.NEXT_OPEN, "FILLED"), mon);
+        store.insertOrder(nightStop("000270", PaperBooks.NEXT_OPEN, "PENDING"));
+        store.insertOrder(nightStop("105560", PaperBooks.NEXT_OPEN, "CANCELLED"));
 
-        store.insertOrder(new Order(0, "claude", null, "ZZZ", "SELL", 3, null, null, PaperBooks.IMMEDIATE, PaperBooks.SOURCE_STOP, "FILLED", null,
-                json("{\"stopPrice\":92,\"observedPrice\":91.5}"), MON, NOW, null, NOW));
-        decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE", "{}", null);
-        assertThat(rows(ask.decisions("US").get(0), "결정 없이 코드가 낸 주문(스탑 등)")).singleElement().satisfies(row -> assertThat(row)
-                .containsEntry("걸린 세션", MON.toString()).containsEntry("스탑 가격", "$92").containsEntry("스탑이 걸린 가격", "$91.5")
-                .doesNotContainKeys("근거", "산 뒤 최고가"));
+        decide("kr_claude", fri, RuleBookService.SCHEDULED, "2026-11-01T22:50:00Z", "NO_TRADE", "{}", null);
+        List<Map<String, Object>> stops = krStops();
+        assertThat(stops).extracting(row -> row.get("종목")).containsExactlyInAnyOrder("가상전자(005930)", "000660", "000270", "105560");
+        assertThat(stops).allSatisfy(row -> assertThat(row).containsEntry("스탑이 걸린 날", KR_THU.toString()).containsEntry("산 뒤 최고가", "80,000원")
+                .containsEntry("스탑 가격", "73,600원").containsEntry("스탑이 걸린 가격", "73,000원")
+                .containsEntry("근거", "밤 잠정 종가 — 다음 거래일 시가(NEXT_OPEN) 매도, 체결 때 금융위 2026-10-29 종가로 다시 판정"));
+        assertThat(stops).filteredOn(row -> "가상전자(005930)".equals(row.get("종목"))).singleElement()
+                .satisfies(row -> assertThat(row).containsEntry("체결한 날", fri.toString()).containsEntry("시점", "지정 시각 09:10 KST"));
+        assertThat(stops).filteredOn(row -> "000270".equals(row.get("종목"))).singleElement().satisfies(row -> assertThat(row).doesNotContainKey("체결한 날"));
+
+        decide("kr_claude", mon, RuleBookService.SCHEDULED, "2026-11-02T22:50:00Z", "NO_TRADE", "{}", null);
+        assertThat(krStops()).as("금요일에 판 것과 취소한 것만 빠짐").extracting(row -> row.get("종목")).containsExactlyInAnyOrder("000660", "000270");
+        decide("kr_claude", tue, RuleBookService.SCHEDULED, "2026-11-03T22:50:00Z", "NO_TRADE", "{}", null);
+        assertThat(krStops()).as("대기만 남음").extracting(row -> row.get("종목")).containsExactly("000270");
+    }
+
+    private List<Map<String, Object>> krStops() {
+        return rows(ask.decisions("KR").get(0), "결정 없이 코드가 낸 주문(스탑 등)");
+    }
+
+    private static Order nightStop(String ticker, String timing, String status) {
+        boolean minute = PaperBooks.AT_MINUTE.equals(timing);
+        return new Order(0, "kr_claude", null, ticker, "SELL", null, null, null, timing, PaperBooks.SOURCE_STOP, status, null,
+                json("{" + (minute ? "\"stopMode\":\"" + PaperLedgerService.STOP_MODE_NIGHT_FALLBACK + "\"," : "")
+                        + "\"highWatermark\":80000,\"stopPrice\":73600,\"observedPrice\":73000,\"barDate\":\"2026-10-29\","
+                        + "\"detection\":\"밤 잠정 종가 — 다음 거래일 시가(NEXT_OPEN) 매도, 체결 때 금융위 2026-10-29 종가로 다시 판정\"}"),
+                KR_THU, NOW, LocalDate.of(2026, 11, 3), null, minute ? LocalTime.of(9, 10) : null);
+    }
+
+    private void filled(Order order, LocalDate day) {
+        long id = store.insertOrder(order);
+        store.insertFill(new Fill(0, id, order.bookCode(), order.ticker(), order.side(), 3, 91.5, 91.5, 0, 274.5, NOW, day, "t", false, NOW));
     }
 
     @Test

@@ -44,20 +44,28 @@ class AskTopicTest {
         assertThat(topics("환율이랑 유동성 어때")).containsExactly(MARKET);
         assertThat(topics("어제 마감 브리핑 요약")).containsExactly(BRIEFING);
         for (String question : List.of("마감 전 판단", "마감 40분 전 판단 결과 알려줘", "마감 40분 전에 뭐라고 판단했어?", "마감 1시간 전 판단", "마감 40분 전에는?",
-                "마감 1시간 30분 전에는?", "마감 한 시간 전에 뭐라고 했어", "마감 한 시간 반 전에는", "마감 40분쯤 전에 뭐 했어", "마감 직전에는?", "마감하기 전에 뭐라고 했어", "마감 전부터 들고 있던 거")) {
+                "마감 1시간 30분 전에는?", "마감 한 시간 전에 뭐라고 했어", "마감 한 시간 반 전에는", "마감 40분쯤 전에 뭐 했어", "마감 직전에는?", "마감하기 전에 뭐라고 했어", "마감 전부터 들고 있던 거",
+                "마감 40분 전쯤 뭐라고 했어?", "마감 40분 전인데", "마감 전후로", "마감하기 직전에", "마감 바로 전에", "마감 조금 전에", "마감 몇 분 전에", "마감 사십 분 전에는?", "마감 네 시간 전에는?",
+                "마감 30~40분 전에는?")) {
             assertThat(topics(question)).as(question + " — 장 마감 전은 브리핑이 아니라 장중 판단").contains(DECISION).doesNotContain(BRIEFING);
         }
-        for (String question : List.of("오늘 마감 어땠어", "오늘 마감 전체 요약해줘", "마감 전반적으로 어땠어", "마감 전부 알려줘", "마감 전망")) {
+        for (String question : List.of("오늘 마감 어땠어", "오늘 마감 전체 요약해줘", "마감 전반적으로 어땠어", "마감 전부 알려줘", "마감 전망", "마감 전일 대비 어땠어", "마감 전 거래일 대비")) {
             assertThat(topics(question)).as(question).containsExactly(BRIEFING);
         }
         assertThat(topics("국면 판단 알려줘")).as("국면의 판단은 결정이 아님").containsExactly(REGIME);
         for (String question : List.of("회사지분 비중", "본사지방 이전 비중")) {
             assertThat(topics(question)).as(question + " — 낱말 속의 '사지'").doesNotContain(DECISION);
         }
-        for (String question : List.of("삼성전자사지 않은 이유", "주식사지말라는 까닭", "못 사고 넘어간 것", "오늘 산 종목 알려줘", "오늘 판거 알려줘")) {
+        for (String question : List.of("삼성전자사지 않은 이유", "주식사지말라는 까닭", "못 사고 넘어간 것", "오늘 산 종목 알려줘", "오늘 판거 알려줘", "오늘 산 게 뭐야?",
+                "새로 산 ETF 있어?")) {
             assertThat(topics(question)).as(question).contains(DECISION);
         }
-        assertThat(topics("부산 종목 비중")).as("낱말 속의 '산'").doesNotContain(DECISION);
+        for (String question : List.of("부산 종목 비중", "부동산 비중", "국산 종목 비중")) {
+            assertThat(topics(question)).as(question + " — 낱말 속의 '산'").doesNotContain(DECISION);
+        }
+        assertThat(topics("거절 사유가 뭐야?")).as("낱말 속의 '유가'").doesNotContain(MARKET);
+        assertThat(topics("국제유가 어때")).containsExactly(MARKET);
+        assertThat(topics("요즘 유가 어때")).containsExactly(MARKET);
         assertThat(topics("스톱까지 얼마나 남았어?")).containsExactly(HOLDINGS);
     }
 
@@ -107,6 +115,14 @@ class AskTopicTest {
         assertThat(markets("중국장 때문에 왜 팔았어?")).as("'중국장' 속의 '국장'").containsExactly("US", "KR");
         assertThat(markets("미국 금리 때문에 삼성전자 판 거야?")).as("시장 이름과 종목이 갈리면 둘 다").containsExactly("US", "KR");
         assertThat(markets("미국 계좌 NVDA 스탑")).containsExactly("US");
+        for (String question : List.of("미국 계좌 순자산 120000 넘었어?", "미국 고용 150000 늘었다는데 왜 안 샀어?", "미국 202612 복기 알려줘", "미국 계좌 순자산 120000 미국달러 넘었어?")) {
+            assertThat(markets(question)).as(question + " — 미국을 물은 단위 없는 숫자").containsExactly("US");
+        }
+        assertThat(markets("미국 금리 때문에 000660 안 샀어?")).containsExactly("US", "KR");
+        assertThat(AskTopic.markets(null, "미국 금리 때문에 373220 팔았어?", US_HELD, Set.of("373220"), null)).as("보유 종목의 코드").containsExactly("US", "KR");
+        assertThat(AskTopic.markets(null, "KR 계좌 왜 안 샀어?", Set.of("KR"), KR_HELD, null)).as("티커 KR은 시장 이름").containsExactly("KR");
+        assertThat(AskTopic.markets(null, "미국 계좌 순자산 한화로 얼마야?", US_HELD, Set.of("한화"), null)).as("원화를 뜻하는 한화").containsExactly("US");
+        assertThat(AskTopic.markets(null, "한화 왜 샀어?", US_HELD, Set.of("한화"), null)).containsExactly("KR");
         assertThat(markets("what is it")).as("두 글자 티커는 대문자일 때만").containsExactly("US", "KR");
         assertThat(markets("IT 왜 샀어")).containsExactly("US");
         assertThat(markets("because of status")).as("낱말 속 us").containsExactly("US", "KR");

@@ -42,7 +42,7 @@ class AskMarketData {
     }
 
     private static final List<Section> SECTIONS = List.of(
-            new Section("macro", "거시경제 매크로 지표", "/macro", false, "금리|환율|달러|지수|증시|주가|유가|원유|금값|비트코인|국채"),
+            new Section("macro", "거시경제 매크로 지표", "/macro", false, "금리|환율|달러|지수|증시|주가|(?<![가-힣])유가|국제유가|원유|금값|비트코인|국채"),
             new Section("advanced", "심화 매크로 지표", "/macro", false, "금리|물가|인플레|고용|실업|cpi|연준"),
             new Section("risk", "금융 리스크", "/macro", false, "리스크|위험|변동성|스프레드|vix"),
             new Section("liquidity", "연준 순유동성", "/liquidity", false, "유동성|연준|역레포"),

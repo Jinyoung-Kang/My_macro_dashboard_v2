@@ -32,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -271,12 +272,17 @@ public class PaperAskReader {
             store.decision(latest.manual().id()).ifPresent(m -> describe(view, book, m, "수동 결정 ", body, reasons));
         }
         // 스탑 매도는 결정이 낸 주문이 아닙니다 — 빼면 '왜 팔았어?'에 판 적이 없다고 답하게 됩니다.
+        Map<Long, LocalDate> filled = new LinkedHashMap<>();
+        store.recentFills(book.code(), ORDERS_BACK).forEach(f -> filled.put(f.orderId(), f.observationDate()));
         putRows(body, "결정 없이 코드가 낸 주문(스탑 등)", store.recentOrders(book.code(), ORDERS_BACK).stream()
-                .filter(o -> o.decisionId() == null && !orderSession(view, o).isBefore(d.asOfTradingDate())).map(o -> {
+                .filter(o -> o.decisionId() == null && (PaperBooks.ORDER_PENDING.equals(o.status())
+                        || !Objects.requireNonNullElseGet(filled.get(o.id()), () -> targetSession(view, o)).isBefore(d.asOfTradingDate()))).map(o -> {
                     Map<String, Object> row = order(view, book, o);
-                    row.put("걸린 세션", orderSession(view, o).toString());
                     row.put("출처", PaperBooks.SOURCE_STOP.equals(o.source()) ? "스탑(최고가에서 정한 비율만큼 내리면 매도)" : text(o.source()));
-                    stopPrices(book, o, row);
+                    stop(book, o, row);
+                    if (filled.get(o.id()) != null) {
+                        row.put("체결한 날", filled.get(o.id()).toString());
+                    }
                     put(row, "근거", first(o.reason(), "text", "note", "detection"));
                     return row;
                 }).toList());
@@ -290,10 +296,11 @@ public class PaperAskReader {
     }
 
     /**
-     * 결정 없는 주문이 팔리는 세션. 적힌 날짜의 뜻이 길마다 다릅니다: 장중 감시는 만료일이 그 세션이고, 관측가로 바로 판 것({@code IMMEDIATE})은 기준일이 그
-     * 세션이며, 한국의 밤 감지는 기준일이 감지한 날이라 그다음 거래일에 팝니다. 기준일로만 거르면 다음 정기 결정이 난 뒤 앞 세션에 판 것이 사라집니다.
+     * 체결이 없는 주문이 겨눈 세션(체결했으면 체결한 날을 씁니다 — 거래정지로 며칠 밀릴 수 있음). 적힌 날짜의 뜻이 길마다 다릅니다: 장중 감시는 만료일이 그
+     * 세션이고, 관측가로 바로 판 것({@code IMMEDIATE})은 기준일이 그 세션이며, 한국의 밤 감지는 기준일이 감지한 날이라 그다음 거래일에 팝니다. 기준일로만
+     * 거르면 다음 정기 결정이 난 뒤 앞 세션의 주문이 사라집니다.
      */
-    private static LocalDate orderSession(View view, Order o) {
+    private static LocalDate targetSession(View view, Order o) {
         if (StopWatch.intradayStop(o) && o.expiresOn() != null) {
             return o.expiresOn();
         }
@@ -301,8 +308,9 @@ public class PaperAskReader {
         return next == null ? o.asOfTradingDate() : next;
     }
 
-    /** 스탑이 걸린 값 셋 — 관측가로 바로 판 스탑은 근거 문장이 없어 이 값이 '왜 팔았어?'의 답입니다. */
-    private static void stopPrices(Book book, Order o, Map<String, Object> row) {
+    /** 스탑이 걸린 날과 값 셋 — 관측가로 바로 판 스탑은 근거 문장이 없어 이 값이 '왜 팔았어?'의 답입니다. 밤에 감지한 스탑은 걸린 날과 체결한 날이 다릅니다. */
+    private static void stop(Book book, Order o, Map<String, Object> row) {
+        put(row, "스탑이 걸린 날", Json.asText(o.reason(), "barDate"));
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("산 뒤 최고가", "highWatermark");
         fields.put("스탑 가격", "stopPrice");
