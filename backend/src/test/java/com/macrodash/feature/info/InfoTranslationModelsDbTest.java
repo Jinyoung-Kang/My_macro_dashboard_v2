@@ -63,7 +63,7 @@ class InfoTranslationModelsDbTest {
         InfoTranslator translator = new InfoTranslator(ai, gemini, translations, new ObjectMapper(), "claude", "claude-haiku-5-5",
                 "gemini-3.5-flash", "gemini-3.5-flash-lite", "low", 1_000_000, 30, 20, clock);
         service = new InfoService(mock(InfoStore.class), mock(FetchStateStore.class), mock(StoreReader.class), mock(StoreRepository.class),
-                mock(CollectorClient.class), translator, clock);
+                mock(CollectorClient.class), translator, mock(ContentAgeService.class), clock);
     }
 
     @AfterEach

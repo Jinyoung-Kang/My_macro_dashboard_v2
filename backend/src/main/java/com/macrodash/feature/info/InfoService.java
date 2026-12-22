@@ -58,22 +58,24 @@ public class InfoService {
     private final StoreRepository repository;
     private final CollectorClient collector;
     private final InfoTranslator translator;
+    private final ContentAgeService contentAge;
     private final Clock clock;
 
     @Autowired
     public InfoService(InfoStore store, FetchStateStore fetchState, StoreReader reader, StoreRepository repository,
-                       CollectorClient collector, InfoTranslator translator) {
-        this(store, fetchState, reader, repository, collector, translator, Clock.systemUTC());
+                       CollectorClient collector, InfoTranslator translator, ContentAgeService contentAge) {
+        this(store, fetchState, reader, repository, collector, translator, contentAge, Clock.systemUTC());
     }
 
     InfoService(InfoStore store, FetchStateStore fetchState, StoreReader reader, StoreRepository repository,
-                CollectorClient collector, InfoTranslator translator, Clock clock) {
+                CollectorClient collector, InfoTranslator translator, ContentAgeService contentAge, Clock clock) {
         this.store = store;
         this.fetchState = fetchState;
         this.reader = reader;
         this.repository = repository;
         this.collector = collector;
         this.translator = translator;
+        this.contentAge = contentAge;
         this.clock = clock;
     }
 
@@ -246,7 +248,7 @@ public class InfoService {
             return out;
         }
         Map<String, InfoStore.SourceState> states = states();
-        List<SourceIncidents.Incident> incidents = SourceIncidents.build(List.copyOf(states.values()), now);
+        List<SourceIncidents.Incident> incidents = incidents(states, now);
         out.put("available", true);
         out.put("recorded", !states.isEmpty());
         out.put("incidents", incidents.stream().map(incident -> incidentJson(incident, now)).toList());
@@ -295,7 +297,7 @@ public class InfoService {
         Map<String, InfoStore.SourceCount> counts = store.ready()
                 ? store.counts().stream().collect(Collectors.toMap(InfoStore.SourceCount::source, Function.identity()))
                 : Map.of();
-        Map<String, SourceIncidents.Incident> incidents = SourceIncidents.build(List.copyOf(states.values()), now).stream()
+        Map<String, SourceIncidents.Incident> incidents = incidents(states, now).stream()
                 .collect(Collectors.toMap(SourceIncidents.Incident::task, Function.identity(), (a, b) -> a));
 
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -480,6 +482,11 @@ public class InfoService {
     private Map<String, InfoStore.SourceState> states() {
         return store.states().stream()
                 .collect(Collectors.toMap(InfoStore.SourceState::task, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+    }
+
+    /** 지금 끊긴 출처(polite 판정 — {@link SourceIncidents#build})와 자료 날짜가 멈춘 태스크(ADR 0061). 띠·출처 목록이 함께 쓰고 운영 알림도 같은 둘을 봅니다. */
+    private List<SourceIncidents.Incident> incidents(Map<String, InfoStore.SourceState> states, Instant now) {
+        return SourceIncidents.withAged(SourceIncidents.build(List.copyOf(states.values()), now), contentAge.check(now).incidents());
     }
 
     /**

@@ -424,8 +424,8 @@ public interface AccountAnswerSource {
 | FRED 일별 9개: `DGS2`·`DGS10`·`DGS30`·`DGS3MO`·`DFII10`·`T10Y3M`·`T10YIE`·`BAMLH0A0HYM2`·`BAMLC0A0CM` | `points[-1].date` | 마지막으로 끝난 미국 세션보다 4세션 이상 뒤 | 켬 |
 | `NFCI`·`STLFSI4` / `CPF3M` | 같음 | 16일 / 75일 | 켬 |
 | `liquidity.fed_net` | 새 칸 `componentDates: {"WALCL": "…", "WTREGEN": "…", "RRPONTSYD": "…"}`(채우기 전 원 시계열의 끝 날짜). `rows`는 앞 값으로 채워져 쓸 수 없음 | `WALCL`·`WTREGEN` 11일. `RRPONTSYD`는 날짜만 | 켬 |
-| `cot.multi_asset` | `assets[n].rows[-1].date` | 15일 | 켬 |
-| `paper.kr.quotes` | `session` | 한국 거래일 23:30까지 | 켬 |
+| `cot.multi_asset` | `assets[n].rows[-1].date` 가운데 가장 이른 날짜(`isStale` 뺌) | 15일 | 켬 |
+| `paper.kr.quotes` | `codes[code].bars[-1].date`의 최빈값(`isStale` 뺌 — `session`은 받으려던 세션이라 쓰지 않음) | 한국 거래일 23:30까지 | 켬 |
 | `kr.fsc_prices_meta` | `latestBasDt` | 다음 거래일 19:00까지 | 켬 |
 | `market.breadth.spx`·`market.fed_funds_futures` | `session` | 다음 날 뉴욕 07:00까지 | 켬 |
 | 한국 수급·선물·네이버·KRX 일별 | 각자의 날짜 칸 | 정하지 않음 | 화면만, 1주 관찰 |

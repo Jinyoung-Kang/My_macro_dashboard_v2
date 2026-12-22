@@ -174,6 +174,40 @@ public class StoreRepository {
         return out;
     }
 
+    /**
+     * 저장본 본문의 글 칸 하나 — 본문을 백엔드로 가져오지 않고 DB에서 꺼냅니다(자료 날짜 점검, ADR 0061). 저장본이 없거나 그 자리가 없으면 null.
+     *
+     * @param path PostgreSQL 경로 글. 배열의 음수 자리는 뒤에서 셉니다(예: <code>{points,-1,date}</code>)
+     */
+    public String readSnapshotText(String name, String path) {
+        List<String> rows = jdbc.query("SELECT payload #>> CAST(? AS text[]) AS found FROM snapshots WHERE name = ?",
+                (rs, rowNum) -> rs.getString("found"), path, name);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /**
+     * 항목 묶음(<code>payload.group = {키: {…}}</code>)을 가진 저장본의 항목별 끝 날짜 — 날짜 글(앞 10자) → 그 날짜인 항목 수(자료 날짜 점검, ADR 0061).
+     * 직전 저장본에서 이어 쓴 항목({@code isStale})은 뺍니다. 끝 봉을 이은 항목(수집기 {@code carriedTail} — QA-1054)은 이은 날수만큼 앞의 날짜,
+     * 곧 출처가 준 날짜로 셉니다 — 이은 봉까지 세면 같은 사고가 다시 나도 정상으로 보입니다.
+     *
+     * @param path 항목 안의 날짜 자리(PostgreSQL 경로 글, 예: <code>{dates,-1}</code>)
+     */
+    public Map<String, Integer> readSnapshotEntryDates(String name, String group, String path) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        jdbc.query("SELECT left(last_date, 10) AS entry_date, COUNT(*) AS entries FROM ("
+                        + "SELECT CASE WHEN jsonb_typeof(e.value #> '{carriedTail,dates}') = 'array' "
+                        + "THEN e.value -> 'dates' ->> (-1 - jsonb_array_length(e.value #> '{carriedTail,dates}')) "
+                        + "ELSE e.value #>> CAST(? AS text[]) END AS last_date "
+                        + "FROM snapshots s CROSS JOIN LATERAL jsonb_each("
+                        + "CASE WHEN jsonb_typeof(s.payload -> CAST(? AS text)) = 'object' THEN s.payload -> CAST(? AS text) "
+                        + "ELSE CAST('{}' AS jsonb) END) AS e(key, value) "
+                        + "WHERE s.name = ? AND (e.value ->> 'isStale') IS DISTINCT FROM 'true') entries_last "
+                        + "WHERE last_date IS NOT NULL GROUP BY left(last_date, 10)",
+                (RowCallbackHandler) rs -> out.put(rs.getString("entry_date"), rs.getInt("entries")),
+                path, group, group, name);
+        return out;
+    }
+
     /** 기억한 머리가 이 수집 시각의 것인가. */
     private static boolean sameCollected(SnapshotHead head, Instant collectedAt) {
         return head != null && java.util.Objects.equals(head.collectedAt(), collectedAt);

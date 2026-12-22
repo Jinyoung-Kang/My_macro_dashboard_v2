@@ -1,6 +1,7 @@
 package com.macrodash.feature.status;
 
 import com.macrodash.collector.CollectorClient;
+import com.macrodash.feature.info.ContentAgeService;
 import com.macrodash.config.AppProperties;
 import com.macrodash.read.StoreReader;
 import com.macrodash.store.StoreRepository;
@@ -34,7 +35,7 @@ class DataStatusRedactionTest {
     private final CollectorClient collector = mock(CollectorClient.class);
     private final StoreRepository repository = mock(StoreRepository.class);
     private final StoreReader reader = mock(StoreReader.class);
-    private final DataStatusService service = new DataStatusService(repository, reader, collector);
+    private final DataStatusService service = new DataStatusService(repository, reader, collector, mock(ContentAgeService.class));
 
     @BeforeEach
     void setUp() {

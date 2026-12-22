@@ -40,8 +40,11 @@ def collect_fed_liquidity(period_years: int = 10) -> dict:
       "rows": [
         {"date","walcl","wtregen","rrpM","rrpB","netLiquidityM","netLiquidityT",
          "walclT","wtregenB"}
-      ]
+      ],
+      "componentDates": {"WALCL","WTREGEN","RRPONTSYD"}  # 원 시계열마다의 끝 날짜
     }
+    rows는 발표 주기가 다른 세 시계열을 직전 값으로 채워 끝 날짜가 늘 가장 새 시계열의
+    것입니다. 하나가 멈춰도 보이지 않으므로 채우기 전의 끝 날짜를 따로 남깁니다(ADR 0061).
     단위: WALCL/WTREGEN은 $M, RRPONTSYD는 $B로 오는 경우가 있어 정규화합니다.
     """
     with ThreadPoolExecutor(max_workers=3) as pool:
@@ -104,7 +107,13 @@ def collect_fed_liquidity(period_years: int = 10) -> dict:
             "wtregenB": last_wtregen / 1e3,
         })
 
-    return {"isEstimated": False, "rows": rows}
+    return {
+        "isEstimated": False,
+        "rows": rows,
+        "componentDates": {
+            sid: max(points) for sid, points in zip(SERIES, (walcl_map, wtregen_map, rrp_map))
+        },
+    }
 
 
 def _as_map(points: list[dict]) -> dict[str, float]:

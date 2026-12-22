@@ -1,6 +1,7 @@
 package com.macrodash.feature.status;
 
 import com.macrodash.collector.CollectorClient;
+import com.macrodash.feature.info.ContentAgeService;
 import com.macrodash.read.StoreReader;
 import com.macrodash.store.Datasets;
 import com.macrodash.store.StoreRepository;
@@ -40,12 +41,14 @@ public class DataStatusService {
     private final StoreRepository repository;
     private final StoreReader store;
     private final CollectorClient collector;
+    private final ContentAgeService contentAge;
 
     public DataStatusService(StoreRepository repository, StoreReader store,
-                             CollectorClient collector) {
+                             CollectorClient collector, ContentAgeService contentAge) {
         this.repository = repository;
         this.store = store;
         this.collector = collector;
+        this.contentAge = contentAge;
     }
 
     public Map<String, Object> status() {
@@ -84,9 +87,13 @@ public class DataStatusService {
         return out;
     }
 
-    /** 스냅샷별 신선도. 화면이 "몇 분 전 수집"과 "오래됨"을 표시합니다. */
+    /**
+     * 스냅샷별 신선도. 화면이 "몇 분 전 수집"과 "오래됨"을 표시합니다. 날짜를 점검하는 저장본에는 자료의 끝 날짜·기다리는 날짜·판정을 붙이고(ADR 0061,
+     * 그 밖은 셋 다 null), 점검 대상인데 아직 한 번도 저장되지 않은 이름은 {@code status: "missing"} 줄로 끝에 더합니다.
+     */
     private List<Map<String, Object>> snapshotFreshness() {
         List<Map<String, Object>> rows = new ArrayList<>();
+        Map<String, ContentAgeService.Age> ages = new LinkedHashMap<>(contentAge.ages(Instant.now()));
         for (Map<String, Object> meta : repository.listSnapshotMeta()) {
             Map<String, Object> row = new LinkedHashMap<>(meta);
             Object collectedAt = meta.get("collectedAt");
@@ -96,9 +103,25 @@ public class DataStatusService {
                 row.put("ageSeconds", age);
                 row.put("stale", age > Datasets.MAX_AGE_DAILY);
             }
+            putContentAge(row, ages.remove(String.valueOf(meta.get("name"))));
+            rows.add(row);
+        }
+        for (ContentAgeService.Age missing : ages.values()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", missing.dataset());
+            row.put("status", "missing");
+            row.put("error", null);
+            row.put("collectedAt", null);
+            putContentAge(row, missing);
             rows.add(row);
         }
         return rows;
+    }
+
+    private static void putContentAge(Map<String, Object> row, ContentAgeService.Age age) {
+        row.put("contentDate", age == null || age.contentDate() == null ? null : age.contentDate().toString());
+        row.put("contentExpected", age == null || age.expected() == null ? null : age.expected().toString());
+        row.put("contentState", age == null || age.state() == null ? null : age.state().name());
     }
 
     /** 오류·경고 모음이 되돌아보는 기간과, 그 기간을 찾으려고 살펴볼 최근 실행 기록 수. */

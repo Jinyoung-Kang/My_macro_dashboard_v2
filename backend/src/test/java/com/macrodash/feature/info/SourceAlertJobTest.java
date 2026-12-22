@@ -1,5 +1,6 @@
 package com.macrodash.feature.info;
 
+import com.macrodash.analytics.ContentAge.State;
 import com.macrodash.feature.paper.MarkdownV2Check;
 import com.macrodash.feature.paper.PaperTelegram;
 import com.macrodash.store.InfoStore;
@@ -8,6 +9,7 @@ import com.macrodash.store.SourceAlertStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -15,6 +17,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,7 +28,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -40,6 +45,7 @@ class SourceAlertJobTest {
     private InfoStore info;
     private SourceAlertStore alerts;
     private PaperTelegram telegram;
+    private ContentAgeService contentAge;
     private final List<SourceState> states = new ArrayList<>();
     private final Map<String, SourceAlertStore.Open> table = new LinkedHashMap<>();
     private final List<String> sent = new ArrayList<>();
@@ -68,6 +74,8 @@ class SourceAlertJobTest {
         }).when(alerts).notified(anyString(), any());
         doAnswer(call -> table.remove((String) call.getArgument(0))).when(alerts).recovered(anyString(), any());
         when(telegram.configured()).thenReturn(true);
+        contentAge = mock(ContentAgeService.class);
+        when(contentAge.check(any())).thenReturn(ContentAgeService.Check.NONE);
         failure = null;
         when(telegram.send(anyString())).thenAnswer(call -> {
             if (failure == null) {
@@ -78,7 +86,7 @@ class SourceAlertJobTest {
     }
 
     private SourceAlertJob job() {
-        return new SourceAlertJob(info, alerts, telegram, Clock.fixed(NOW, ZoneOffset.UTC));
+        return new SourceAlertJob(info, alerts, telegram, contentAge, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private void state(String task, String status, int streak, String reason) {
@@ -284,6 +292,94 @@ class SourceAlertJobTest {
 
         assertThat(sent.get(0)).doesNotContain("*이력*");
         org.mockito.Mockito.verify(info, org.mockito.Mockito.never()).rejections(anyString(), any());
+    }
+
+    // ------------------------------------------------------------------ 자료 날짜가 멈춤(ADR 0061)
+
+    /** 자료 날짜의 판정을 정합니다 — 멈춤이면 그 태스크의 사건도 함께. */
+    private void content(String task, State state, Duration collectedAgo) {
+        List<SourceIncidents.Incident> incidents = state != State.AGED ? List.of() : List.of(SourceIncidents.aged(task, List.of(
+                new ContentAgeService.Age("paper.quotes", task, NOW.minus(collectedAgo), LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 10), state)), NOW));
+        when(contentAge.check(any())).thenReturn(new ContentAgeService.Check(incidents, Map.of(task, state)));
+    }
+
+    @Test
+    @DisplayName("자료 날짜가 멈추면 한 통, 이어지는 동안 다시 보내지 않고, 날짜가 따라잡으면 회복 한 통")
+    void agedOnceAndRecovers() {
+        content("paper_quotes", State.AGED, Duration.ofMinutes(5));
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(job().run()).isZero();
+        assertThat(sent.get(0)).contains("수집 끊김", InfoSources.label("paper_quotes"), "자료 날짜가 멈춤", "수집은 성공했지만", "*할 일*", "데이터 저장소 상태")
+                .doesNotContain("직전 저장본은 그대로");
+        assertThat(MarkdownV2Check.problems(sent.get(0))).as(sent.get(0)).isEmpty();
+
+        content("paper_quotes", State.OK, Duration.ZERO);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(job().run()).isZero();
+        assertThat(sent).hasSize(2);
+        assertThat(sent.get(1)).contains("수집 회복", "자료 날짜가 멈춤");
+        assertThat(table).isEmpty();
+    }
+
+    @Test
+    @DisplayName("판정하지 못하면(UNKNOWN) 회복을 알리지도 닫지도 않고, 다시 멈춤이어도 같은 사건이다 — 회복 글을 못 보내면 다음 주기에 다시")
+    void agedUnknownKeepsOpen() {
+        content("paper_quotes", State.AGED, Duration.ofMinutes(5));
+        job().run();
+
+        content("paper_quotes", State.UNKNOWN, Duration.ZERO);
+        assertThat(job().run()).isZero();
+        assertThat(table).containsOnlyKeys("paper_quotes|aged");
+
+        content("paper_quotes", State.AGED, Duration.ofMinutes(5));
+        assertThat(job().run()).isZero();
+
+        content("paper_quotes", State.OK, Duration.ZERO);
+        failure = "HTTP 502";
+        assertThat(job().run()).isZero();
+        assertThat(table).containsOnlyKeys("paper_quotes|aged");
+        failure = null;
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("저장본이 여섯 시간 넘게 새로 저장되지 않은 멈춤에는 '수집은 성공했지만'이라고 쓰지 않는다")
+    void agedWithoutNewSnapshot() {
+        content("paper_quotes", State.AGED, Duration.ofHours(30));
+        job().run();
+        assertThat(sent.get(0)).contains("새로 저장되지 않").doesNotContain("수집은 성공했지만");
+        assertThat(MarkdownV2Check.problems(sent.get(0))).as(sent.get(0)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("같은 태스크가 이미 끊겼으면 그 사건만 알리고, 열린 자료 날짜 사건은 회복 글 없이 닫는다")
+    void brokenSourceWinsOverAged() {
+        content("info_naver_flows", State.AGED, Duration.ofMinutes(5));
+        assertThat(job().run()).isEqualTo(1);
+
+        state("info_naver_flows", "blocked", 1, "HTTP 403");
+        assertThat(job().run()).isEqualTo(1);
+
+        assertThat(sent.get(1)).contains("차단됨").doesNotContain("수집 회복");
+        assertThat(table).containsOnlyKeys("info_naver_flows|blocked");
+    }
+
+    @Test
+    @DisplayName("V50 전(표가 aged를 받지 않음)이나 판정 실패에도 기존 네 종류의 끊김·회복은 그대로 알린다")
+    void agedFailureDoesNotStopOthers() {
+        state("info_blog_wolfstreet", "blocked", 1, "HTTP 403");
+        content("paper_quotes", State.AGED, Duration.ofMinutes(5));
+        doThrow(new DataIntegrityViolationException("source_alerts_kind_check"))
+                .when(alerts).open(anyString(), anyString(), eq("aged"), any(), any());
+
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent).singleElement().satisfies(text -> assertThat(text).contains("Wolf Street"));
+
+        when(contentAge.check(any())).thenThrow(new IllegalStateException("판정 실패"));
+        state("info_blog_wolfstreet", "ok", 1, null);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent.get(1)).contains("수집 회복", "Wolf Street");
     }
 
     @Test

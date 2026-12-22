@@ -45,6 +45,7 @@ class InfoServiceTest {
     private StoreRepository repository;
     private CollectorClient collector;
     private InfoTranslator translator;
+    private ContentAgeService contentAge;
     private InfoService service;
 
     @BeforeEach
@@ -57,7 +58,9 @@ class InfoServiceTest {
         when(store.ready()).thenReturn(true);
         when(fetchState.ready()).thenReturn(true);
         translator = mock(InfoTranslator.class);
-        service = new InfoService(store, fetchState, reader, repository, collector, translator, Clock.fixed(NOW, ZoneOffset.UTC));
+        contentAge = mock(ContentAgeService.class);
+        when(contentAge.check(any())).thenReturn(ContentAgeService.Check.NONE);
+        service = new InfoService(store, fetchState, reader, repository, collector, translator, contentAge, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static InfoStore.Item item(String source) {
@@ -179,6 +182,27 @@ class InfoServiceTest {
         assertThat(byTask).containsEntry("info_blog_wolfstreet", 6).containsEntry("info_blog_klement", null)
                 .containsEntry("info_blog_ritholtz", null).containsEntry("info_naver_flows", null).hasSize(4);
         verify(store, never()).rejections(eq("info_naver_flows"), any());
+    }
+
+    @Test
+    @DisplayName("자료 날짜가 멈춘 태스크는 끊긴 출처 뒤에 붙고(시작 시각은 모름 — null), 이미 끊긴 태스크에는 겹쳐 붙지 않는다")
+    @SuppressWarnings("unchecked")
+    void sourcesCarryAgedContent() {
+        when(store.states()).thenReturn(List.of(new InfoStore.SourceState("info_blog_wolfstreet", "blocked", 1, "HTTP 403",
+                NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofMinutes(3)), 1440, NOW.minus(Duration.ofDays(1)))));
+        java.time.LocalDate day = java.time.LocalDate.of(2026, 11, 9);
+        List<SourceIncidents.Incident> aged = java.util.stream.Stream.of("info_blog_wolfstreet", "paper_quotes")
+                .map(task -> SourceIncidents.aged(task, List.of(new ContentAgeService.Age("t.snapshot", task, NOW, day, day.plusDays(1),
+                        com.macrodash.analytics.ContentAge.State.AGED)), NOW))
+                .toList();
+        when(contentAge.check(any())).thenReturn(new ContentAgeService.Check(aged, Map.of()));
+
+        List<Map<String, Object>> incidents = (List<Map<String, Object>>) service.sources().get("incidents");
+
+        assertThat(incidents).extracting(incident -> incident.get("key")).containsExactly("info_blog_wolfstreet|blocked", "paper_quotes|aged");
+        assertThat(incidents.get(1)).containsEntry("kindLabel", "자료 날짜가 멈춤").containsEntry("episode", "2026-11-09").containsEntry("since", null);
+        assertThat((List<Map<String, Object>>) service.catalog().get("incidents")).extracting(incident -> incident.get("key"))
+                .contains("paper_quotes|aged");
     }
 
     /** 수집기에 닿고(가벼운 상태), 실행 기록 표에 이 줄들이 있음. */

@@ -274,6 +274,15 @@ class InfoStoreDbTest {
         });
     }
 
+    @Test
+    @DisplayName("V50: 자료 날짜가 멈춤(aged)도 받고, 모르는 종류는 여전히 거절한다")
+    void alertLogTakesAged() {
+        alerts.open("test-task|aged", "test-task", "aged", "paper.quotes 2026-11-09", NOW);
+        assertThat(mine()).singleElement().satisfies(open -> assertThat(open.kind()).isEqualTo("aged"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> alerts.open("test-task|nope", "test-task", "nope", "사유", NOW))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
     private List<SourceAlertStore.Open> mine() {
         return alerts.open().stream().filter(open -> open.task().startsWith("test-")).toList();
     }

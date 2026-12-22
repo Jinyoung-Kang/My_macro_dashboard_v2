@@ -305,6 +305,16 @@ public class StoreReader {
         return repository.readSnapshotHeads(names);
     }
 
+    /** 저장본 본문의 글 칸 하나 — 수집을 요청하지 않습니다({@link StoreRepository#readSnapshotText}). */
+    public String readStoredText(String name, String path) {
+        return repository.readSnapshotText(name, path);
+    }
+
+    /** 항목 묶음 저장본의 항목별 끝 날짜와 수 — 수집을 요청하지 않습니다({@link StoreRepository#readSnapshotEntryDates}). */
+    public java.util.Map<String, Integer> readStoredEntryDates(String name, String group, String path) {
+        return repository.readSnapshotEntryDates(name, group, path);
+    }
+
     /**
      * 13F 형식 저장본의 보유 열만 — 수집을 요청하지 않고 캐시하지 않습니다({@link StoreRepository#readQuarterHoldings}).
      * 트랙레코드처럼 30분기 × 수천 줄을 읽는 곳이 씁니다.

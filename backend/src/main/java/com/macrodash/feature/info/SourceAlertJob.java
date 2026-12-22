@@ -1,6 +1,7 @@
 package com.macrodash.feature.info;
 
 import com.macrodash.Kst;
+import com.macrodash.analytics.ContentAge;
 import com.macrodash.feature.paper.PaperTelegram;
 import com.macrodash.store.InfoStore;
 import com.macrodash.store.InfoStore.SourceState;
@@ -29,6 +30,7 @@ import java.util.stream.Collectors;
  *       같은 사건을 다시 알리지 않고, 보내지 못한 것은 다음 주기에 다시 보냅니다.</li>
  *   <li><b>회복은 정상이 됐을 때만</b>(QA-404): 그 태스크에 지금 사건이 없고 마지막 판정이 정상일 때 한 통. 끊김의 종류만 바뀐 옛 기록은
  *       조용히 닫고, 아직 실패 중이면 열린 채 둡니다. 회복 글은 보낸 뒤에 기록해 보내지 못하면 다음 주기에 다시 보냅니다.</li>
+ *   <li><b>자료 날짜가 멈춤</b>(ADR 0061): 모든 태스크의 저장본 날짜({@link ContentAgeService})로 알리고, 회복도 그 판정으로 가립니다.</li>
  *   <li><b>읽기만</b>: 수집기 표({@code fetch_source_state})는 읽기만 하고 수집을 일으키지 않습니다(ADR 0008).</li>
  *   <li><b>켜짐</b>: 텔레그램 값이 둘 다 있을 때만(서버). 모의 매매 정기 작업({@code PAPER_ENABLED})과 무관합니다.</li>
  *   <li>글에는 출처 이름·종류·사유 한 줄만 싣습니다(주소·본문 없음). 차단 사건에는 최근 {@link SourceIncidents#REJECTION_WINDOW 30일}의
@@ -47,17 +49,19 @@ public class SourceAlertJob {
     private final InfoStore info;
     private final SourceAlertStore alerts;
     private final PaperTelegram telegram;
+    private final ContentAgeService contentAge;
     private final Clock clock;
 
     @Autowired
-    public SourceAlertJob(InfoStore info, SourceAlertStore alerts, PaperTelegram telegram) {
-        this(info, alerts, telegram, Clock.systemUTC());
+    public SourceAlertJob(InfoStore info, SourceAlertStore alerts, PaperTelegram telegram, ContentAgeService contentAge) {
+        this(info, alerts, telegram, contentAge, Clock.systemUTC());
     }
 
-    SourceAlertJob(InfoStore info, SourceAlertStore alerts, PaperTelegram telegram, Clock clock) {
+    SourceAlertJob(InfoStore info, SourceAlertStore alerts, PaperTelegram telegram, ContentAgeService contentAge, Clock clock) {
         this.info = info;
         this.alerts = alerts;
         this.telegram = telegram;
+        this.contentAge = contentAge;
         this.clock = clock;
     }
 
@@ -83,26 +87,32 @@ public class SourceAlertJob {
         Instant now = clock.instant();
         List<SourceState> states = info.states();
         List<SourceIncidents.Incident> incidents = SourceIncidents.build(states, now);
-        Map<String, SourceAlertStore.Open> open = alerts.open().stream()
-                .collect(Collectors.toMap(SourceAlertStore.Open::key, Function.identity()));
+        Set<String> broken = incidents.stream().map(SourceIncidents.Incident::task).collect(Collectors.toSet());
+        Map<Boolean, Map<String, SourceAlertStore.Open>> open = alerts.open().stream()
+                .collect(Collectors.partitioningBy(row -> SourceIncidents.AGED.equals(row.kind()),
+                        Collectors.toMap(SourceAlertStore.Open::key, Function.identity())));
+        int sent = runSources(states, incidents, broken, open.get(false), now);
+        try {
+            sent += runAged(broken, open.get(true), now);
+        } catch (RuntimeException e) {
+            // 따로 잡습니다 — 자료 날짜 쪽의 잘못(판정 실패, V50이 아직 없어 종류를 받지 않는 표)이 위 네 종류의 알림을 멈추지 않게.
+            log.warn("자료 날짜 알림을 처리하지 못함 — 다음 주기에 다시 봅니다: {}", e.toString());
+        }
+        return sent;
+    }
+
+    /** 차단·형식 바뀜·받지 못함·오래 못 받음(차단 통과 수집 출처의 판정). */
+    private int runSources(List<SourceState> states, List<SourceIncidents.Incident> incidents, Set<String> broken,
+                           Map<String, SourceAlertStore.Open> open, Instant now) {
         int sent = 0;
         for (SourceIncidents.Incident incident : incidents) {
-            SourceAlertStore.Open known = open.remove(incident.key());
-            if (known == null) {
-                alerts.open(incident.key(), incident.task(), incident.kind(), incident.reason(), now);
-            } else if (known.notifiedAt() != null) {
-                continue;
-            }
-            String error = telegram.send(downText(incident, rejections(incident, now)));
-            if (error != null) {
-                log.warn("수집 출처 끊김 알림을 보내지 못함 — 다음 주기에 다시: {}", error);
+            int told = announce(incident, open.remove(incident.key()), now);
+            if (told < 0) {
                 return sent;
             }
-            alerts.notified(incident.key(), now);
-            sent++;
+            sent += told;
         }
         // 열린 기록인데 지금 그 키(태스크|종류)의 사건이 없는 것 — 회복인지 가립니다(QA-404).
-        Set<String> broken = incidents.stream().map(SourceIncidents.Incident::task).collect(Collectors.toSet());
         Map<String, SourceState> byTask = states.stream().collect(Collectors.toMap(SourceState::task, Function.identity(), (a, b) -> a));
         for (SourceAlertStore.Open gone : open.values()) {
             if (broken.contains(gone.task())) {
@@ -121,20 +131,71 @@ public class SourceAlertJob {
                 // 정상이 되면 그때 회복을 알리고, 다시 같은 종류로 끊기면 같은 사건으로 이어집니다.
                 continue;
             }
-            if (gone.notifiedAt() == null) {
-                alerts.recovered(gone.key(), now);          // 알리지 못한 채 풀린 사건은 회복도 알리지 않습니다
-                continue;
-            }
-            String error = telegram.send(upText(gone, now));
-            if (error != null) {
-                // 보낸 뒤에 기록합니다 — 닫지 않고 두어 다음 주기에 다시 보냅니다.
-                log.warn("수집 출처 회복 알림을 보내지 못함 — 다음 주기에 다시: {}", error);
-                continue;
-            }
-            alerts.recovered(gone.key(), now);
-            sent++;
+            sent += recover(gone, now);
         }
         return sent;
+    }
+
+    /**
+     * 자료 날짜가 멈춤(ADR 0061). 대상이 대부분 차단 통과 수집이 아니라 {@link SourceState}가 없으므로, 회복은 자료 날짜의 판정이 {@code OK}일 때입니다 —
+     * 모르면({@code UNKNOWN} — 날짜를 읽지 못함·달력 없음) 열린 채 둡니다.
+     *
+     * @param broken 위 네 종류의 사건이 있는 태스크 — 그 사건만 알립니다
+     */
+    private int runAged(Set<String> broken, Map<String, SourceAlertStore.Open> open, Instant now) {
+        ContentAgeService.Check check = contentAge.check(now);
+        int sent = 0;
+        for (SourceIncidents.Incident incident : check.incidents()) {
+            if (broken.contains(incident.task())) {
+                continue;
+            }
+            int told = announce(incident, open.remove(incident.key()), now);
+            if (told < 0) {
+                return sent;
+            }
+            sent += told;
+        }
+        for (SourceAlertStore.Open gone : open.values()) {
+            ContentAge.State state = check.tasks().get(gone.task());
+            if (broken.contains(gone.task()) || state == null) {
+                alerts.recovered(gone.key(), now);          // 다른 종류의 끊김으로 바뀌었거나 점검 표에서 빠진 태스크 — 알리지 않고 닫습니다
+            } else if (state == ContentAge.State.OK) {
+                sent += recover(gone, now);
+            }
+        }
+        return sent;
+    }
+
+    /** 사건 하나를 (처음이면 열고) 알립니다. @return 보냈으면 1, 이미 알린 사건이면 0, 보내지 못했으면 -1(다음 주기에 다시) */
+    private int announce(SourceIncidents.Incident incident, SourceAlertStore.Open known, Instant now) {
+        if (known == null) {
+            alerts.open(incident.key(), incident.task(), incident.kind(), incident.reason(), now);
+        } else if (known.notifiedAt() != null) {
+            return 0;
+        }
+        String error = telegram.send(downText(incident, rejections(incident, now)));
+        if (error != null) {
+            log.warn("수집 출처 끊김 알림을 보내지 못함 — 다음 주기에 다시: {}", error);
+            return -1;
+        }
+        alerts.notified(incident.key(), now);
+        return 1;
+    }
+
+    /** 풀린 사건을 알리고 닫습니다. @return 보냈으면 1 */
+    private int recover(SourceAlertStore.Open gone, Instant now) {
+        if (gone.notifiedAt() == null) {
+            alerts.recovered(gone.key(), now);          // 알리지 못한 채 풀린 사건은 회복도 알리지 않습니다
+            return 0;
+        }
+        String error = telegram.send(upText(gone, now));
+        if (error != null) {
+            // 보낸 뒤에 기록합니다 — 닫지 않고 두어 다음 주기에 다시 보냅니다.
+            log.warn("수집 출처 회복 알림을 보내지 못함 — 다음 주기에 다시: {}", error);
+            return 0;
+        }
+        alerts.recovered(gone.key(), now);
+        return 1;
     }
 
     /** 차단 사건의 최근 거부 횟수(지금 사건 포함) — 차단이 아니거나 읽지 못하면 0(글에 싣지 않음). 알림을 막지 않습니다. */
@@ -169,18 +230,26 @@ public class SourceAlertJob {
         if (rejections > 0) {
             facts.add(PaperTelegram.field("이력", "최근 " + SourceIncidents.REJECTION_WINDOW.toDays() + "일 동안 거부 " + rejections + "회(이번 포함)"));
         }
+        boolean aged = SourceIncidents.AGED.equals(incident.kind());
         String next = switch (incident.kind()) {
             case "blocked" -> incident.reason() != null && incident.reason().contains(GIVE_UP_MARK)
                     ? "서버 IP가 계속 막혀 이 출처를 포기했습니다 — 운영자가 풀 때까지 다시 시도하지 않습니다."
                     : "서버 IP가 막혀 이 출처만 잠시 멈췄습니다. 정해진 시각 뒤 스스로 다시 시도합니다(개인 IP로 돌리지 않음).";
             case "format" -> "출처의 화면·피드 형식이 바뀐 것 같습니다. 수집기 파서를 고쳐야 할 수 있습니다.";
             case "failed" -> "출처가 연속으로 응답하지 않았습니다. 스스로 다시 시도합니다.";
+            case SourceIncidents.AGED -> notSaved(incident)
+                    ? "저장본이 새로 저장되지 않은 채 자료의 날짜가 멈췄습니다. 수집이 실패했거나 출처가 새 자료를 주지 않았습니다."
+                    : "수집은 성공했지만 받은 자료의 날짜가 멈췄습니다. 화면에는 그 날짜까지의 값이 보입니다.";
             default -> "마지막 성공이 오래됐습니다. 상태 화면의 그 태스크 기록을 보세요.";
         };
         return PaperTelegram.message(PaperTelegram.title("수집 끊김", incident.label()), String.join("\n", facts),
-                PaperTelegram.section("상황", PaperTelegram.sentences(next + " 직전 저장본은 그대로입니다.")),
+                PaperTelegram.section("상황", PaperTelegram.sentences(aged ? next : next + " 직전 저장본은 그대로입니다.")),
                 PaperTelegram.section("할 일", PaperTelegram.sentences(action(incident, rejections))),
-                PaperTelegram.field("화면", "정보 수집 > 출처 상태"));
+                PaperTelegram.field("화면", aged ? "데이터 저장소 상태 > 스냅샷" : "정보 수집 > 출처 상태"));
+    }
+
+    private static boolean notSaved(SourceIncidents.Incident incident) {
+        return incident.reason() != null && incident.reason().contains(SourceIncidents.NOT_SAVED_MARK);
     }
 
     /**
@@ -202,6 +271,7 @@ public class SourceAlertJob {
                     : "할 일 없음 — 스스로 다시 시도합니다. 하루 넘게 이어지면 Claude Code에 \"" + label + " 수집 차단 확인해 줘\".";
             case "format" -> "Claude Code에 \"" + label + " 수집 형식 바뀜 고쳐 줘\"라고 하면 됩니다(수집기 파서를 고쳐 배포).";
             case "failed" -> "할 일 없음 — 스스로 다시 시도합니다. 하루 넘게 이어지면 Claude Code에 \"" + label + " 수집 실패 확인해 줘\".";
+            case SourceIncidents.AGED -> "할 일 없음 — 날짜가 따라잡으면 회복을 알립니다. 하루 넘게 이어지면 Claude Code에 \"" + label + " 자료 날짜 확인해 줘\".";
             default -> "화면 정보 수집 > 출처 상태에서 그 태스크 기록을 보고, 이어지면 Claude Code에 \"" + label + " 수집 확인해 줘\".";
         };
     }

@@ -1,11 +1,15 @@
 package com.macrodash.feature.info;
 
+import com.macrodash.store.Datasets;
 import com.macrodash.store.InfoStore.SourceState;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 수집 출처 끊김 판정(ADR 0035 결정 6) — 순수 계산입니다(저장소를 모름). 입력은 polite 태스크마다의 마지막 판정, 출력은 지금 끊긴 출처.
@@ -15,8 +19,10 @@ import java.util.List;
  *   <li>형식 바뀜(format) — 연속 {@value #FORMAT_STREAK}회. 한 번은 출처의 일시적인 빈 응답일 수 있습니다.</li>
  *   <li>받지 못함(failed) — 404·5xx·전송 실패가 연속 {@value #FAILED_STREAK}회.</li>
  *   <li>오래 못 받음(stale) — 마지막 성공(없으면 처음 기록)이 그 출처 간격 상한의 세 배({@code stale_after_minutes})보다 오래됨.</li>
+ *   <li>자료 날짜가 멈춤(aged, ADR 0061) — 받은 자료의 날짜가 기한을 넘게 뒤짐. 위 넷과 달리 polite 판정이 아니라 저장본의 날짜로 정하고
+ *       ({@link ContentAgeService}), 모든 태스크가 대상입니다.</li>
  * </ul>
- * 한 출처에는 사건 하나만 둡니다(차단 &gt; 형식 바뀜 &gt; 받지 못함 &gt; 오래 못 받음).
+ * 한 출처에는 사건 하나만 둡니다(차단 &gt; 형식 바뀜 &gt; 받지 못함 &gt; 오래 못 받음 &gt; 자료 날짜가 멈춤).
  */
 public final class SourceIncidents {
 
@@ -30,6 +36,13 @@ public final class SourceIncidents {
     public static final Duration REJECTION_WINDOW = Duration.ofDays(30);
     /** 그 창의 거부가 이만큼이면 '되풀이되는 차단'으로 보고 알림의 할 일을 원인 확인으로 바꿉니다. */
     public static final int REPEAT_REJECTIONS = 3;
+
+    /** 자료 날짜가 멈춘 사건의 종류. */
+    static final String AGED = "aged";
+    /** 자료 날짜 사건의 사유에 이름을 적는 저장본 수. */
+    static final int AGED_NAMES = 3;
+    /** 자료 날짜 사건의 사유 끝 글 — 옛 날짜를 받은 것이 아니라 저장 자체가 없었음(알림의 상황 글이 이것으로 갈립니다). */
+    static final String NOT_SAVED_MARK = "새로 저장되지 않음";
 
     /** 한 번도 받지 못한 출처의 회차 — 처음 성공하면 그 시각으로 바뀝니다. */
     static final String EPISODE_NEVER = "never";
@@ -51,6 +64,7 @@ public final class SourceIncidents {
             case "format" -> "형식 바뀜";
             case "failed" -> "받지 못함";
             case "stale" -> "오래 못 받음";
+            case AGED -> "자료 날짜가 멈춤";
             default -> kind;
         };
     }
@@ -83,6 +97,32 @@ public final class SourceIncidents {
                         state.lastOkAt() == null ? EPISODE_NEVER : state.lastOkAt().toString()));
             }
         }
+        return out;
+    }
+
+    /**
+     * 자료 날짜가 멈춘 태스크의 사건 하나 — 사유에 저장본 이름을 {@value #AGED_NAMES}개까지 적고, 회차는 그 가운데 가장 이른 자료 날짜입니다.
+     * 언제부터 멈췄는지는 저장본에 남지 않아 시작 시각은 null입니다.
+     *
+     * @param aged 멈춘 저장본(하나 이상)
+     */
+    static Incident aged(String task, List<ContentAgeService.Age> aged, Instant now) {
+        String names = aged.stream().limit(AGED_NAMES)
+                .map(age -> age.dataset() + " " + age.contentDate() + "(기다리는 날짜 " + age.expected() + ")")
+                .collect(Collectors.joining(", "));
+        String rest = aged.size() > AGED_NAMES ? " 외 " + (aged.size() - AGED_NAMES) : "";
+        boolean notSaved = aged.stream().allMatch(age ->
+                Duration.between(age.collectedAt(), now).toSeconds() > Datasets.MAX_AGE_DAILY);
+        String reason = names + rest + (notSaved ? " — " + Datasets.MAX_AGE_DAILY / 3600 + "시간 넘게 " + NOT_SAVED_MARK : "");
+        String episode = aged.stream().map(ContentAgeService.Age::contentDate).min(LocalDate::compareTo).orElseThrow().toString();
+        return new Incident(task + "|" + AGED, task, InfoSources.label(task), AGED, kindLabel(AGED), reason, null, episode);
+    }
+
+    /** 끊긴 출처 목록 뒤에 자료 날짜 사건을 붙입니다 — 이미 다른 사건이 있는 태스크는 그 사건만 둡니다. */
+    static List<Incident> withAged(List<Incident> incidents, List<Incident> aged) {
+        Set<String> broken = incidents.stream().map(Incident::task).collect(Collectors.toSet());
+        List<Incident> out = new ArrayList<>(incidents);
+        aged.stream().filter(incident -> !broken.contains(incident.task())).forEach(out::add);
         return out;
     }
 }

@@ -1,6 +1,8 @@
 package com.macrodash.feature.status;
 
+import com.macrodash.analytics.ContentAge.State;
 import com.macrodash.collector.CollectorClient;
+import com.macrodash.feature.info.ContentAgeService;
 import com.macrodash.read.StoreReader;
 import com.macrodash.store.StoreRepository;
 import com.macrodash.support.InvalidRequestException;
@@ -12,6 +14,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,7 +43,7 @@ class DataStatusServiceTest {
     private final CollectorClient collector = mock(CollectorClient.class);
     private final StoreRepository repository = mock(StoreRepository.class);
     private final DataStatusService service =
-            new DataStatusService(repository, mock(StoreReader.class), collector);
+            new DataStatusService(repository, mock(StoreReader.class), collector, mock(ContentAgeService.class));
 
     private JsonNode tasks(String... names) {
         var array = mapper.createArrayNode();
@@ -49,6 +53,41 @@ class DataStatusServiceTest {
         var root = mapper.createObjectNode();
         root.set("tasks", array);
         return root;
+    }
+
+    @Test
+    @DisplayName("저장본 줄의 자료 날짜 칸 셋(ADR 0061) — 점검하지 않으면 셋 다 null, 점검 대상인데 저장본이 없으면 missing 줄")
+    @SuppressWarnings("unchecked")
+    void snapshotsCarryContentDates() {
+        ContentAgeService ages = mock(ContentAgeService.class);
+        LocalDate day = LocalDate.of(2026, 12, 14);
+        Map<String, ContentAgeService.Age> found = new LinkedHashMap<>();
+        found.put("paper.quotes", new ContentAgeService.Age("paper.quotes", "paper_quotes", Instant.now(), day, day.plusDays(1), State.AGED));
+        found.put("krx.futures_history", new ContentAgeService.Age("krx.futures_history", "krx_futures", Instant.now(), day, null, null));
+        found.put("market.breadth.spx", new ContentAgeService.Age("market.breadth.spx", "us_breadth", null, null, day.plusDays(1), State.UNKNOWN));
+        when(ages.ages(any())).thenReturn(found);
+        when(repository.listSnapshotMeta()).thenReturn(List.of(meta("macro.overview"), meta("paper.quotes"), meta("krx.futures_history")));
+        StoreReader reader = mock(StoreReader.class);
+        when(reader.readMode()).thenReturn(com.macrodash.config.AppProperties.ReadMode.AUTO);
+
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) new DataStatusService(repository, reader, collector, ages).status().get("snapshots");
+
+        assertThat(rows).extracting(row -> row.get("name"))
+                .containsExactly("macro.overview", "paper.quotes", "krx.futures_history", "market.breadth.spx");
+        assertThat(rows.get(0)).containsEntry("contentDate", null).containsEntry("contentExpected", null).containsEntry("contentState", null);
+        assertThat(rows.get(1)).containsEntry("contentDate", "2026-12-14").containsEntry("contentExpected", "2026-12-15").containsEntry("contentState", "AGED");
+        assertThat(rows.get(2)).containsEntry("contentDate", "2026-12-14").containsEntry("contentExpected", null).containsEntry("contentState", null);
+        assertThat(rows.get(3)).containsEntry("status", "missing").containsEntry("collectedAt", null).containsEntry("contentState", "UNKNOWN")
+                .doesNotContainKeys("ageSeconds", "stale");
+    }
+
+    private static Map<String, Object> meta(String name) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("name", name);
+        row.put("status", "ok");
+        row.put("error", null);
+        row.put("collectedAt", Instant.now());
+        return row;
     }
 
     @Test
@@ -163,7 +202,7 @@ class DataStatusServiceTest {
         when(repository.readRecentTaskIssues(any(), anyInt())).thenReturn(List.of());
         StoreReader reader = mock(StoreReader.class);
         when(reader.readMode()).thenReturn(com.macrodash.config.AppProperties.ReadMode.AUTO);
-        DataStatusService withReader = new DataStatusService(repository, reader, collector);
+        DataStatusService withReader = new DataStatusService(repository, reader, collector, mock(ContentAgeService.class));
         when(collector.requestRefresh()).thenReturn(Optional.of(mapper.createObjectNode()));
         when(collector.runGroup("fast", false)).thenReturn(Optional.of(mapper.createObjectNode()));
 
