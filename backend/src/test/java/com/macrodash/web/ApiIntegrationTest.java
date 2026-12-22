@@ -246,6 +246,31 @@ class ApiIntegrationTest {
     }
 
     @Test
+    @DisplayName("계좌 카드(ADR 0060): 회원은 403(required=OWNER), 운영자는 스위치가 꺼져 있어 200 OFF(값 없음), 없는 주제는 400")
+    void askAccountCardRoute() {
+        HttpHeaders member = new HttpHeaders();
+        member.add(HttpHeaders.COOKIE, login(MEMBER, "test-password"));
+        for (String topic : List.of("REAL_STATUS", "REAL_ORDERS", "REAL_VALUATION", "ISA_PENDING", "ISA_BALANCE")) {
+            String path = "/api/ask/account?topic=" + topic;
+            ResponseEntity<JsonNode> denied = rest.exchange(url(path), HttpMethod.GET, new HttpEntity<>(null, member), JsonNode.class);
+            assertThat(denied.getStatusCode()).as("회원 " + topic).isEqualTo(HttpStatus.FORBIDDEN);
+            assertThat(denied.getBody().path("required").asString()).isEqualTo("OWNER");
+
+            JsonNode card = authorizedGet(path);
+            assertThat(card.path("topic").asString()).isEqualTo(topic);
+            assertThat(card.path("state").asString()).as(topic).isEqualTo("OFF");
+            assertThat(card.path("asOf").isNull()).isTrue();
+            assertThat(card.path("rows").size() + card.path("tables").size()).isZero();
+            assertThat(card.path("path").asString()).startsWith("/paper/kr/");
+        }
+        for (String path : List.of("/api/ask/account", "/api/ask/account?topic=", "/api/ask/account?topic=isa_balance")) {
+            ResponseEntity<JsonNode> response = authorizedExchange(path, HttpMethod.GET);
+            assertThat(response.getStatusCode()).as(path).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().path("error").asString()).as(path).isEqualTo("bad_request");
+        }
+    }
+
+    @Test
     @DisplayName("실제 매매(ADR 0028): 회원은 GET·POST 모두 403(required=OWNER), 운영자는 상태 200(백엔드 스위치 꺼짐·수집기 없음), 끄기는 비밀번호 없이 200, "
             + "켜기는 확인 글자가 다르면 400 confirm-mismatch·미국은 400 not-supported")
     void realtradeRoutes() {
