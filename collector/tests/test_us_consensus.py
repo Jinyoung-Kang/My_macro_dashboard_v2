@@ -461,3 +461,21 @@ def test_시간_상한이_지나면_남은_날은_다음_실행(store, nasdaq):
     assert len(payload["days"]) == 3 and len(payload["failed"]) == 11
     assert set(payload["failed"].values()) == {"시간 상한(240초) — 다음 실행"}
     assert "미국 컨센서스 3/14일 받음(호출 3회)" in detail
+
+
+# ==============================================================================
+# 5. 출처 상태 — 백엔드가 이 표를 읽어 끊김을 알립니다(QA-1110)
+# ==============================================================================
+@pytest.mark.xfail(strict=True, raises=TypeError, reason="QA-1110 — 받지 못해도 출처 상태를 남기지 않아 끊김 알림이 없음")
+def test_QA_1110_받지_못하면_출처_상태에_남겨_끊김_알림이_걸린다(store, nasdaq):
+    """백엔드 SourceIncidents의 문턱은 '받지 못함' 연속 3회입니다."""
+    task_module.task_us_calendar_consensus()
+    for query in [svc.query_date(day).isoformat() for day in task_module.horizon_days(date(2026, 10, 28))]:
+        nasdaq.outcomes[query] = TransportError("ReadTimeout")
+    for hour in (13, 14, 15):
+        nasdaq.clock["now"] = datetime(2026, 10, 28, hour, 0, tzinfo=timezone.utc)
+        tasks.run_task(tasks.TASKS_BY_NAME["us_calendar_consensus"])
+
+    state = store.source_state("us_calendar_consensus")
+    assert (state["status"], state["streak"], state["last_ok_at"]) == ("failed", 3, NOW)
+    assert "api.nasdaq.com ReadTimeout" in state["reason"]
