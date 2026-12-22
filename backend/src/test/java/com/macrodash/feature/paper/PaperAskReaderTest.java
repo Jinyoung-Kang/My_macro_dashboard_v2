@@ -318,7 +318,8 @@ class PaperAskReaderTest {
         book("rules", PaperBooks.KIND_RULES, "규칙 계좌", Book.MARKET_US, PaperBooks.ACTIVE);
         decide("rules", MON, RuleBookService.SCHEDULED, "2026-10-27T00:00:00Z", "NO_TRADE", "{}", golden("packet-us-ft-claude-continuity-scheduled.json"));
         decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE",
-                "{\"exposurePlan\":\"나눠서\",\"conditions\":[{\"metric\":\"us10y\",\"op\":\"ABOVE\",\"level\":4.75,\"then\":\"줄임\",\"ticker\":null}]}",
+                "{\"exposurePlan\":\"나눠서\",\"conditions\":[{\"metric\":\"us10y\",\"op\":\"ABOVE\",\"level\":4.75,\"then\":\"줄임\",\"ticker\":\"\"},"
+                        + "{\"metric\":\"BBB\",\"op\":\"BELOW\",\"level\":10,\"then\":\"매도\",\"ticker\":\"BBB\"}]}",
                 golden("packet-us-ft-claude-continuity-scheduled.json"));
 
         AskSource source = ask.conditions("US").get(0);
@@ -331,7 +332,8 @@ class PaperAskReaderTest {
                 .containsEntry("결정 때 값", "82.5").containsEntry("충족 여부", "충족"));
         assertThat(rows(source, "앞 결정에서 이어받은 조건")).extracting(row -> row.get("조건") + " " + row.get("결정 때 값") + " " + row.get("충족 여부"))
                 .containsExactly("us10y 5 위 5.05 충족", "cpi 3 위 — 평가 불가");
-        assertThat(rows(source, "이번 결정이 새로 남긴 조건").get(0)).containsEntry("조건", "us10y 4.75 위").doesNotContainKey("결정 때 값");
+        assertThat(rows(source, "이번 결정이 새로 남긴 조건").get(0)).containsEntry("조건", "us10y 4.75 위").doesNotContainKeys("결정 때 값", "종목");
+        assertThat(rows(source, "이번 결정이 새로 남긴 조건").get(1)).containsEntry("종목", "BBB");
         assertThat(source.body()).containsEntry("노출을 바꿀 계획", "나눠서");
         assertThat(source.body().get("참고").toString()).contains("2026-10-27 22:46 KST");
     }

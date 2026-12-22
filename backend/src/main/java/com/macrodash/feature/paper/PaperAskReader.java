@@ -530,7 +530,8 @@ public class PaperAskReader {
         String metric = Json.asText(c, "metric");
         String ticker = Json.asText(c, "ticker");
         Map<String, Object> row = new LinkedHashMap<>();
-        if (ticker != null) {
+        // 결정의 응답은 시장 조건의 ticker를 빈 글자로 적습니다(이어받은 조건은 null).
+        if (ticker != null && !ticker.isBlank()) {
             row.put("종목", view.name(ticker));
         }
         row.put("조건", (metric == null ? EMPTY : view.name(metric)) + " " + level(metric, Json.asDouble(c, "level"))
