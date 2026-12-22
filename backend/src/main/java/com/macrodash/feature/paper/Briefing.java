@@ -2,6 +2,7 @@ package com.macrodash.feature.paper;
 
 import com.macrodash.Kst;
 import com.macrodash.analytics.CarriedConditions;
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.store.PaperStore.Book;
 import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.DecisionSummary;
@@ -288,6 +289,16 @@ final class Briefing {
      * @param response Claude의 응답(검사를 지난 것). 없으면 null — 사실만 보내고 그 까닭({@code error})을 적음
      */
     static String message(JsonNode facts, JsonNode response, String error) {
+        return message(facts, response, error, null);
+    }
+
+    /**
+     * {@link #message(JsonNode, JsonNode, String)}에 숫자 대조(ADR 0058)를 더한 글 — 자료에서 찾지 못한 숫자가 있을 때만 맨 끝에 한 구역이 붙고,
+     * 없거나 대조하지 못했으면 글자 그대로입니다.
+     *
+     * @param figureCheck 대조의 응답 칸({@link com.macrodash.support.FigureChecks#view}). 대조하지 않았거나 못 했으면 null
+     */
+    static String message(JsonNode facts, JsonNode response, String error, Map<String, Object> figureCheck) {
         boolean korea = "KR".equals(Json.asText(facts, "market"));
         List<String> blocks = new ArrayList<>();
         blocks.add(PaperTelegram.title("마감 브리핑", (korea ? "한국" : "미국") + " · " + Json.asText(facts, "session")) + "\n"
@@ -329,7 +340,83 @@ final class Briefing {
         }
         opinion(blocks, "매매 의견(주문 아님)", Json.asText(response, "strategy"));
         opinion(blocks, "한계", Json.asText(response, "caveats"));
+        blocks.add(figures(figureCheck));
         return PaperTelegram.message(blocks);
+    }
+
+    // ------------------------------------------------------------------ 숫자 대조(ADR 0058)
+    /** 대조하는 글 — 모델이 쓴 칸 전부({@value #SCHEMA_RESOURCE}). 칸마다 문단을 나눠 다른 칸의 숫자가 한 문장으로 이어지지 않게 합니다. */
+    static String answer(JsonNode response) {
+        List<String> parts = new ArrayList<>();
+        for (String field : List.of("headline", "reading", "accounts")) {
+            parts.add(Json.asText(response, field));
+        }
+        for (JsonNode item : Json.array(response, "tomorrow")) {
+            parts.add(item.asString(""));
+        }
+        parts.add(Json.asText(response, "strategy"));
+        parts.add(Json.asText(response, "caveats"));
+        return String.join("\n\n", parts.stream().filter(part -> part != null && !part.isBlank()).toList());
+    }
+
+    /**
+     * 대조의 근거 — 보낸 사실(JSON 글자 그대로)과 보낸 시스템 프롬프트. 사실에는 단위가 칸 이름에도 없는 값이 하나 있어(외국인 순매수 조건의 기준·지금 값 —
+     * 억 원) 그것만 배율을 적용한 값으로 따로 알립니다.
+     */
+    static List<FigureCheck.Source> sources(JsonNode facts, String factsText, String system) {
+        List<FigureCheck.Num> won = new ArrayList<>();
+        for (JsonNode book : Json.array(facts, "books")) {
+            for (JsonNode condition : Json.array(book, "conditions")) {
+                if (wonCondition(Json.asText(condition, "metric"))) {
+                    for (String field : List.of("level", "current")) {
+                        Double value = Json.asDouble(condition, field);
+                        if (value != null) {
+                            won.add(hundredMillionWon(value));
+                        }
+                    }
+                }
+            }
+        }
+        return List.of(new FigureCheck.Source("facts", false, factsText, won), new FigureCheck.Source("prompt", false, system, List.of()));
+    }
+
+    private static final Pattern WON_CONDITION = Pattern.compile("(?:kospi|kosdaq)ForeignNet\\d*", Pattern.CASE_INSENSITIVE);
+
+    /** 값이 억 원인 조건 이름인가 — 한국 외국인 순매수({@link Continuity#krMacro}: kospiForeignNet·kosdaqForeignNet, 뒤에 5·20). */
+    static boolean wonCondition(String metric) {
+        return metric != null && WON_CONDITION.matcher(metric.strip()).matches();
+    }
+
+    /** 억 원으로 적힌 값 → 대조의 숫자(원). */
+    static FigureCheck.Num hundredMillionWon(double value) {
+        return new FigureCheck.Num(Math.abs(value) * 1e8, FigureCheck.Unit.KRW, value < 0 ? '-' : value > 0 ? '+' : ' ');
+    }
+
+    /** 화면({@code frontend/src/lib/figureCheck.ts})과 같은 수 — 적는 표기 다섯, 못 찾은 표기의 상한 열(이만큼 찼으면 정확한 개수를 모름). */
+    private static final int FIGURES_SHOWN = 5;
+    private static final int FIGURES_CAP = 10;
+
+    /** 못 찾은 숫자 한 구역 — 화면의 글({@code figureCheckText})과 같은 말. 못 찾은 숫자가 없거나 대조하지 못했으면 null(구역 없음). */
+    private static String figures(Map<String, Object> check) {
+        if (check == null || !(check.get("missing") instanceof List<?> missing) || missing.isEmpty()) {
+            return null;
+        }
+        boolean many = missing.size() >= FIGURES_CAP;
+        List<String> shown = new ArrayList<>();
+        for (Object row : missing.subList(0, Math.min(FIGURES_SHOWN, missing.size()))) {
+            Map<?, ?> item = (Map<?, ?>) row;
+            String text = String.valueOf(item.get("text")).strip().replaceAll("\\s+", " ");
+            shown.add(FigureCheck.Reason.SIGN.name().equals(item.get("reason")) ? text + "(부호 다름)" : text);
+        }
+        int rest = missing.size() - shown.size();
+        List<String> lines = new ArrayList<>();
+        lines.add(PaperTelegram.esc("입력 자료에서 찾지 못한 숫자 " + (many ? FIGURES_CAP + "개 이상" : missing.size() + "개") + ": " + String.join(", ", shown)
+                + (many ? " 외 여러 개" : rest > 0 ? " 외 " + rest + "개" : "") + "."));
+        lines.add(PaperTelegram.esc("모델이 계산했거나 스스로 정한 기준일 수도, 잘못 옮긴 값일 수도 있습니다."));
+        if (Boolean.TRUE.equals(check.get("truncated"))) {
+            lines.add(PaperTelegram.esc("글이 길어 앞부분만 대조했습니다."));
+        }
+        return PaperTelegram.section("숫자 대조", lines);
     }
 
     /** 계좌 한 구역 — 순자산, 노출·보유, 있으면 체결·대기·조건(건마다 딸린 줄). */

@@ -1,5 +1,6 @@
 package com.macrodash.feature.paper;
 
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.feature.ai.AiService;
 import com.macrodash.read.StoreReader;
 import com.macrodash.store.BriefingStore;
@@ -210,6 +211,42 @@ class PaperBriefingJobTest {
         assertThat(rows.get("US " + US_SESSION).error()).as("정기 결정 몫의 예약은 쓰지 않음").startsWith("하루 호출 상한");
         assertThat(aiCalls()).isEqualTo(before);
     }
+
+    @Test
+    @DisplayName("숫자 대조(ADR 0058): 작업 기록에 대조한 수·못 찾은 수를 남기고, 저장한 글은 보낸 글과 같다 — 의견이 없는 날은 대조하지 않아 두 수가 null")
+    void recordsTheFigureCheck() {
+        enable(false);
+        ObjectNode macro = MAPPER.createObjectNode();
+        macro.putArray("categories").addObject().putArray("items").addObject().put("key", "sp500").put("name", "S&P 500")
+                .put("price", 6812.34).put("pct", -1.23);
+        when(reader.readStored(Datasets.SNAP_MACRO_COLLECTED)).thenReturn(Optional.of(
+                new Snapshot(Datasets.SNAP_MACRO_COLLECTED, macro, "json", "ok", null, US_DUE)));
+        answer(new AiService.StructuredResult(true, ANSWER.replace("\"해석\"", "\"지수는 1.23% 내렸고 금리는 7.77% 올랐다.\""), "end_turn", null, null, true,
+                9000L, 600L, 0L, 0L, 1200));
+        run(UsPaperMarket.INSTANCE, US_DUE);
+        BriefingStore.Row row = rows.get("US " + US_SESSION);
+        assertThat(sent).containsExactly("US " + row.message());
+        tools.jackson.databind.JsonNode detail = store.jobRuns.get(0).detail();
+        assertThat(detail.has("checked")).isTrue();
+        assertThat(detail.has("missingTotal")).isTrue();
+        if (FIGURE_CHECK_READY) {
+            // 1.23%는 매크로 카드에 있고(부호를 적지 않은 숫자는 부호를 보지 않음) 7.77%는 자료에 없음
+            assertThat(detail.get("checked").asInt()).isEqualTo(2);
+            assertThat(detail.get("missingTotal").asInt()).isEqualTo(1);
+            assertThat(PaperTelegram.plain(row.message())).contains("\n\n숫자 대조\n입력 자료에서 찾지 못한 숫자 1개: 7.77%.\n");
+        }
+
+        rows.clear();
+        answer(new AiService.StructuredResult(false, null, null, "TIMEOUT", "300초 안에 답이 없음", false, null, null, null, null, 300_000));
+        run(UsPaperMarket.INSTANCE, US_DUE);
+        detail = store.jobRuns.get(1).detail();
+        assertThat(detail.get("checked").isNull()).isTrue();
+        assertThat(detail.get("missingTotal").isNull()).isTrue();
+        assertThat(sent.get(1)).doesNotContain("숫자 대조");
+    }
+
+    /** 대조 클래스가 채워졌나 — 뼈대(늘 null)에서는 숫자를 단언하지 않습니다. */
+    private static final boolean FIGURE_CHECK_READY = FigureCheck.check("5.25%", List.of(new FigureCheck.Source("s", false, "5.25%", List.of()))) != null;
 
     @Test
     @DisplayName("보내기 실패: 행은 남고 보낸 시각이 비어 다음 주기에 같은 글을 다시 보낸다 — Claude는 다시 부르지 않는다")

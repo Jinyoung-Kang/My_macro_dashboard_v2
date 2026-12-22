@@ -1,6 +1,7 @@
 package com.macrodash.feature.paper;
 
 import com.macrodash.analytics.CarriedConditions;
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.store.PaperStore.Book;
 import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.DecisionSummary;
@@ -16,6 +17,7 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -185,6 +187,112 @@ class BriefingTest {
                 .contains("\n\n의견\n의견은 싣지 못했습니다 — 하루 호출 상한에 닿아 Claude를 부르지 않았습니다").doesNotContain("\n해석\n")
                 .contains("\n• " + Briefing.KR_LEDGER_NOTE);
         assertThat(Briefing.userMessage("{\"a\":1}")).contains(Briefing.INPUT_START + "\n{\"a\":1}\n" + Briefing.INPUT_END);
+    }
+
+    private static ObjectNode opinion() {
+        ObjectNode response = MAPPER.createObjectNode().put("schemaVersion", 1).put("headline", "금리가 지배한 하루.").put("reading", "해석이다.")
+                .put("accounts", "계좌 이야기다.").put("strategy", "의견이다.").put("caveats", "한계다.");
+        response.putArray("tomorrow").add("볼 것 하나").add("볼 것 둘");
+        return response;
+    }
+
+    /** 대조의 응답 칸 — 화면이 읽는 것과 같은 모양(support.FigureChecks). {@code sign}번째까지는 부호가 다른 것. */
+    private static Map<String, Object> check(boolean truncated, int sign, String... missing) {
+        List<Map<String, Object>> rows = new java.util.ArrayList<>();
+        for (String text : missing) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("text", text);
+            row.put("reason", rows.size() < sign ? "SIGN" : "NOT_FOUND");
+            row.put("line", null);
+            rows.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("checked", 12);
+        out.put("missingTotal", missing.length);
+        out.put("missing", rows);
+        out.put("truncated", truncated);
+        return out;
+    }
+
+    @Test
+    @DisplayName("숫자 대조(ADR 0058): 못 찾은 숫자가 있을 때만 글 맨 끝에 한 구역 — 대조하지 못했거나(null) 못 찾은 것이 없으면 인자 셋짜리와 바이트까지 같다. 의견이 없는 "
+            + "글에는 붙지 않는다")
+    void figureCheckAddsOneSectionOnlyWhenSomethingIsMissing() {
+        String plain = Briefing.message(facts(false), opinion(), null);
+        assertThat(Briefing.message(facts(false), opinion(), null, null)).isEqualTo(plain);
+        assertThat(Briefing.message(facts(false), opinion(), null, check(true, 0))).as("모두 찾음 — 잘렸어도 줄 없음").isEqualTo(plain);
+
+        String text = Briefing.message(facts(false), opinion(), null, check(false, 1, "-1.25%", "5.3%"));
+        assertThat(text).startsWith(plain + "\n\n");
+        assertThat(MarkdownV2Check.problems(text)).as(text).isEmpty();
+        assertThat(PaperTelegram.plain(text.substring(plain.length()))).isEqualTo("\n\n숫자 대조\n입력 자료에서 찾지 못한 숫자 2개: -1.25%(부호 다름), 5.3%.\n"
+                + "모델이 계산했거나 스스로 정한 기준일 수도, 잘못 옮긴 값일 수도 있습니다.");
+
+        String factsOnly = Briefing.message(facts(false), null, "까닭");
+        assertThat(Briefing.message(facts(false), null, "까닭", null)).isEqualTo(factsOnly);
+    }
+
+    @Test
+    @DisplayName("숫자 대조의 글은 화면(figureCheckText)과 같은 규칙 — 다섯 개까지 적고 나머지는 '외 N개', 열 개가 찼으면 '10개 이상'·'외 여러 개', 글이 잘렸으면 그 한 "
+            + "줄. 표기에 서식 글자가 있어도 그대로 보인다")
+    void figureCheckWordingFollowsTheScreen() {
+        assertThat(figures(check(false, 0, "1.11", "2.22", "3.33", "4.44", "5.55"))).startsWith(
+                "입력 자료에서 찾지 못한 숫자 5개: 1.11, 2.22, 3.33, 4.44, 5.55.\n").doesNotContain("외 ");
+        assertThat(figures(check(false, 0, "1.11", "2.22", "3.33", "4.44", "5.55", "6.66", "7.77"))).startsWith(
+                "입력 자료에서 찾지 못한 숫자 7개: 1.11, 2.22, 3.33, 4.44, 5.55 외 2개.\n").doesNotContain("6.66");
+        assertThat(figures(check(true, 0, "1.11", "2.22", "3.33", "4.44", "5.55", "6.66", "7.77", "8.88", "9.99", "10.1"))).isEqualTo(
+                "입력 자료에서 찾지 못한 숫자 10개 이상: 1.11, 2.22, 3.33, 4.44, 5.55 외 여러 개.\n모델이 계산했거나 스스로 정한 기준일 수도, 잘못 옮긴 값일 수도 "
+                        + "있습니다.\n글이 길어 앞부분만 대조했습니다.");
+        assertThat(figures(check(false, 0, "+3.21%p", "$1,234.5", "(2.34배)", "1_000\n조"))).startsWith(
+                "입력 자료에서 찾지 못한 숫자 4개: +3.21%p, $1,234.5, (2.34배), 1_000 조.\n");
+    }
+
+    /** 그 대조로 만든 글의 '숫자 대조' 구역(이름 줄 아래, 이스케이프를 푼 글). 서식이 맞는지도 봅니다. */
+    private static String figures(Map<String, Object> check) {
+        String text = Briefing.message(facts(false), opinion(), null, check);
+        assertThat(MarkdownV2Check.problems(text)).as(text).isEmpty();
+        String head = "\n\n" + PaperTelegram.bold("숫자 대조") + "\n";
+        return text.substring(text.indexOf(head) + head.length()).replace("\\", "");
+    }
+
+    @Test
+    @DisplayName("숫자 대조 구역도 텔레그램 상한(4,000자)에서 자르지 않는다 — 글이 넘치면 줄 경계에서 다음 통으로 넘어가고, 이으면 원래 글이다")
+    void figureCheckSectionIsNeverCutByTheTelegramLimit() {
+        ObjectNode response = opinion();
+        String base = Briefing.message(facts(false), response, null);
+        response.put("caveats", "가".repeat(PaperTelegram.MAX_CHARS - base.length()));
+        Map<String, Object> check = check(true, 0, "1.11", "2.22", "3.33", "4.44", "5.55", "6.66", "7.77", "8.88", "9.99", "10.1");
+        String text = Briefing.message(facts(false), response, null, check);
+        List<String> parts = PaperTelegram.parts(text);
+        assertThat(PaperTelegram.parts(Briefing.message(facts(false), response, null))).as("구역이 없으면 한 통").hasSize(1);
+        assertThat(parts).hasSize(2).allSatisfy(part -> assertThat(part.length()).isLessThanOrEqualTo(PaperTelegram.MAX_CHARS));
+        assertThat(String.join("\n", parts)).isEqualTo(text);
+        assertThat(parts.get(1)).contains(PaperTelegram.esc("외 여러 개.")).endsWith(PaperTelegram.esc("앞부분만 대조했습니다."));
+    }
+
+    @Test
+    @DisplayName("숫자 대조의 답은 모델이 쓴 칸 전부(빈 칸·판 번호는 뺌), 근거는 보낸 사실 글자 그대로와 시스템 프롬프트 — 억 원으로 적힌 외국인 순매수 조건만 원으로 바꿔 따로 "
+            + "알린다")
+    void figureCheckAnswerAndSources() {
+        ObjectNode response = opinion();
+        assertThat(Briefing.answer(response)).isEqualTo("금리가 지배한 하루.\n\n해석이다.\n\n계좌 이야기다.\n\n볼 것 하나\n\n볼 것 둘\n\n의견이다.\n\n한계다.");
+        response.putNull("caveats");
+        assertThat(Briefing.answer(response)).endsWith("의견이다.");
+
+        ObjectNode facts = MAPPER.createObjectNode();
+        tools.jackson.databind.node.ArrayNode conditions = facts.putArray("books").addObject().putArray("conditions");
+        conditions.addObject().put("metric", "kospiForeignNet5").put("level", -12_345).put("current", 6_789.5);
+        conditions.addObject().put("metric", "kosdaqForeignNet").put("level", 321).putNull("current");
+        conditions.addObject().put("metric", "usdkrw").put("level", 1_456.7).put("current", 1_449.8);
+        List<FigureCheck.Source> sources = Briefing.sources(facts, facts.toString(), "시스템 글");
+        assertThat(sources).extracting(FigureCheck.Source::id).containsExactly("facts", "prompt");
+        assertThat(sources).noneMatch(FigureCheck.Source::aiWritten);
+        assertThat(sources.get(0).text()).isEqualTo(facts.toString());
+        assertThat(sources.get(1).text()).isEqualTo("시스템 글");
+        assertThat(sources.get(0).numbers()).extracting(FigureCheck.Num::unit).containsOnly(FigureCheck.Unit.KRW);
+        assertThat(sources.get(0).numbers()).extracting(n -> n.sign() + String.valueOf(Math.round(n.value())))
+                .containsExactly("-1234500000000", "+678950000000", "+32100000000");
+        assertThat(sources.get(1).numbers()).isEmpty();
     }
 
     @Test

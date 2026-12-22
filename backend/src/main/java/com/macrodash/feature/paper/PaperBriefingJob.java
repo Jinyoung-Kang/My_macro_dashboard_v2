@@ -3,6 +3,7 @@ package com.macrodash.feature.paper;
 import com.macrodash.Kst;
 import com.macrodash.analytics.CalendarUnavailableException;
 import com.macrodash.analytics.CarriedConditions;
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.analytics.TradingCalendar;
 import com.macrodash.feature.ai.AiService;
 import com.macrodash.read.StoreReader;
@@ -15,6 +16,7 @@ import com.macrodash.store.PaperStore.DecisionSummary;
 import com.macrodash.store.PaperStore.Fill;
 import com.macrodash.store.PaperStore.Order;
 import com.macrodash.store.Snapshot;
+import com.macrodash.support.FigureChecks;
 import com.macrodash.support.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -201,7 +203,10 @@ public class PaperBriefingJob {
         JsonNode factsNode = mapper.valueToTree(facts);
         String factsText = mapper.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(factsNode);
         Opinion opinion = opinion(market, factsText);
-        String message = Briefing.message(factsNode, opinion.response(), opinion.error());
+        // 의견의 숫자를 보낸 자료와 대조합니다(ADR 0058) — 행의 글이 보낸 글이라(다시 보내기가 그대로 씀) 행을 만들기 전에. 의견이 없으면 견줄 글도 없음.
+        Map<String, Object> figures = opinion.response() == null ? null : FigureChecks.view("briefing", () -> FigureCheck.check(
+                Briefing.answer(opinion.response()), Briefing.sources(factsNode, factsText, opinion.system())));
+        String message = Briefing.message(factsNode, opinion.response(), opinion.error(), figures);
         BriefingStore.Row row = new BriefingStore.Row(market.code(), session, opinion.response() == null ? BriefingStore.FACTS_ONLY
                 : BriefingStore.OK, factsNode, opinion.response(), message, opinion.model(), opinion.usage(), opinion.error(), null, null);
         if (!briefings.insertIfAbsent(row)) {
@@ -213,6 +218,8 @@ public class PaperBriefingJob {
         detail.put("status", row.status());
         detail.put("sent", SENT.equals(result.outcome()));
         detail.put("error", opinion.error());
+        detail.put("checked", figures == null ? null : figures.get("checked"));
+        detail.put("missingTotal", figures == null ? null : figures.get("missingTotal"));
         store.recordJobRun(market.jobName(JOB), started, clock.instant(), result.outcome(), mapper.valueToTree(detail));
         return result;
     }
@@ -227,8 +234,12 @@ public class PaperBriefingJob {
         return new Result(SENT, session, status);
     }
 
-    /** Claude의 의견 — 받지 못했으면 응답이 null이고 그 까닭. */
-    private record Opinion(JsonNode response, String error, String model, JsonNode usage) {
+    /** Claude의 의견 — 받지 못했으면 응답이 null이고 그 까닭. {@code system}은 보낸 시스템 프롬프트(숫자 대조의 근거 — 응답이 있을 때만). */
+    private record Opinion(JsonNode response, String error, String model, JsonNode usage, String system) {
+
+        Opinion(JsonNode response, String error, String model, JsonNode usage) {
+            this(response, error, model, usage, null);
+        }
     }
 
     /** Claude 호출 한 번(클래스 설명 ②) — 상한·호출 실패·형식 오류는 예외가 아니라 '사실만'으로 돌려줍니다. */
@@ -241,9 +252,10 @@ public class PaperBriefingJob {
             return new Opinion(null, "하루 호출 상한에 닿아 Claude를 부르지 않았습니다", null, null);
         }
         AiService.StructuredResult result;
+        String system;
         try {
             FrameworkService.Frame frame = framework.current();
-            String system = Briefing.PROMPT + FrameworkService.render(market, frame.body(), frame.version(), body);
+            system = Briefing.PROMPT + FrameworkService.render(market, frame.body(), frame.version(), body);
             result = ai.structured(claude.model(), system, Briefing.userMessage(factsText), schema.forApi(), claude.effort(),
                     timeoutSeconds);
         } catch (RuntimeException e) {
@@ -273,7 +285,7 @@ public class PaperBriefingJob {
         if (!violations.isEmpty()) {
             return new Opinion(null, clip("응답 형식 오류 — " + violations.get(0)), claude.model(), usageNode);
         }
-        return new Opinion(parsed, null, claude.model(), usageNode);
+        return new Opinion(parsed, null, claude.model(), usageNode, system);
     }
 
     /** 매크로 카드 저장본의 항목 전부(없으면 빈 목록) — 저장본만 읽습니다(수집을 깨우지 않음). */
