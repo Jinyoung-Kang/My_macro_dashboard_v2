@@ -69,12 +69,16 @@ export const endpoints = {
     scraped: "/api/macro/scraped",
     // 운영자 전용 — 차단 통과 수집 계층으로 받은 경제 캘린더(ADR 0026). 백엔드는 저장본만 읽습니다.
     econCalendar: "/api/macro/econ-calendar",
+    // 운영자 전용 — 연방기금선물로 계산한 달마다의 평균 실효금리(ADR 0061). 백엔드는 저장본만 읽습니다.
+    ratePath: "/api/macro/rate-path",
     fx: (ids: readonly string[], period: string, mode: string) =>
       withQuery("/api/macro/fx", { ids: ids.join(","), period, mode }),
     fred: (seriesId: string, years: number) => withQuery(`/api/macro/fred/${segment(seriesId)}`, { years }),
     ticker: (symbol: string, period: string) => withQuery("/api/macro/ticker", { symbol, period }),
     liquidity: (years: string | number) => withQuery("/api/liquidity", { years }),
     sectorRotation: (period: string) => withQuery("/api/sector/rotation", { period }),
+    // 운영자 전용 — S&P 500 종목 가운데 이동평균선 위에 있는 비율(시장 폭, ADR 0061). 백엔드는 저장본만 읽습니다.
+    sectorBreadth: "/api/sector/breadth",
   },
 
   // 보안 공지(/security, 운영자 전용 — ADR 0046). 판정은 백엔드가 읽을 때 계산하고 화면 조회가 수집을 일으키지 않습니다. 쓰기는 '확인함' 표시 둘뿐입니다
@@ -287,6 +291,16 @@ export const endpoints = {
     reportTypes: "/api/ai/report-types",
     report: "/api/ai/report",
     test: (engineId: string, prompt: string) => withQuery("/api/ai/test", { engineId, prompt }),
+  },
+
+  // 문답(/ask, 운영자 전용 — ADR 0059·0060). 셋 다 문자열 경로입니다.
+  ask: {
+    /** 켜짐·오늘 쓴 횟수·계좌 카드 스위치 — 설정이 없어도 200. */
+    status: "/api/ask/status",
+    /** POST `{question, market, previous}` — 모델을 한 번 부릅니다(하루 상한). 누를 때만 부르고 자동으로 다시 보내지 않습니다. */
+    question: "/api/ask",
+    /** 코드가 만든 계좌 카드 — 주제(`?topic=`)는 부르는 쪽이 붙입니다. */
+    account: "/api/ask/account",
   },
 
   // 모의 알고리즘 매매(운영자 전용). code는 책 코드(rules · claude · bench_spy · bench_mix · kr_rules · kr_claude · kr_bench_k200 · kr_bench_mix).

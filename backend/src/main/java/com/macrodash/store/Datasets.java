@@ -148,6 +148,18 @@ public final class Datasets {
      * forecast, previous, unit, ...}]}} — 없는 값은 null입니다.
      */
     public static final String SNAP_ECON_CALENDAR_TV = "calendar.econ.tradingview";
+    /**
+     * 시장 폭(ADR 0061) — S&amp;P 500 종목 가운데 20·50·200일선 위에 있는 비율(TradingView, 비공식). 수집기 {@code us_breadth}가 미국 세션마다 한 번 받고
+     * 운영자 화면만 읽습니다 — 모의 매매 패킷·AI 입력은 읽지 않습니다. {@code {contract, source, session, total, minValid, windows: {"20": {valid, above,
+     * pct, missing}, ...}}} — 유효 종목이 {@code minValid}보다 적은 창은 {@code above}·{@code pct}가 null입니다.
+     */
+    public static final String SNAP_US_BREADTH = "market.breadth.spx";
+    /**
+     * 금리 경로(ADR 0061) — 연방기금선물 13개월 종가와 {@code 100 − 종가}(Yahoo), 정책 금리(FRED). 수집기 {@code fed_funds_futures}가 미국 세션마다 한 번 받고
+     * 운영자 화면만 읽습니다 — 모의 매매 패킷·AI 입력은 읽지 않습니다. {@code {contract, source, session, policy: {targetLow, targetHigh, targetAsOf, effr,
+     * effrAsOf}, months: [{month, symbol, price, impliedRate, impliedRateWeekAgo, meetings}]}} — 모르는 값은 null입니다.
+     */
+    public static final String SNAP_FED_FUNDS_FUTURES = "market.fed_funds_futures";
     /** 정보 수집(ADR 0035) — 네이버 투자자별 매매동향·외국인·기관 순매수 상위. 운영자 화면 '정보 수집'만 읽음(패킷 불변). */
     public static final String SNAP_INFO_NAVER_FLOWS = "info.naver.flows";
     /** 정보 수집(ADR 0035) — waedge 거장 화면의 투자자별 시장 견해. 운영자 화면 '정보 수집'만 읽음(패킷 불변). */
@@ -232,6 +244,8 @@ public final class Datasets {
     public static final String TS_FRED = "fred";
     public static final String TS_KRX_FUTURES = "krx_futures";
     public static final String TS_LIQUIDITY = "fed_liquidity";
+    /** 시장 폭({@link #SNAP_US_BREADTH})의 세션별 기록(series = pct20·pct50·pct200·valid20·valid50·valid200). 지우지 않습니다. */
+    public static final String TS_US_BREADTH = "spx_breadth";
     public static final String OBS_RADAR = "radar_ranking";
     /** KRX 정보데이터시스템(로그인, ADR 0036)의 투자자별 순매수·순매도 상위 50(확정치) — 수급 레이더·정보 수집 화면이 읽음. */
     public static final String OBS_KRX_INVESTOR_RANK = "krx_investor_rank";

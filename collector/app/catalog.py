@@ -101,6 +101,14 @@ SNAP_SEARCH_FEEDS_STATUS = "search.feeds.status"
 # 모의 매매 Claude 계좌 패킷 8b_fundamentals의 EPS 서프라이즈(2단계 C)의 수집 상태 — 종목별 받은 시각·저장 행 수·최신 발표일·오류와
 # 실행 집계(universe·covered·withEstimate4·fetchedThisRun·failedThisRun). 분기 값 자체는 observations us.earnings_surprise에 있습니다.
 SNAP_EARNINGS_SURPRISE_STATUS = "us.earnings_surprise.status"
+# S&P 500 시장 폭(ADR 0061 — TradingView america/scan, 비공식) — 20·50·200일선 위에 있는 종목의 비율. 세션(뉴욕 날짜)마다 한 번, slow(매시) 안에서
+# 태스크가 때를 가림. 모양(contract 1)은 docs/specs/2026-12-22-ask-checks-contract.md §4-1. 운영자 화면(섹터)만 읽습니다 — 모의 매매 패킷·AI 입력은
+# 읽지 않습니다(백엔드 구조 시험). 비율의 이력은 아래 timeseries spx_breadth에.
+SNAP_US_BREADTH = "market.breadth.spx"
+# 연방기금선물 13개월의 종가와 그 달 평균 실효금리 100 − 종가(ADR 0061 — Yahoo) + 지금 목표 범위·EFFR(FRED). 세션마다 한 번, slow 안에서 태스크가 때를
+# 가림. 모양(contract 1)은 같은 계약서 §4-2 — 확률이 아니고 연준의 예측도 아닙니다. 운영자 화면(매크로)만 읽고 패킷·AI 입력은 읽지 않습니다.
+# Yahoo에서 과거를 다시 받을 수 있어 누적하지 않습니다.
+SNAP_FED_FUNDS_FUTURES = "market.fed_funds_futures"
 
 # 변동성 지수(^VIX / ^MOVE)는 가장 긴 기간으로 한 번 저장하고, 짧은 기간
 # 요청은 잘라 씁니다 (13F에서 q1을 q8에서 유도하는 것과 같은 방식).
@@ -157,6 +165,8 @@ def snap_radar_scanner(
 TS_FRED = "fred"                # series_id = FRED 시리즈 ID
 TS_KRX_FUTURES = "krx_futures"  # series_id = 종가/거래량/미결제약정
 TS_LIQUIDITY = "fed_liquidity"  # series_id = WALCL/WTREGEN/RRP_M/Net_Liquidity_M
+# S&P 500 시장 폭의 이력 — 날짜 = 세션(뉴욕), series_id = pct20/pct50/pct200/valid20/valid50/valid200. 유효 종목이 모자란 창은 쓰지 않습니다.
+TS_US_BREADTH = "spx_breadth"
 
 OBS_RADAR = "radar_ranking"     # 날짜별 수급 상위 종목 (과거 조회 불가 소스)
 # KRX 정보데이터시스템(로그인, ADR 0036)의 투자자별 순매수·순매도 상위 50(확정치) — entity = "시장|투자주체|순매수·순매도|종목코드".
@@ -218,7 +228,8 @@ OBS_US_EARNINGS_SURPRISE = "us.earnings_surprise"
 # radar_ranking(다시 받을 수 없음, ADR 0005)·fred·fed_liquidity(증분 적재, 판정 성과가 전 구간을 씀, ADR 0009)·
 # krx_futures(원천이 최근 40일만 줌)·fsc_market(보충은 최근 7일만 함)·equity_close(모의 매매 트랙레코드가 10년 창을 통째로 쓰고,
 # 상장폐지되면 야후가 그 종목의 과거 종가를 더 주지 않음)·us.fundamentals(사실은 공시로 쌓이기만 하고, 그 시점 값을 고르려면
-# 옛 공시일 행이 있어야 함)·us.earnings_surprise(출처가 최근 4분기만 줘 지우면 다시 받을 수 없음)는 기간이 지나도 지우지 않습니다.
+# 옛 공시일 행이 있어야 함)·us.earnings_surprise(출처가 최근 4분기만 줘 지우면 다시 받을 수 없음)·spx_breadth(출처가 지금 구성 종목의 지금 값만 줘
+# 지난 세션을 다시 셀 수 없음)는 기간이 지나도 지우지 않습니다.
 
 
 # ==============================================================================

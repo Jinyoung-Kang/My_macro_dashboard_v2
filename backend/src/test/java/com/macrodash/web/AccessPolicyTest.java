@@ -72,6 +72,33 @@ class AccessPolicyTest {
     }
 
     @Test
+    @DisplayName("문답 경로(/api/ask, ADR 0059·0060)는 모두 운영자만이다 — 모의 매매 기록과 유료 모델 호출, 실제 계좌·ISA의 읽기 전용 카드. 쓰기는 질문 하나뿐")
+    void askRoutesAreOwnerOnly() throws ClassNotFoundException {
+        java.util.function.Predicate<String> ask = route -> {
+            String path = route.split(" ")[1];
+            return path.equals("/api/ask") || path.startsWith("/api/ask/");
+        };
+        java.util.List<String> declared = RouteInventoryTest.declaredRoutes().stream().filter(ask).toList();
+        java.util.List<String> listed = AccessPolicy.routes().keySet().stream().filter(ask).toList();
+        assertThat(declared).as("컨트롤러가 여는 문답 경로").containsExactlyInAnyOrder("GET /api/ask/status", "POST /api/ask", "GET /api/ask/account");
+        assertThat(listed).containsExactlyInAnyOrderElementsOf(declared);
+        listed.forEach(route -> assertThat(AccessPolicy.routes().get(route)).as(route).isEqualTo(AccessPolicy.Access.OWNER));
+        assertThat(AccessPolicy.required("GET", "/api/ask/account")).isEqualTo(AccessPolicy.Access.OWNER);
+        assertThat(AccessPolicy.required("HEAD", "/api/ask/account")).isEqualTo(AccessPolicy.Access.OWNER);
+        assertThat(AccessPolicy.allows(AccessPolicy.Access.OWNER, "MEMBER", "PRO")).as("유료 회원도 못 봄").isFalse();
+    }
+
+    @Test
+    @DisplayName("시장 폭·금리 경로(ADR 0061)는 비공식 출처의 자료라 운영자만이고 읽기뿐이다")
+    void unofficialMarketDataIsOwnerOnly() {
+        for (String path : java.util.List.of("/api/sector/breadth", "/api/macro/rate-path")) {
+            assertThat(AccessPolicy.routes()).containsEntry("GET " + path, AccessPolicy.Access.OWNER);
+            assertThat(AccessPolicy.required("HEAD", path)).as("HEAD " + path).isEqualTo(AccessPolicy.Access.OWNER);
+            assertThat(AccessPolicy.routes().keySet().stream().filter(route -> route.endsWith(" " + path)).toList()).as(path).containsExactly("GET " + path);
+        }
+    }
+
+    @Test
     @DisplayName("보안 공지 경로(/api/security, ADR 0046)는 모두 운영자만이다 — 운영 환경의 실제 버전 목록을 보여 줌, 쓰기는 '확인함' 표시 둘뿐")
     void securityRoutesAreOwnerOnly() throws ClassNotFoundException {
         java.util.List<String> declared = RouteInventoryTest.declaredRoutes().stream()

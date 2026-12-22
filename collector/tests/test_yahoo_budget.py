@@ -190,7 +190,7 @@ def test_QA255_Yahoo_태스크의_좀비가_다른_태스크의_작업_스레드
 YAHOO_TASKS = {
     "scraper_markets", "macro_collected", "sector_history", "fx_history", "equity_history", "volatility_history",
     "paper_quotes", "paper_bars_us", "paper_watch_us", "paper_live_us", "us_calendar", "earnings_surprise",
-    "paper_price_history", "paper_stopwatch_us",
+    "paper_price_history", "paper_stopwatch_us", "fed_funds_futures",
 }
 
 

@@ -123,6 +123,8 @@ export const TABS: readonly NavTab[] = [
     items: [
       { href: "/account", label: "내 계정" },
       { href: "/status", label: "데이터 저장소 상태" },
+      // 문답(ADR 0059) — 저장된 자료로만 답하고 질문·답을 저장하지 않음. 운영자 전용(lib/access OWNER_ONLY_MENUS의 /ask).
+      { href: "/ask", label: "문답", keywords: ["질문", "AI 질문", "모의매매 기록 질문"] },
       // 보안 공지(ADR 0046 결정 9의 5) — 보호나라 보안공지를 운영 환경의 실제 버전과 대조. 운영자 전용(lib/access OWNER_ONLY_MENUS의 /security).
       { href: "/security", label: "보안 공지", keywords: ["보호나라", "KISA", "취약점", "CVE", "보안 업데이트"] },
       { href: "/admin/users", label: "사용자 관리" },

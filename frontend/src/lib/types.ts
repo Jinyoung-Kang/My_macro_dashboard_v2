@@ -20,3 +20,6 @@ export * from "./types/detail";
 export * from "./types/live";
 export * from "./types/search";
 export * from "./types/security";
+export * from "./types/ask";
+export * from "./types/breadth";
+export * from "./types/ratePath";

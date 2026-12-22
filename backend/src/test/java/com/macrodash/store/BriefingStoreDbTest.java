@@ -78,6 +78,31 @@ class BriefingStoreDbTest {
         assertThat(kr.error()).isEqualTo("하루 호출 상한");
     }
 
+    /** 시장·날짜만 다른 행. */
+    private static BriefingStore.Row on(LocalDate day, BriefingStore.Row row) {
+        return new BriefingStore.Row(row.market(), day, row.status(), row.facts(), row.response(), row.message(), row.model(), row.usage(),
+                row.error(), row.createdAt(), row.sentAt());
+    }
+
+    @Test
+    @DisplayName("가장 최근 세션의 브리핑 — 넣은 순서가 아니라 세션 날짜로 고르고, 시장이 섞이지 않고, 상태와 상관없다")
+    void latestBySessionDate() {
+        // 시험은 1999년 행만 지웁니다 — 그 뒤 날짜의 행이 남아 있으면 '가장 최근'을 확인할 수 없어 비어 있는지 먼저 봅니다.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM paper_briefings WHERE session_date >= '2000-01-01'", Integer.class))
+                .as("시험 DB에 2000년 뒤의 브리핑이 남아 있음").isZero();
+        assertThat(store.latest("US")).isEmpty();
+        store.insertIfAbsent(on(DAY.plusDays(2), row("US", BriefingStore.FACTS_ONLY, "최근 글")));
+        store.insertIfAbsent(on(DAY, row("US", BriefingStore.OK, "앞 글")));
+        store.insertIfAbsent(on(DAY.plusDays(3), row("KR", BriefingStore.OK, "한국 글")));
+
+        BriefingStore.Row us = store.latest("US").orElseThrow();
+        assertThat(us.sessionDate()).isEqualTo(DAY.plusDays(2));
+        assertThat(us.message()).isEqualTo("최근 글");
+        assertThat(us.status()).isEqualTo(BriefingStore.FACTS_ONLY);
+        assertThat(store.latest("KR").orElseThrow().message()).isEqualTo("한국 글");
+        assertThat(store.latest("KR")).as("읽은 행은 날짜로 찾은 것과 같음").isEqualTo(store.find("KR", DAY.plusDays(3)));
+    }
+
     @Test
     @DisplayName("보낸 시각은 비어 있을 때만 적는다 — 한 번 적힌 뒤의 두 번째 적기는 바꾸지 않는다. 표가 받지 않는 시장·상태는 막힌다")
     void marksSentOnce() {

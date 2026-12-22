@@ -5,13 +5,15 @@ app/tasks/ — 수집 작업 정의(패키지).
 모듈들의 이름을 다시 내보냅니다. 테스트가 모듈 전역(store·상수)을 바꿔 끼울 때는 그 이름이 실제로 쓰이는
 모듈(`app.tasks.toss` 등)을 대상으로 해야 합니다.
 
-  base · markets(fast) · series · filings · fundamentals · korea_public · toss · kr_paper · kr_news · kr_calendar · us_consensus · maintenance · registry · runner
+  base · markets(fast) · series · filings · fundamentals · korea_public · toss · kr_paper · kr_news · kr_calendar · us_consensus · us_breadth · fed_funds_futures ·
+  maintenance · registry · runner
   polite(비주기 일정) · econ_calendar(polite) · flex(탄력 주기) · news_feeds(사건 뉴스 피드의 탄력 주기·조건부 요청)
 
 [작업군과 주기 — 구버전과 동일]
   fast   (5분)  : scraper_markets · macro_collected · radar_rankings
   slow   (1시간): fred_series · fed_liquidity · krx_futures · sector_history · fx_history ·
-                  volatility_history · cot_history · daum_futures_trend · fsc_prices · fsc_etf_prices
+                  volatility_history · us_breadth · fed_funds_futures(둘은 세션마다 한 번 — 태스크 안에서 때를 가림, ADR 0061) ·
+                  cot_history · daum_futures_trend · fsc_prices · fsc_etf_prices
   weekly (12시간): sec_13f · kr_holidays · dart_fundamentals
   session (5분) : paper_watch_us(계좌2 장중 확인 감시 — 확인 시각 앞뒤에만 외부 호출) · paper_watch_kr(한국 계좌2 장중 확인 감시 — 확인 시각 뒤 한 번) ·
                   paper_stopwatch_us·paper_stopwatch_kr(장중 스탑 감시 — 설정이 켜졌을 때 정규장 동안만, ADR 0032)
@@ -163,6 +165,12 @@ from .us_calendar import (  # noqa: F401
 from .us_consensus import (  # noqa: F401
     task_us_calendar_consensus,
 )
+from .us_breadth import (  # noqa: F401
+    task_us_breadth,
+)
+from .fed_funds_futures import (  # noqa: F401
+    task_fed_funds_futures,
+)
 from .news import (  # noqa: F401
     task_news_headlines,
 )
@@ -207,4 +215,4 @@ from .runner import (  # noqa: F401
     run_polite_due,
     run_flex_due,
 )
-from . import base, bls_actuals, earnings_surprise, econ_calendar, filings, flex, fundamentals, korea_public, kr_calendar, kr_news, kr_paper, maintenance, markets, news, news_feeds, polite, registry, runner, series, toss, us_calendar, us_consensus, us_release  # noqa: F401,E402
+from . import base, bls_actuals, earnings_surprise, econ_calendar, fed_funds_futures, filings, flex, fundamentals, korea_public, kr_calendar, kr_news, kr_paper, maintenance, markets, news, news_feeds, polite, registry, runner, series, toss, us_breadth, us_calendar, us_consensus, us_release  # noqa: F401,E402

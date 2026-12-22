@@ -29,6 +29,7 @@ import type {
 import { FxCompareSection as FxCompareSectionBody } from "./FxCompareSection";
 import { IndicatorsSection as IndicatorsSectionBody } from "./IndicatorsSection";
 import { SpreadSection as SpreadSectionBody } from "./SpreadSection";
+import { RatePathSection as RatePathSectionBody } from "./RatePathSection";
 import { RiskSection as RiskSectionBody } from "./RiskSection";
 import { AdvancedSection as AdvancedSectionBody } from "./AdvancedSection";
 import { SingleChartSection as SingleChartSectionBody } from "./SingleChartSection";
@@ -76,12 +77,13 @@ const SPREAD_COLUMNS: readonly Column<(typeof SPREAD_TABLE)[number]>[] = [
 /*
  * 구역은 memo로 감쌉니다(ADR 0047 결정 8, 성능 개선 작업 B2). 화면 꼭대기 상태(실시간 시세·1분 시계·자동 갱신 간격·세 응답) 가운데 하나가 바뀌면
  * 예전에는 여덟 구역이 모두 다시 그려졌고, 차트 구역은 그때마다 Recharts가 선 경로를 다시 계산했습니다(CPU 4배에서 한 번에 0.4초 안팎). 받는 값이
- * 같은 구역은 다시 그리지 않습니다 — 스스로 자료를 읽는 구역(환율 비교·개별 차트·참고 시세·경제 캘린더)은 받는 값이 없고, 나머지는 응답 객체와
+ * 같은 구역은 다시 그리지 않습니다 — 스스로 자료를 읽는 구역(환율 비교·금리 경로·개별 차트·참고 시세·경제 캘린더)은 받는 값이 없고, 나머지는 응답 객체와
  * useApi의 reload(useCallback)만 받습니다. 보이는 내용·순서·구조는 그대로입니다.
  */
 const FxCompareSection = memo(FxCompareSectionBody);
 const IndicatorsSection = memo(IndicatorsSectionBody);
 const SpreadSection = memo(SpreadSectionBody);
+const RatePathSection = memo(RatePathSectionBody);
 const RiskSection = memo(RiskSectionBody);
 const AdvancedSection = memo(AdvancedSectionBody);
 const SingleChartSection = memo(SingleChartSectionBody);
@@ -89,7 +91,7 @@ const ScrapedSection = memo(ScrapedSectionBody);
 const EconCalendarSection = memo(EconCalendarSectionBody);
 
 export default function MacroPage() {
-  // 운영자 전용 카드(경제 캘린더)를 그릴지 — 사용자를 아직 모르면(세션 응답 전) 그리지 않습니다.
+  // 운영자 전용 카드(금리 경로·경제 캘린더)를 그릴지 — 사용자를 아직 모르면(세션 응답 전) 그리지 않습니다.
   const owner = isOwner(useSessionUser());
   const [refreshSeconds, setRefreshSeconds] = useAutoRefreshSeconds();
   const refreshMs = refreshSeconds * 1000;
@@ -138,7 +140,7 @@ export default function MacroPage() {
     () => (categories ? macroIndicatorGroups(categories, { now, krOfficial, collectedAt: data?.collectedAtKst ?? null }) : null),
     [categories, now, krOfficial, data?.collectedAtKst],
   );
-  // 목차 — 회원 일곱·운영자 여덟(경제 캘린더), 지표 칸의 하위 칸은 범주(개수는 카드 수 — 개요를 받기 전에는 모름, 처음 읽는 동안은 자리 줄).
+  // 목차 — 회원 일곱·운영자 아홉(금리 경로·경제 캘린더), 지표 칸의 하위 칸은 범주(개수는 카드 수 — 개요를 받기 전에는 모름, 처음 읽는 동안은 자리 줄).
   // 자리 줄·개수 자리와 지표 패널의 표 꼴 자리는 처음 읽는 동안만 — 실패 뒤 다시 읽는 동안 그리면 갱신마다 오류 상태와 번갈아 그려졌습니다(QA-655).
   // 저장본이 없으면(available=false — 범주는 빈 목록) 개수도 모르는 것이라 받기 전과 같이 개수 없이 둡니다('지표 (0)'으로 적지 않음 — QA-668).
   const firstLoad = firstLoadPending(overview);
@@ -264,6 +266,13 @@ export default function MacroPage() {
             </Panel>
           )}
         </SectionAnchor>
+
+        {/* 금리 경로는 운영자 전용 경로입니다(ADR 0061). 회원·데모 방문자에게는 절도 목차 칸도 그리지 않습니다. */}
+        {owner && (
+          <SectionAnchor id={MACRO_SECTIONS.ratePath} columnFrom="2xl">
+            <RatePathSection />
+          </SectionAnchor>
+        )}
 
         <SectionAnchor id={MACRO_SECTIONS.risk} columnFrom="2xl">
           <RiskSection risk={risk.data} loading={risk.loading} error={risk.error} onRetry={risk.reload} refreshError={risk.refreshError} />

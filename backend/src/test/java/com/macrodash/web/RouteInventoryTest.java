@@ -58,14 +58,14 @@ class RouteInventoryTest {
             "GET /api/macro/overview", "GET /api/macro/risk", "GET /api/macro/advanced",
             "GET /api/macro/usdkrw", "GET /api/macro/fx", "GET /api/macro/fx/options",
             "GET /api/macro/scraped", "GET /api/macro/spread", "GET /api/macro/fred/{seriesId}",
-            "GET /api/macro/ticker", "GET /api/macro/econ-calendar", "GET /api/liquidity",
+            "GET /api/macro/ticker", "GET /api/macro/econ-calendar", "GET /api/macro/rate-path", "GET /api/liquidity",
             "GET /api/info/catalog", "GET /api/info/mechanism", "GET /api/info/items", "GET /api/info/items/{id}",
             "GET /api/info/headlines", "GET /api/info/sources", "GET /api/info/flows", "GET /api/info/gurus", "GET /api/info/krx",
             "POST /api/info/translate",
             // 보안 공지(ADR 0046 — 운영자 전용, 쓰기는 '확인함' 표시 둘뿐 — 덧붙임 2026-11-28)
             "GET /api/security/notices", "GET /api/security/notices/{nttId}", "GET /api/security/inventory",
             "POST /api/security/notices/{nttId}/ack", "DELETE /api/security/notices/{nttId}/ack",
-            "GET /api/sector/rotation", "GET /api/sector/momentum",
+            "GET /api/sector/rotation", "GET /api/sector/momentum", "GET /api/sector/breadth",
             // 13F · 기관 스타일
             "GET /api/sec13f/institutions", "GET /api/sec13f/favorites/search", "POST /api/sec13f/favorites",
             "PATCH /api/sec13f/favorites/{cik}", "DELETE /api/sec13f/favorites/{cik}", "GET /api/sec13f/portfolio",
@@ -103,6 +103,8 @@ class RouteInventoryTest {
             "PATCH /api/search/watch/{id}", "POST /api/search/watch/{id}/seen", "GET /api/search/excludes", "POST /api/search/excludes",
             "DELETE /api/search/excludes/{id}", "GET /api/search/links", "POST /api/search/summary",
             "POST /api/search/article", "POST /api/search/article/translate",
+            // 문답(ADR 0059)과 계좌 카드(ADR 0060) — 운영자 전용
+            "GET /api/ask/status", "POST /api/ask", "GET /api/ask/account",
             // 화면 실시간 시세(ADR 0024)
             "GET /api/live/prices", "GET /api/live/prices/stream",
             // 실제 계좌(토스증권, 읽기 전용 — 운영자 전용, ADR 0025)

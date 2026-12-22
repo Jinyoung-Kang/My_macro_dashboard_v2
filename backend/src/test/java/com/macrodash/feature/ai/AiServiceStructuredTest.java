@@ -535,6 +535,23 @@ class AiServiceStructuredTest {
     }
 
     @Test
+    @DisplayName("부를 수 있는지 미리 보기 — 요청을 보내지 않고, 불렀을 때와 같은 까닭을 같은 순서로(허용 목록이 키보다 먼저) 돌려준다")
+    void structuredUnusableMatchesTheCall() throws Exception {
+        String base = startServer(200, message(textBlock(ANSWER), "end_turn", "", USAGE));
+
+        assertThat(service(base, KEY).structuredUnusable(MODEL)).as("부를 수 있음").isEmpty();
+        assertThat(restricted(base, KEY, "anthropic_haiku").structuredUnusable("claude-haiku-5-5")).isEmpty();
+        for (AiService service : List.of(service(base, ""), service(base, "   "), service(base, null), restricted(base, KEY, "anthropic_haiku"),
+                restricted(base, "", "anthropic_haiku"), restricted(base, KEY, "nvidia_nemotron"))) {
+            assertThat(service.structuredUnusable(MODEL)).as("불렀을 때의 까닭과 같음")
+                    .contains(service.structured(MODEL, "s", "u", schema(), "low", 60).errorKind());
+        }
+        assertThat(service(base, "").structuredUnusable(MODEL)).contains("NO_KEY");
+        assertThat(restricted(base, "", "anthropic_haiku").structuredUnusable(MODEL)).contains("NOT_ALLOWED");
+        assertThat(hits.get()).as("요청을 보내지 않음").isZero();
+    }
+
+    @Test
     @DisplayName("허용 목록(AI_ENGINES)이 있으면 목록 엔진의 모델만 부른다 — 밖이면 NOT_ALLOWED, 키가 없어도 이쪽이 먼저, 나가지 않고 과금 없음")
     void allowListLimitsModels() throws Exception {
         String base = startServer(200, message(textBlock(ANSWER), "end_turn", "", USAGE));

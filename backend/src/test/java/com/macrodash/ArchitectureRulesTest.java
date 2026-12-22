@@ -377,6 +377,145 @@ class ArchitectureRulesTest {
                 .as("feature.realtrade가 쓰는 우리 패키지").isEmpty();
     }
 
+    // ------------------------------------------------------------------ 문답·계좌 카드·새 시장 자료(ADR 0059·0060·0061)
+
+    private static final String ASK = "com.macrodash.feature.ask";
+    /** 텔레그램 문답 — 아직 없는 패키지. 규칙을 먼저 세워 둡니다. */
+    private static final String ASK_BOT = "com.macrodash.feature.askbot";
+    /** 모의 매매·실제 매매·AI(리포트 원문 포함) — 문답과 새 시장 자료를 모르는 쪽. */
+    private static final List<String> TRADING_AND_AI = List.of("com.macrodash.feature.paper", REALTRADE, "com.macrodash.feature.ai",
+            "com.macrodash.feature.snapshot");
+    /** 시장 폭·금리 경로의 저장본 — 카탈로그 상수와 이름 문자열. */
+    private static final Pattern BREADTH_RATE_PATH_DATA = Pattern.compile("\\bSNAP_US_BREADTH\\b|\\bTS_US_BREADTH\\b|\\bSNAP_FED_FUNDS_FUTURES\\b"
+            + "|\"market\\.breadth\\.spx\"|\"spx_breadth\"|\"market\\.fed_funds_futures\"");
+
+    /** 이 이름을 본문(주석 제외)에 적어도 되는 파일 — 실제 계좌의 값이 지나가는 길 전부입니다. */
+    private static final Map<String, Set<String>> ACCOUNT_CARD_FILES = Map.of(
+            "AccountAnswerSource", Set.of("com.macrodash.support.AccountAnswerSource", REALTRADE + ".RealAccountAnswers",
+                    ASK + ".AskAccountCards", ASK + ".AskAccountController"),
+            "AskAccountCards", Set.of(ASK + ".AskAccountCards", ASK + ".AskAccountController"));
+    private static final Pattern ACCOUNT_CARDS = Pattern.compile("\\b(?:AccountAnswerSource|RealAccountAnswers|AskAccountCards|AskAccountController)\\b");
+    private static final Pattern AI_SERVICE = Pattern.compile("\\bAiService\\b");
+
+    @Test
+    @DisplayName("모의 매매·실제 매매·AI(feature.paper·realtrade·ai·snapshot)는 문답(feature.ask·askbot)과 새 두 저장본(시장 폭·금리 경로)을 모른다 — 모의 매매의 입력·AI 리포트가 바뀌지 않게(ADR 0059·0061)")
+    void tradingAndAiDoNotKnowAskOrNewMarketData() {
+        assertThat(ourCode().flatMap(file -> askOrNewMarketData(file).stream()).toList()).isEmpty();
+
+        assertThat(askOrNewMarketData(new CodeFile("com.macrodash.feature.paper", "PacketBuilder", "read(Datasets.SNAP_US_BREADTH)"))).as("규칙이 실제로 잡는지").hasSize(1);
+        assertThat(askOrNewMarketData(new CodeFile("com.macrodash.feature.snapshot", "X", "read(\"market.fed_funds_futures\")"))).hasSize(1);
+        assertThat(askOrNewMarketData(new CodeFile("com.macrodash.feature.ai", "X", "import com.macrodash.feature.ask.AskService;"))).hasSize(1);
+        assertThat(askOrNewMarketData(new CodeFile(REALTRADE, "X", "com.macrodash.feature.askbot.AskBot bot"))).hasSize(1);
+        assertThat(askOrNewMarketData(new CodeFile("com.macrodash.feature.macro", "BreadthService", "read(Datasets.SNAP_US_BREADTH)"))).as("화면 쪽은 읽음").isEmpty();
+        assertThat(askOrNewMarketData(new CodeFile("com.macrodash.feature.paper", "X", "PaperAskReader task(asks) SNAP_ECON_CALENDAR_TV"))).as("다른 이름은 잡지 않음").isEmpty();
+    }
+
+    private static List<String> askOrNewMarketData(CodeFile file) {
+        if (TRADING_AND_AI.stream().noneMatch(file::in)) {
+            return List.of();
+        }
+        List<String> found = new ArrayList<>(file.matches(BREADTH_RATE_PATH_DATA));
+        found.addAll(file.matches(Pattern.compile("com\\.macrodash\\.feature\\.ask(?:bot)?\\.\\w+")));
+        return found;
+    }
+
+    @Test
+    @DisplayName("문답(feature.ask)은 모의 매매를 PaperAskReader로만 읽고, 텔레그램 문답(feature.askbot)은 거기에 PaperTelegram까지만 쓴다(ADR 0059)")
+    void askReadsPaperOnlyThroughItsReader() {
+        assertThat(ourCode().flatMap(file -> paperBeyondTheReader(file).stream()).toList()).isEmpty();
+
+        assertThat(paperBeyondTheReader(new CodeFile(ASK, "AskService", "import com.macrodash.feature.paper.PaperAskReader;"))).isEmpty();
+        assertThat(paperBeyondTheReader(new CodeFile(ASK, "AskService", "import com.macrodash.feature.paper.PaperTelegram;"))).as("규칙이 실제로 잡는지").hasSize(1);
+        assertThat(paperBeyondTheReader(new CodeFile(ASK, "AskService", "import com.macrodash.feature.paper.*;"))).as("통째로 가져오기").hasSize(1);
+        assertThat(paperBeyondTheReader(new CodeFile(ASK, "AskService", "import com.macrodash.store.PaperStore;"))).as("저장소를 바로 읽기").hasSize(1);
+        assertThat(paperBeyondTheReader(new CodeFile(ASK_BOT, "AskBot", "import com.macrodash.feature.paper.PaperTelegram;\n"
+                + "import com.macrodash.feature.paper.PaperAskReader;"))).isEmpty();
+        assertThat(paperBeyondTheReader(new CodeFile(ASK_BOT, "AskBot", "import com.macrodash.feature.paper.PaperBooks;"))).hasSize(1);
+    }
+
+    private static List<String> paperBeyondTheReader(CodeFile file) {
+        if (!file.in(ASK) && !file.in(ASK_BOT)) {
+            return List.of();
+        }
+        List<String> allowed = file.in(ASK_BOT) ? List.of("PaperAskReader", "PaperTelegram") : List.of("PaperAskReader");
+        List<String> found = new ArrayList<>(file.matches(Pattern.compile("com\\.macrodash\\.feature\\.paper\\.(?!(?:" + String.join("|", allowed) + ")\\b)[\\w*]+")));
+        found.addAll(file.matches(Pattern.compile("com\\.macrodash\\.store\\.(?:Paper\\w*|BriefingStore)")));
+        return found;
+    }
+
+    /**
+     * 실제 계좌의 값이 지나가는 길을 파일 넷으로 묶습니다(ADR 0060) — 인터페이스·구현·카드 서비스·컨트롤러. 문답의 모델 입력·텔레그램·모의 매매는 이 이름을 모릅니다.
+     * 카드 서비스({@code AskAccountCards})를 쓰는 파일도 자신과 컨트롤러뿐입니다(인터페이스를 우회해 카드를 얻는 길을 막음).
+     */
+    @Test
+    @DisplayName("계좌 카드(AccountAnswerSource)를 아는 파일은 인터페이스·구현·카드 서비스·컨트롤러 넷뿐이고, 카드 서비스를 쓰는 파일은 컨트롤러뿐이다(ADR 0060)")
+    void accountAnswersReachOnlyTheAskCards() {
+        assertThat(ourCode().flatMap(file -> accountCardLeaks(file).stream()).toList()).isEmpty();
+        // 넷이 다 있어야 합니다 — 이름을 바꾸면 규칙이 조용히 비지 않게.
+        assertThat(ourCode().filter(file -> !file.matches(Pattern.compile("\\bAccountAnswerSource\\b")).isEmpty()).map(CodeFile::fullName).toList())
+                .containsExactlyInAnyOrderElementsOf(ACCOUNT_CARD_FILES.get("AccountAnswerSource"));
+
+        assertThat(accountCardLeaks(new CodeFile(ASK, "AskService", "private final AccountAnswerSource source;"))).as("규칙이 실제로 잡는지").hasSize(1);
+        assertThat(accountCardLeaks(new CodeFile(ASK, "AskService", "private final AskAccountCards cards;"))).as("카드 서비스로 돌아가기").hasSize(1);
+        assertThat(accountCardLeaks(new CodeFile(ASK_BOT, "AskBot", "import com.macrodash.support.AccountAnswerSource.Card;"))).hasSize(1);
+        assertThat(accountCardLeaks(new CodeFile("com.macrodash.feature.paper", "AskAccountCards", "AccountAnswerSource source;"))).as("이름만 같은 다른 패키지의 파일").hasSize(1);
+        assertThat(accountCardLeaks(new CodeFile(ASK, "AskService", "config.accountCards()"))).as("스위치 값은 읽어도 됨").isEmpty();
+    }
+
+    private static List<String> accountCardLeaks(CodeFile file) {
+        List<String> found = new ArrayList<>();
+        ACCOUNT_CARD_FILES.forEach((name, allowed) -> {
+            if (!allowed.contains(file.fullName())) {
+                found.addAll(file.matches(Pattern.compile("\\b" + name + "\\b")));
+            }
+        });
+        return found;
+    }
+
+    @Test
+    @DisplayName("문답에서 모델을 부르는 파일(AiService를 쓰는 파일)은 계좌 카드를 모른다 — 실제 계좌·ISA의 값이 모델 입력으로 가는 길이 없음(ADR 0060)")
+    void askModelInputDoesNotKnowAccounts() {
+        assertThat(ourCode().flatMap(file -> accountsNextToTheModel(file).stream()).toList()).isEmpty();
+
+        assertThat(accountsNextToTheModel(new CodeFile(ASK, "AskAccountCards", "AccountAnswerSource source; AiService ai;"))).as("규칙이 실제로 잡는지").hasSize(1);
+        assertThat(accountsNextToTheModel(new CodeFile(ASK_BOT, "AskBot", "AiService ai; AskAccountController c;"))).hasSize(1);
+        assertThat(accountsNextToTheModel(new CodeFile(ASK, "AskAccountCards", "AccountAnswerSource source;"))).as("모델을 부르지 않으면 상관없음").isEmpty();
+        assertThat(accountsNextToTheModel(new CodeFile(ASK, "AskService", "AiService ai; config.accountCards()"))).isEmpty();
+    }
+
+    private static List<String> accountsNextToTheModel(CodeFile file) {
+        if ((!file.in(ASK) && !file.in(ASK_BOT)) || file.matches(AI_SERVICE).isEmpty()) {
+            return List.of();
+        }
+        return file.matches(ACCOUNT_CARDS);
+    }
+
+    /** 파일 하나의 본문(주석 제외) — 위 네 규칙이 실제 소스와 지어낸 소스를 같은 함수로 판정하게. */
+    private record CodeFile(String pkg, String simpleName, String code) {
+        String fullName() {
+            return pkg + "." + simpleName;
+        }
+
+        /** 이 패키지(하위 포함)의 파일인가. */
+        boolean in(String root) {
+            return pkg.equals(root) || pkg.startsWith(root + ".");
+        }
+
+        /** 본문에서 걸린 낱말(겹치면 하나) — '파일: 낱말'. */
+        List<String> matches(Pattern pattern) {
+            Set<String> found = new TreeSet<>();
+            Matcher matcher = pattern.matcher(code);
+            while (matcher.find()) {
+                found.add(simpleName + ": " + matcher.group());
+            }
+            return List.copyOf(found);
+        }
+    }
+
+    private static Stream<CodeFile> ourCode() {
+        return SOURCES.entrySet().stream().map(e -> new CodeFile(e.getValue().pkg(), e.getValue().simpleName(), CODE.get(e.getKey())));
+    }
+
     @Test
     @DisplayName("기능 사이 의존에 순환이 없다")
     void noCyclesBetweenFeatures() {

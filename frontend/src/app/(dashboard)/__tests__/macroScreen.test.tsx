@@ -9,7 +9,7 @@
  *  - 지표 표: 범주마다 h3·부제·출처 줄과 공용 표(지표 행 머리 = 미리보기 단추 + '티커 · 시장', 값·변화 칩·기준), 실패 '—'+'수집 실패',
  *    추정·이전 값 배지·경고 상태 글. 미리보기: 넓은 화면은 옆 검사 칸(처음은 첫 지표, 고른 줄은 aria-current), 좁은 화면은 위쪽 대화상자 —
  *    값·변화·전일·기준 시각·장 상태·출처·전일값 출처·티커와 '지표 상세 열기'(/markets/i/키)
- *  - 목차: 회원 일곱·운영자 여덟(절 id = lib/marketSections), 지표 칸 아래 범주 칸(개수), 2xl부터 왼쪽 세로 목록(결정 7), 절 닻은 읽는 중에도 있음
+ *  - 목차: 회원 일곱·운영자 아홉(절 id = lib/marketSections), 지표 칸 아래 범주 칸(개수), 2xl부터 왼쪽 세로 목록(결정 7), 절 닻은 읽는 중에도 있음
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -710,7 +710,7 @@ describe("목차와 절 닻", () => {
   /** 목차의 첫 단계 칸 이름(가로 줄 — 세로 목록에도 같은 칸이 있음). */
   const topLinks = (nav: HTMLElement) => within(nav.querySelector("ul") as HTMLElement).getAllByRole("link");
 
-  it("회원: 일곱 칸(같은 화면 절 링크) — 절 닻은 자료를 받기 전에도 모두 있다(경제 캘린더 없음)", () => {
+  it("회원: 일곱 칸(같은 화면 절 링크) — 절 닻은 자료를 받기 전에도 모두 있다(금리 경로·경제 캘린더 없음)", () => {
     render(<SessionUserProvider user={MEMBER}><MacroPage /></SessionUserProvider>);
 
     const nav = screen.getByRole("navigation", { name: "매크로 지표 목차" });
@@ -723,21 +723,26 @@ describe("목차와 절 닻", () => {
       ["단독 차트", `#${MACRO_SECTIONS.single}`],
       ["비공식 시세", `#${MACRO_SECTIONS.scraped}`],
     ]);
-    for (const id of Object.values(MACRO_SECTIONS).filter((id) => id !== MACRO_SECTIONS.calendar)) {
+    const ownerOnly: string[] = [MACRO_SECTIONS.ratePath, MACRO_SECTIONS.calendar];
+    for (const id of Object.values(MACRO_SECTIONS).filter((id) => !ownerOnly.includes(id))) {
       expect(document.getElementById(id)).not.toBeNull();
     }
-    expect(document.getElementById(MACRO_SECTIONS.calendar)).toBeNull();
+    for (const id of ownerOnly) expect(document.getElementById(id)).toBeNull();
     // 금리차 절은 개요를 받기 전에도 비지 않습니다(읽는 중).
     expect(within(document.getElementById(MACRO_SECTIONS.spreads) as HTMLElement).getByText("장단기 금리차를 불러오는 중…")).toBeTruthy();
   });
 
-  it("운영자: 여덟째 칸 '경제 캘린더'와 그 절 닻", () => {
+  it("운영자: 넷째 칸 '금리 경로'·아홉째 칸 '경제 캘린더'와 그 절 닻", () => {
     render(<SessionUserProvider user={OWNER}><MacroPage /></SessionUserProvider>);
 
     const nav = screen.getByRole("navigation", { name: "매크로 지표 목차" });
-    expect(topLinks(nav)).toHaveLength(8);
-    expect(topLinks(nav)[7].getAttribute("href")).toBe(`#${MACRO_SECTIONS.calendar}`);
+    expect(topLinks(nav)).toHaveLength(9);
+    expect(topLinks(nav)[3].getAttribute("href")).toBe(`#${MACRO_SECTIONS.ratePath}`);
+    expect(topLinks(nav)[8].getAttribute("href")).toBe(`#${MACRO_SECTIONS.calendar}`);
     expect(document.getElementById(MACRO_SECTIONS.calendar)).not.toBeNull();
+    // 금리 경로 절은 금리차 절 바로 다음입니다(목차와 화면의 차례가 같음).
+    const ratePath = document.getElementById(MACRO_SECTIONS.ratePath) as HTMLElement;
+    expect(ratePath.previousElementSibling?.id).toBe(MACRO_SECTIONS.spreads);
   });
 
   it("개요를 받으면 '지표' 칸에 개수와 범주 하위 칸(세로 목록 — 범주 닻으로), 2xl부터 왼쪽 13rem 세로 목록", async () => {

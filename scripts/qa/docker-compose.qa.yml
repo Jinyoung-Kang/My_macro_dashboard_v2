@@ -35,6 +35,8 @@ services:
       CEREBRAS_API_KEY: ""
       CLOUDFLARE_ACCOUNT_ID: ""
       CLOUDFLARE_API_TOKEN: ""
+      # 문답(ADR 0059)도 셸의 값이 끼어들지 못하게 끕니다 — 유료 모델을 부르는 기능입니다. 텔레그램 문답·계좌 카드는 기반 파일의 "false"를 물려받습니다.
+      ASK_ENABLED: "false"
       MAIL_HOST: ""
 
   collector:

@@ -88,6 +88,9 @@ class DatasetsParityTest {
         assertThat(constant(source, "SNAP_US_CONSENSUS")).isEqualTo(Datasets.SNAP_US_CONSENSUS);
         assertThat(constant(source, "SNAP_US_BLS_ACTUALS")).isEqualTo(Datasets.SNAP_US_BLS_ACTUALS);
         assertThat(constant(source, "SNAP_ECON_CALENDAR_TV")).isEqualTo(Datasets.SNAP_ECON_CALENDAR_TV);
+        assertThat(constant(source, "SNAP_US_BREADTH")).isEqualTo(Datasets.SNAP_US_BREADTH);
+        assertThat(constant(source, "SNAP_FED_FUNDS_FUTURES")).isEqualTo(Datasets.SNAP_FED_FUNDS_FUTURES);
+        assertThat(constant(source, "TS_US_BREADTH")).isEqualTo(Datasets.TS_US_BREADTH);
         assertThat(constant(source, "SNAP_INFO_NAVER_FLOWS")).isEqualTo(Datasets.SNAP_INFO_NAVER_FLOWS);
         assertThat(constant(source, "SNAP_INFO_WAEDGE_GURUS")).isEqualTo(Datasets.SNAP_INFO_WAEDGE_GURUS);
         assertThat(constant(source, "SNAP_INFO_KRX_DAILY")).isEqualTo(Datasets.SNAP_INFO_KRX_DAILY);

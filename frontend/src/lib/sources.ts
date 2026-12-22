@@ -12,6 +12,7 @@ export const SOURCES = {
   yahoo: "Yahoo Finance (yfinance, 15분 지연·일별 종가)",
   yahooEtf: "Yahoo Finance (yfinance) — ETF 일별 종가(수정주가)",
   tradingView: "TradingView Scanner (비공식 참고 시세)",
+  fedFundsFutures: "Yahoo Finance (yfinance, 비공식) — 30일 연방기금선물 일별 종가로 대시보드가 계산 · FRED (공식) — 목표 범위·EFFR",
   fred: "FRED — 세인트루이스 연준 (공식)",
   fredLiquidity: "FRED (공식) — WALCL 연준 총자산 · WTREGEN 재무부 일반계정(TGA) · RRPONTSYD 역레포",
   sec13f: "SEC EDGAR 13F-HR 공시 (공식, 분기 종료 후 45일 이내 제출)",

@@ -161,6 +161,27 @@ def test_계좌2_감시_범위는_백엔드_표를_읽기만_한다():
     assert not re.search(r"(?i)\b(SELECT|INSERT|UPDATE|DELETE|TRUNCATE)\s", inspect.getsource(store.watch_plans))
 
 
+# 새 시장 자료(ADR 0061, 계약서 2026-12-22 §1-4) — 데이터셋마다 쓸 수 있는 모듈은 그 태스크 하나입니다(읽기는 백엔드의 운영자 화면 둘).
+# 태스크 자리만 있고 쓰는 곳이 아직 없을 수 있어, '쓰는 곳이 있으면 그 모듈뿐'으로 봅니다.
+MARKET_WRITERS = {
+    "SNAP_US_BREADTH": "tasks/us_breadth.py",
+    "TS_US_BREADTH": "tasks/us_breadth.py",
+    "SNAP_FED_FUNDS_FUTURES": "tasks/fed_funds_futures.py",
+}
+MARKET_WRITE = re.compile(
+    r"\b(put_snapshot|update_snapshot_payload|put_observations|put_entity_observations|replace_observations|insert_new_observations|"
+    r"add_headline_feeds|put_timeseries|delete_observations_before)\(\s*catalog\.(" + "|".join(MARKET_WRITERS) + r")\b"
+)
+
+
+def test_새_시장_자료_데이터셋은_정해진_태스크_하나만_쓴다():
+    writers = {}
+    for path in APP.rglob("*.py"):
+        for match in MARKET_WRITE.finditer(path.read_text(encoding="utf-8")):
+            writers.setdefault(match.group(2), set()).add(path.relative_to(APP).as_posix())
+    assert {name: modules - {MARKET_WRITERS[name]} for name, modules in writers.items()} == {name: set() for name in writers}
+
+
 # 정보 검색(ADR 0041 단계 3) — 수집기 표 search_watch_items(관심 대상이 모은 글)·fetch_budgets(검색·관심 대상 호스트 예산)는 store.py만 쓰고,
 # 새 피드 묶음 데이터셋은 tasks/search_feeds.py만 씁니다(읽기는 어디서든 — 정보 검색·관심 대상 대조).
 SEARCH_TABLE_WRITE = re.compile(r"(?i)(INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE)\s+(search_watch_items|fetch_budgets)\b")

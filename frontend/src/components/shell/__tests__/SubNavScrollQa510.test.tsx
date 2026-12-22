@@ -4,6 +4,7 @@
  * (D1 QA 스택 확인 'scroll-strip-active-item-offscreen' — 개편 전부터, 390px). 모의매매 화면 안의 탭 줄은 P6이 같은 훅으로 고칩니다.
  *
  * 2026-11-22 더보기·정보 수집 묶음을 글자순으로 바꾼 뒤에는 같은 자리(몇째 칸)에 새로 온 메뉴로 시험합니다(자리·숫자는 그대로).
+ * 2026-12-22 더보기에 '문답'이 셋째 칸으로 들어온 뒤의 넷째 칸은 보안 공지(/security)입니다 — 그 전에는 사용자 관리(/admin/users)였습니다.
  * jsdom은 배치를 계산하지 않으므로 줄과 칸의 크기를 정해 둡니다 — 줄(ul) 보이는 폭 358px, 칸(a) 폭 120px·줄 안 왼쪽 위치 4 + 120 × 순서(px-1).
  * 줄을 스크롤하는 값(scrollLeft)은 jsdom이 기억합니다. 창 세로 스크롤을 건드리지 않게 scrollIntoView가 아니라 줄의 scrollLeft만 바꾸는지도 봅니다.
  */
@@ -118,8 +119,8 @@ describe("QA-510 — 좁은 화면 하위 메뉴 줄이 지금 칸·포커스한
  */
 describe("QA-566 — 주소가 바뀔 때 지금 칸이 없으면 줄을 처음으로, 줄 안에 포커스가 있으면 그 칸을 보이게", () => {
   // 수정 전(재현 커밋에서는 it.fails)에는 /more에서 scrollLeft 142 그대로 — 첫 칸 '내 계정'(4 ~ 124px)이 줄 밖.
-  it("/admin/users(넷째 칸 — 142)에서 지금 칸이 없는 /more로 오면 줄을 처음(0)으로 둔다", () => {
-    const { rerender } = render(<SubNav pathname="/admin/users" user={OWNER} />);
+  it("/security(넷째 칸 — 142)에서 지금 칸이 없는 /more로 오면 줄을 처음(0)으로 둔다", () => {
+    const { rerender } = render(<SubNav pathname="/security" user={OWNER} />);
     const list = strip("더보기 하위 메뉴");
     // 364 + 120 + 16 − 358
     expect(list.scrollLeft).toBe(142);
@@ -141,11 +142,11 @@ describe("QA-566 — 주소가 바뀔 때 지금 칸이 없으면 줄을 처음�
     expect(list.scrollLeft).toBe(0);
   });
 
-  // 수정 전(재현 커밋에서는 it.fails)에는 /admin/users로 돌아오면 scrollLeft 142 — 포커스가 남은 '내 계정'이 줄 기준 -138 ~ -18px로 가려짐.
+  // 수정 전(재현 커밋에서는 it.fails)에는 /security로 돌아오면 scrollLeft 142 — 포커스가 남은 '내 계정'이 줄 기준 -138 ~ -18px로 가려짐.
   // 키보드 포커스(:focus-visible)일 때만 — 손가락·마우스로 누른 경우는 아래 QA-567.
-  it("/admin/users에서 '내 계정'에 키보드로 포커스해 /account로 갔다가 다시 /admin/users로 오면(뒤로 가기) 포커스한 '내 계정'을 줄 안에 둔다", () => {
+  it("/security에서 '내 계정'에 키보드로 포커스해 /account로 갔다가 다시 /security로 오면(뒤로 가기) 포커스한 '내 계정'을 줄 안에 둔다", () => {
     stubFocusVisible("keyboard");
-    const { rerender } = render(<SubNav pathname="/admin/users" user={OWNER} />);
+    const { rerender } = render(<SubNav pathname="/security" user={OWNER} />);
     const list = strip("더보기 하위 메뉴");
     expect(list.scrollLeft).toBe(142);
     const alerts = screen.getByRole("link", { name: "내 계정" });
@@ -157,7 +158,7 @@ describe("QA-566 — 주소가 바뀔 때 지금 칸이 없으면 줄을 처음�
     expect(list.scrollLeft).toBe(0);
     expect(document.activeElement).toBe(alerts);
 
-    rerender(<SubNav pathname="/admin/users" user={OWNER} />);
+    rerender(<SubNav pathname="/security" user={OWNER} />);
     expect(document.activeElement).toBe(alerts);
     expect(list.scrollLeft).toBe(0);
     // '내 계정'(4 ~ 124px)이 보이는 폭(scrollLeft ~ scrollLeft + 358) 안
@@ -176,17 +177,17 @@ describe("QA-567 — 손가락·마우스로 누른 칸에 남은 포커스는 �
   beforeEach(() => stubFocusVisible("pointer"));
 
   // 수정 전(재현 커밋에서는 it.fails)에는 /account로 돌아와도 scrollLeft 142 그대로 — 지금 칸 '내 계정'(4 ~ 124px)이 줄 기준 -138 ~ -18px로 가려짐.
-  it("/account에서 '사용자 관리'를 눌러 /admin/users로 갔다가 뒤로 가기로 /account에 오면 지금 칸 '내 계정'을 줄 안에 둔다", () => {
+  it("/account에서 '보안 공지'를 눌러 /security로 갔다가 뒤로 가기로 /account에 오면 지금 칸 '내 계정'을 줄 안에 둔다", () => {
     const { rerender } = render(<SubNav pathname="/account" user={OWNER} />);
     const list = strip("더보기 하위 메뉴");
     expect(list.scrollLeft).toBe(0);
-    const tapped = screen.getByRole("link", { name: "사용자 관리" });
+    const tapped = screen.getByRole("link", { name: "보안 공지" });
     act(() => tapped.focus());
     expect(tapped.matches(":focus-visible")).toBe(false);
     // 누르는 도중에는 줄을 움직이지 않습니다(아래 '누르는 도중' 시험) — 잘린 칸은 고른 뒤에 보입니다.
     expect(list.scrollLeft).toBe(0);
 
-    rerender(<SubNav pathname="/admin/users" user={OWNER} />);
+    rerender(<SubNav pathname="/security" user={OWNER} />);
     // 364 + 120 + 16 − 358 — 고른 뒤(주소가 바뀐 뒤) 지금 칸이 된 누른 칸을 보이게
     expect(list.scrollLeft).toBe(142);
 
@@ -219,16 +220,16 @@ describe("QA-567 — 손가락·마우스로 누른 칸에 남은 포커스는 �
   });
 
   // 수정 전(재현 커밋에서는 it.fails)에는 /more로 돌아와도 scrollLeft 142 그대로 — 첫 칸 '내 계정'이 줄 밖(새로 열면 0).
-  it("/more에서 '사용자 관리'를 눌러 /admin/users로 갔다가 뒤로 가기로 /more에 오면 줄을 처음(0)으로 둔다", () => {
+  it("/more에서 '보안 공지'를 눌러 /security로 갔다가 뒤로 가기로 /more에 오면 줄을 처음(0)으로 둔다", () => {
     const { rerender } = render(<SubNav pathname="/more" user={OWNER} />);
     const list = strip("더보기 하위 메뉴");
     expect(list.scrollLeft).toBe(0);
-    const tapped = screen.getByRole("link", { name: "사용자 관리" });
+    const tapped = screen.getByRole("link", { name: "보안 공지" });
     act(() => tapped.focus());
     // 누르는 도중에는 그대로 — 고른 뒤 보이게
     expect(list.scrollLeft).toBe(0);
 
-    rerender(<SubNav pathname="/admin/users" user={OWNER} />);
+    rerender(<SubNav pathname="/security" user={OWNER} />);
     expect(list.scrollLeft).toBe(142);
 
     rerender(<SubNav pathname="/more" user={OWNER} />);

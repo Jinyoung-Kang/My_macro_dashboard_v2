@@ -80,7 +80,7 @@ describe("탭과 펼침", () => {
   it("운영자의 더보기에는 운영 화면도 — 회원의 나무에는 없다", () => {
     const labelsOf = (user: SessionUser) =>
       navTree("/more", user).find((node) => node.tab.key === "more")?.groups?.[0].leaves.map((leaf) => leaf.item.label);
-    expect(labelsOf(OWNER)).toEqual(["내 계정", "데이터 저장소 상태", "보안 공지", "사용자 관리", "알림", "외부 API 연결 테스트", "AI 종합 분석"]);
+    expect(labelsOf(OWNER)).toEqual(["내 계정", "데이터 저장소 상태", "문답", "보안 공지", "사용자 관리", "알림", "외부 API 연결 테스트", "AI 종합 분석"]);
     expect(labelsOf(MEMBER)).toEqual(["내 계정", "알림", "AI 종합 분석"]);
   });
 });

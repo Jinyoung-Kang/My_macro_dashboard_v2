@@ -3,7 +3,7 @@
  * 그대로여야 합니다(실행 명세 §7 3행, 계획 §4 '요청 지킴 시험'). 개편 전 화면에서 먼저 통과시켜 두고 개편 커밋들이 그대로 통과합니다.
  *
  * 고정하는 것
- *  - 화면을 열 때 읽는 경로와 횟수(경로마다 한 번) — 회원과 운영자(운영자만 경제 캘린더).
+ *  - 화면을 열 때 읽는 경로와 횟수(경로마다 한 번) — 회원과 운영자(운영자만 금리 경로·경제 캘린더).
  *  - 실시간 시세는 자동 갱신 간격으로 구독하는 SSE 하나(GET 경로가 아님), 간격을 1분보다 길게 고르면 개요를 live 없이 다시 읽고 SSE도 그 간격으로.
  *  - 원본 데이터(GET /api/snapshot/text)는 열 때 읽지 않고, '원본 데이터 보기'를 누를 때 한 번 더 — 복사는 공유 읽기가 아니라 한 번 읽기(apiGet).
  *  - 지표 미리보기(검사 칸·대화상자)는 이미 받은 개요만 씁니다 — 지표를 골라도 요청이 늘지 않습니다(스파크라인을 두지 않은 까닭).
@@ -106,7 +106,7 @@ afterEach(() => {
 });
 
 describe("매크로 화면의 요청", () => {
-  it("회원: 열 때 여덟 경로를 한 번씩 읽고, 실시간 시세는 1분 간격 SSE 하나 — 경제 캘린더·원본 데이터는 읽지 않는다", async () => {
+  it("회원: 열 때 여덟 경로를 한 번씩 읽고, 실시간 시세는 1분 간격 SSE 하나 — 금리 경로·경제 캘린더·원본 데이터는 읽지 않는다", async () => {
     render(<SessionUserProvider user={MEMBER}><MacroPage /></SessionUserProvider>);
 
     expect(await settled()).toEqual(once(MEMBER_PATHS));
@@ -115,10 +115,10 @@ describe("매크로 화면의 요청", () => {
     expect(api.apiGet).not.toHaveBeenCalled();
   });
 
-  it("운영자: 회원 경로에 경제 캘린더 하나를 더 읽는다", async () => {
+  it("운영자: 회원 경로에 금리 경로·경제 캘린더 둘을 더 읽는다", async () => {
     render(<SessionUserProvider user={OWNER}><MacroPage /></SessionUserProvider>);
 
-    expect(await settled()).toEqual(once([...MEMBER_PATHS, endpoints.macro.econCalendar]));
+    expect(await settled()).toEqual(once([...MEMBER_PATHS, endpoints.macro.ratePath, endpoints.macro.econCalendar]));
   });
 
   it("'원본 데이터 보기'를 누르면 원본 글을 한 번 더 읽고, 다른 경로는 다시 읽지 않는다", async () => {

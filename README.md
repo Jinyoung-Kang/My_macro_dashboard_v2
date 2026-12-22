@@ -141,7 +141,7 @@ ssh ubuntu@my-macro-app                    # 서버 셸 — 그 안에서 bash ~
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 계층 구조, 데이터 흐름, 저장 스키마 |
 | [docs/SCREENS.md](docs/SCREENS.md) | 메뉴별 화면 안내, 모의 매매 얼개 |
 | [docs/API.md](docs/API.md) | REST 엔드포인트 목록 |
-| [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) | 수집 태스크 69개, 소스별 한계와 신뢰도 |
+| [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) | 수집 태스크 71개, 소스별 한계와 신뢰도 |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | `.env` 키, 운영 서버 설정 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 개발·테스트·Git·운영 서버 절차 |
 | [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md) | 로컬 설치·실행 상세 |

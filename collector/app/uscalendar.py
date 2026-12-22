@@ -7,14 +7,22 @@ app/uscalendar.py
 신정(토요일이면 전년 12-31에 쉬지 않음 — NYSE Rule 7.2) · 마틴 루터 킹 데이(1월 셋째 월) · 대통령의 날(2월 셋째 월) · 성금요일 ·
 메모리얼 데이(5월 마지막 월) · 준틴스(6-19) · 독립기념일(7-4) · 노동절(9월 첫째 월) · 추수감사절(11월 넷째 목) · 크리스마스(12-25).
 
-한계는 백엔드와 같습니다 — 임시 휴장(애도일·허리케인)은 담지 못합니다. 조기 폐장은 다루지 않습니다(날짜만 씀).
+'마지막으로 끝난 세션'(:func:`last_finished_session`)은 세션마다 한 번 받는 태스크(시장 폭·연방기금선물 — ADR 0061)가 '무엇을 받아야 하나'를
+정할 때 함께 씁니다. 태스크마다 따로 만들지 않습니다.
+
+한계는 백엔드와 같습니다 — 임시 휴장(애도일·허리케인)은 담지 못합니다. 조기 폐장일은 가리지 않고 그날도 보통 날의 마감을 기다립니다.
 시험(tests/test_uscalendar.py)은 백엔드 UsMarketCalendarTest와 같은 해(2024~2027)의 같은 날짜를 대조합니다.
 """
 from __future__ import annotations
 
 import calendar
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+NEW_YORK = ZoneInfo("America/New_York")
+# 그날 세션을 '끝났다'고 보는 뉴욕 시각 — 정규장 마감 16:00 + 여유 15분. 장부 이력의 확정 종가 기준(tasks/paper.latest_final_date)과 같습니다.
+SESSION_FINISHED_AT = time(16, 15)
 
 _MONDAY, _THURSDAY, _SATURDAY, _SUNDAY = 0, 3, 5, 6
 
@@ -81,3 +89,30 @@ def is_holiday(day: date) -> bool:
 def is_trading_day(day: date) -> bool:
     """평일이고 휴장일이 아니면 거래일."""
     return day.weekday() < _SATURDAY and not is_holiday(day)
+
+
+def previous_trading_day(day: date) -> date:
+    """``day``보다 앞선 가장 가까운 거래일."""
+    cursor = day - timedelta(days=1)
+    while not is_trading_day(cursor):
+        cursor -= timedelta(days=1)
+    return cursor
+
+
+def last_finished_session(now: datetime) -> date:
+    """
+    ``now`` 시점에 끝난 가장 늦은 미국 세션 날짜(뉴욕 날짜). 거래일이고 뉴욕 16:15이 됐으면(그 순간 포함) 그날, 그 밖(마감 전·주말·휴장일)은 앞 거래일.
+
+    조기 폐장일(13:00 마감)도 16:15까지 기다립니다 — 몇 시간 늦을 뿐, 끝나지 않은 세션을 끝났다고 하지는 않습니다. 휴장일은 해마다 규칙으로 세므로
+    '달력이 없는 해'가 없고, 임시 휴장일은 거래일로 셉니다(모듈 설명의 한계 — 그날은 받을 자료가 없어 부르는 쪽의 날짜 대조에서 걸러집니다).
+
+    :param now: 시간대가 있는 시각(UTC·KST·뉴욕 무엇이든 같은 답)
+    :raises ValueError: 시간대가 없음 — 짐작하면 기계의 시간대(이 PC는 KST, 서버는 UTC)에 따라 세션이 하루 어긋나므로 받지 않습니다
+    """
+    if now.utcoffset() is None:
+        raise ValueError("시간대가 있는 시각이어야 합니다 — 시간대 없는 시각은 어느 세션인지 정할 수 없습니다")
+    local = now.astimezone(NEW_YORK)
+    today = local.date()
+    if is_trading_day(today) and local.time() >= SESSION_FINISHED_AT:
+        return today
+    return previous_trading_day(today)

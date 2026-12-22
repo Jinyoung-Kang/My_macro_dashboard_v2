@@ -283,6 +283,11 @@ jobs:
             TOSS_TRADING_MAX_BUY_KRW_PER_DAY=5000000 TOSS_TRADING_MAX_EQUITY_KRW=10000000 \
             docker compose --env-file /dev/null -f docker-compose.yml -f compose.vultr.yml config --format json \
             | jq -e '(.services.collector.environment | .TOSS_TRADING_ENABLED == "true" and .TOSS_TRADING_MAX_ORDER_KRW == "1000000" and .TOSS_TRADING_MAX_ORDERS_PER_DAY == "20" and .TOSS_TRADING_MAX_BUY_KRW_PER_DAY == "5000000" and .TOSS_TRADING_MAX_EQUITY_KRW == "10000000" and (has("REAL_TRADE_ENABLED") | not)) and (.services.backend.environment | .REAL_TRADE_ENABLED == "true" and (keys | map(select(startswith("TOSS_"))) | length == 0))'
+          # 문답(ADR 0059·0060)의 스위치 셋도 서버 .env의 값으로만 켬 — 기본 "false"·봇 토큰 빈 값. 여섯 이름은 백엔드만 받음(수집기를 비롯한 다른 서비스에 없음)
+          jq -e '.services.backend.environment | .ASK_ENABLED == "false" and .ASK_MODEL == "claude-sonnet-5-6" and .ASK_DAILY_LIMIT == "40" and .TELEGRAM_ASK_ENABLED == "false" and .TELEGRAM_ASK_BOT_TOKEN == "" and .ASK_ACCOUNT_CARDS_ENABLED == "false"' "$RUNNER_TEMP/vultr.json"
+          ASK_ENABLED=true ASK_MODEL=claude-haiku-5-5 ASK_DAILY_LIMIT=7 TELEGRAM_ASK_ENABLED=true TELEGRAM_ASK_BOT_TOKEN=ci-ask-bot ASK_ACCOUNT_CARDS_ENABLED=true \
+            docker compose --env-file /dev/null -f docker-compose.yml -f compose.vultr.yml config --format json \
+            | jq -e '(.services.backend.environment | .ASK_ENABLED == "true" and .ASK_MODEL == "claude-haiku-5-5" and .ASK_DAILY_LIMIT == "7" and .TELEGRAM_ASK_ENABLED == "true" and .TELEGRAM_ASK_BOT_TOKEN == "ci-ask-bot" and .ASK_ACCOUNT_CARDS_ENABLED == "true") and ([.services | to_entries[] | select(.key != "backend") | .value.environment // {} | keys[] | select(startswith("ASK_") or startswith("TELEGRAM_ASK_"))] | length == 0)'
           # 브라우저 컨테이너(차단 통과 수집 계층의 계층 2 — ADR 0026): 포트 없음, 망은 fetchnet 하나(기본 망의 postgres·backend에 닿지 못함),
           # 권한 전부 제거·권한 상승 금지·seccomp 프로필. 수집기만 두 망에 붙고 나머지 서비스는 기본 망에만 있습니다.
           jq -e '.services.browser | ((.ports // []) | length == 0) and (.networks | keys == ["fetchnet"]) and .cap_drop == ["ALL"]' "$RUNNER_TEMP/vultr.json"
@@ -332,6 +337,8 @@ jobs:
         # 토스 실제 계좌 읽기 전용 조회(ADR 0025)는 운영 서버에서만 켜므로, 셸에 TOSS_ACCOUNT_ENABLED=true가 있어도 로컬·QA 해석은 "false"여야 합니다.
         # 실제 매매(ADR 0028)의 두 서버 스위치(수집기 TOSS_TRADING_ENABLED·백엔드 REAL_TRADE_ENABLED)도 같습니다 — 셸에 true가 있어도 "false"이고,
         # 한도 네 값(TOSS_TRADING_MAX_*)은 로컬·QA 수집기에 넘기지 않으며, 백엔드에는 TOSS_*가, 수집기에는 REAL_TRADE_ENABLED가 없습니다.
+        # 문답(ADR 0059·0060)은 로컬에서 .env로 켤 수 있지만 텔레그램 문답·계좌 카드는 운영 서버에서만 켭니다 — 셸에 true가 있어도 로컬은 두 스위치가, QA는
+        # 셋 모두가 "false"이고, 봇 토큰은 로컬·QA 백엔드에 넘기지 않습니다.
         # 브라우저 컨테이너(ADR 0026)도 운영 서버에만 있습니다 — 로컬·QA 해석에는 그 서비스가 없고, 셸에 BROWSER_FETCH_URL·BROWSER_FETCH_TOKEN이
         # 있어도 수집기의 값은 빈 값이어야 합니다(QA 스택에서 계층 2가 실제 사이트로 나가지 않게).
         run: |
@@ -359,8 +366,12 @@ jobs:
           jq -e '.services.backend.environment.PAPER_ENABLED == "false"' "$RUNNER_TEMP/local.json"
           PAPER_ENABLED=true docker compose --env-file /dev/null -f docker-compose.yml config --format json \
             | jq -e '.services.backend.environment.PAPER_ENABLED == "false"'
+          jq -e '.services.backend.environment | .ASK_ENABLED == "false" and .ASK_MODEL == "claude-sonnet-5-6" and .ASK_DAILY_LIMIT == "40" and .TELEGRAM_ASK_ENABLED == "false" and .ASK_ACCOUNT_CARDS_ENABLED == "false" and (has("TELEGRAM_ASK_BOT_TOKEN") | not)' "$RUNNER_TEMP/local.json"
+          ASK_ENABLED=true TELEGRAM_ASK_ENABLED=true TELEGRAM_ASK_BOT_TOKEN=ci-ask-bot ASK_ACCOUNT_CARDS_ENABLED=true docker compose --env-file /dev/null -f docker-compose.yml config --format json \
+            | jq -e '(.services.backend.environment | .ASK_ENABLED == "true" and .TELEGRAM_ASK_ENABLED == "false" and .ASK_ACCOUNT_CARDS_ENABLED == "false" and (has("TELEGRAM_ASK_BOT_TOKEN") | not)) and ([.services | to_entries[] | select(.key != "backend") | .value.environment // {} | keys[] | select(startswith("ASK_") or startswith("TELEGRAM_ASK_"))] | length == 0)'
           LOCAL_NO_LOGIN=true TOSS_ACCOUNT_ENABLED=true BROWSER_FETCH_URL=http://browser:8191 BROWSER_FETCH_TOKEN=ci-browser-token POLITE_FETCH_ENABLED=true \
             TOSS_TRADING_ENABLED=true REAL_TRADE_ENABLED=true TOSS_TRADING_MAX_ORDER_KRW=1000000 \
+            ASK_ENABLED=true TELEGRAM_ASK_ENABLED=true TELEGRAM_ASK_BOT_TOKEN=ci-ask-bot ASK_ACCOUNT_CARDS_ENABLED=true \
             docker compose --env-file /dev/null -f docker-compose.yml -f scripts/qa/docker-compose.qa.yml \
             config --format json > "$RUNNER_TEMP/qa.json"
           jq -e '.services.backend.environment.DASHBOARD_LOCAL_NO_LOGIN == "false"' "$RUNNER_TEMP/qa.json"
@@ -368,6 +379,7 @@ jobs:
           jq -e '(.services.collector.environment | .TOSS_TRADING_ENABLED == "false" and (keys | map(select(startswith("TOSS_TRADING_MAX_"))) | length == 0) and (has("REAL_TRADE_ENABLED") | not)) and (.services.backend.environment | .REAL_TRADE_ENABLED == "false" and (keys | map(select(startswith("TOSS_"))) | length == 0))' "$RUNNER_TEMP/qa.json"
           jq -e '(.services | has("browser") | not) and (.services.collector.environment | .BROWSER_FETCH_URL == "" and .BROWSER_FETCH_TOKEN == "")' "$RUNNER_TEMP/qa.json"
           jq -e '.services.collector.environment.POLITE_FETCH_ENABLED == "false"' "$RUNNER_TEMP/qa.json"
+          jq -e '(.services.backend.environment | .ASK_ENABLED == "false" and .TELEGRAM_ASK_ENABLED == "false" and .ASK_ACCOUNT_CARDS_ENABLED == "false" and (has("TELEGRAM_ASK_BOT_TOKEN") | not)) and ([.services | to_entries[] | select(.key != "backend") | .value.environment // {} | keys[] | select(startswith("ASK_") or startswith("TELEGRAM_ASK_"))] | length == 0)' "$RUNNER_TEMP/qa.json"
           # QA 스택은 모의 매매 정기 작업을 덧붙임이 켬(전용 DB·차단 프록시·빈 AI 키) — 값이 없으면 "true"
           jq -e '.services.backend.environment.PAPER_ENABLED == "true"' "$RUNNER_TEMP/qa.json"
           jq -e '[.services[].ports[]?] | length > 0 and all(.host_ip == "127.0.0.1")' "$RUNNER_TEMP/qa.json"

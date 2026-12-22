@@ -10,6 +10,7 @@ from .bls_actuals import due as bls_due, task_us_bls_actuals
 from .us_release import due as release_due, task_us_consensus_release
 from .earnings_surprise import task_earnings_surprise
 from .econ_calendar import task_econ_calendar_tradingview
+from .fed_funds_futures import task_fed_funds_futures
 from .filings import task_sec_13f, task_sec_13f_track_record
 from .info import (
     blog_task, task_info_krx_daily, task_info_naver_flows, task_info_waedge_blogs, task_info_waedge_brief, task_info_waedge_people,
@@ -39,6 +40,7 @@ from .series import (
     task_fred_series, task_fx_history, task_krx_futures, task_sector_history, task_volatility_history,
 )
 from .toss import task_toss_market_flows, task_toss_radar_universe, task_toss_stock_flows
+from .us_breadth import task_us_breadth
 from .us_calendar import task_us_calendar
 from .us_consensus import task_us_calendar_consensus
 
@@ -97,6 +99,11 @@ ALL_TASKS: tuple[Task, ...] = (
          "보안 공지 — KISA 보호나라 보안공지 목록·상세(제품별 영향받는 버전 표), KST 6시간 구간마다 무작위 한 번(하루 최대 4번) (운영자 화면 '보안 공지')",
          due=security_due),
     Task("volatility_history", "slow", task_volatility_history, "VIX·MOVE 변동성 시계열", yahoo=True),
+    # 세션마다 한 번 받는 새 시장 자료 둘(ADR 0061) — slow에 두고 태스크 안에서 때를 가립니다(us_calendar_consensus와 같은 방식). 때가 아니거나 이미 받은
+    # 회차는 Idle(외부 호출 0회). 운영자 화면만 읽고 모의 매매 패킷·AI 입력은 읽지 않습니다.
+    Task("us_breadth", "slow", task_us_breadth, "S&P 500 시장 폭 — 20·50·200일선 위 종목 비율 (TradingView, 세션마다 한 번·이력 누적, 운영자 화면 전용)"),
+    Task("fed_funds_futures", "slow", task_fed_funds_futures,
+         "연방기금선물 13개월 — 달마다의 평균 실효금리 100 − 종가, 지금 목표 범위·EFFR (Yahoo·FRED, 세션마다 한 번, 운영자 화면 전용)", yahoo=True),
     Task("cot_history", "slow", task_cot_history, "CFTC COT (주 1회 발표)"),
     Task("daum_futures_trend", "slow", task_daum_futures_trend, "Daum 선물 투자주체별 수급"),
     Task("fsc_prices", "slow", task_fsc_prices, "국내 공식 일별 시세 (금융위)"),

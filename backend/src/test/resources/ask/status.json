@@ -1,0 +1,9 @@
+{
+  "available": true,
+  "reason": null,
+  "quota": {
+    "used": 3,
+    "limit": 40
+  },
+  "accountCards": true
+}

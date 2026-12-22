@@ -96,7 +96,7 @@ cd collector && TEST_DATABASE_URL=postgresql://macro:macro@localhost:5434/macrod
 
 ```bash
 bash scripts/qa/qa-stack.sh up        # 로그인 모드(기본) — 흐름 다섯 모두. QA_NO_LOGIN=1이면 로그아웃 흐름만 '해당 없음'
-make smoke                            # 씨앗 둘(scripts/qa/smoke-seed.sql·security-seed.sql)을 넣고 화면 58개 + 흐름, 어긋나면 끝 코드 1
+make smoke                            # 씨앗 둘(scripts/qa/smoke-seed.sql·security-seed.sql)을 넣고 화면 59개 + 흐름, 어긋나면 끝 코드 1
 make smoke ARGS="--only /paper --no-flows"          # 일부 화면만, 쓰기 없이
 make smoke ARGS="--no-flows --only /liquidity --block '*/api/liquidity*'"   # 음성 대조 — 실패로 끝나야 함
 ```
@@ -112,7 +112,7 @@ make smoke ARGS="--no-flows --only /liquidity --block '*/api/liquidity*'"   # �
 - 로그인 모드의 흐름(QA-1028 로그아웃)은 계정 표에 `.env.qa`의 계정이 있는 DB에서만 됩니다. 운영 백업을 복원한 QA DB는 계정이 운영 것이라 `.env.qa`로 로그인하지 못하고
   (운영자 계정은 계정이 하나도 없을 때만 만들어짐) 연기 시험이 '로그인하지 못했습니다'로 끝납니다. 그럴 때는 본 스택을 지우지 말고 잠시 멈춘 뒤 새 DB의 임시 스택에서 흐름만 봅니다 —
   `bash scripts/qa/qa-stack.sh compose stop` → `QA_PROJECT=my_macrodash_v2_qa_login bash scripts/qa/qa-stack.sh up` → `QA_PROJECT=my_macrodash_v2_qa_login make smoke ARGS="--flows-only"` →
-  `QA_PROJECT=my_macrodash_v2_qa_login bash scripts/qa/qa-stack.sh down`(그 프로젝트의 볼륨만 지움) → 본 스택 `compose start`. 화면 전체(58개)는 본 스택에서 봅니다 — 새 DB(빈 저장본)의 임시 스택에서 화면 전체를 돌려 본 적은 없습니다.
+  `QA_PROJECT=my_macrodash_v2_qa_login bash scripts/qa/qa-stack.sh down`(그 프로젝트의 볼륨만 지움) → 본 스택 `compose start`. 화면 전체(59개)는 본 스택에서 봅니다 — 새 DB(빈 저장본)의 임시 스택에서 화면 전체를 돌려 본 적은 없습니다.
 - 보안 공지 상세(`/security/900001`)는 씨앗의 가짜 공지라 `make smoke`가 `security-seed.sql`도 넣습니다(QA-1044 — 전에는 새로 복원한 QA DB에서 이 화면이 404로 늘 실패). 씨앗은 자기 가짜 행만 지우고 다시 넣습니다.
 - 순수 함수(인자·판정·가드) 시험은 `node --test scripts/qa/ui-smoke.test.js`이고 `make test-frontend`와 CI가 돌립니다.
 
@@ -135,7 +135,7 @@ make smoke ARGS="--no-flows --only /liquidity --block '*/api/liquidity*'"   # �
 | 화면 안 이동 시간 | `node scripts/qa/nav-timing.js --base http://127.0.0.1:13002` | 감속 없음·CPU 4배 다섯 번 중앙값 |
 | 처음 열 때 React가 그리는 컴포넌트·횟수 | `node scripts/qa/render-profile.js --base …` | 시간은 `next build --profile --no-mangling` 빌드에서만 |
 | 화면 감사(12px·누름 자리·넘침·대비·알약) | `node scripts/qa/ui-audit.js --base http://127.0.0.1:13002 --widths 390,1024,1440 --out <작업 폴더>` | 의존성 없는 머리 없는 크롬, 로그인 없는 모드 스택에. `--only <경로 일부>`. 작업대 개편 전후 비교 — [화면 감사 기록](qa/2026-11-16-workbench-ui-audit.md) |
-| 화면이 깨지지 않았는지(58개 + 흐름 다섯) | `make smoke` | 위 [브라우저 연기 시험](#브라우저-연기-시험-make-smoke) |
+| 화면이 깨지지 않았는지(59개 + 흐름 다섯) | `make smoke` | 위 [브라우저 연기 시험](#브라우저-연기-시험-make-smoke) |
 
 ### 프레임 펼치기 재실행 대조 ([ADR 0057](adr/0057-frame-graph.md) 결정 9)
 
@@ -516,10 +516,10 @@ GitHub 읽기 전용 배포 키(서버 ubuntu `~/.ssh/id_ed25519_github`, `~/.ss
 ```bash
 # PC(저장소 최상위) — 로컬에서 옮길 줄만 걸러(서버에 적지 않는 이름과 서버 전용 이름을 모두 뺌) Tailscale SSH의 stdin으로 보내고 지웁니다.
 # 서버는 지금 .env를 .env.bak-<UTC 시각>(600)으로 떠 둔 뒤, 받은 줄 뒤에 지금 .env의 서버 전용 줄을 그대로 붙여 한 번에 바꿉니다(mv).
-tmp="$(mktemp)" && grep -Ev '^[[:space:]]*(export[[:space:]]+)?(DATABASE_PORT|BACKEND_PORT|COLLECTOR_PORT|FRONTEND_PORT|LOCAL_NO_LOGIN|FRONTEND_ORIGIN|PUBLIC_URL|AWS_INSTANCE_ID|ORIGIN_SECRET|GATE_[A-Z0-9_]*|VULTR_[A-Z0-9_]*|TAILSCALE_[A-Z0-9_]*|TAILNET_DOMAIN|COMPOSE_FILE|AWS_BACKUP_BUCKET|PUBLIC_ORIGIN|PAPER_KR_START_DATE|PAPER_ENABLED|COOKIE_SECURE|TAILNET_OWNER_LOGIN|TELEGRAM_[A-Z0-9_]*|TOSS_CLIENT_ID|TOSS_CLIENT_SECRET|TOSS_ACCOUNT_ENABLED|TOSS_TRADING_[A-Z0-9_]*|REAL_TRADE_ENABLED|BROWSER_[A-Z0-9_]*|POLITE_FETCH_ENABLED|BUILD_CACHE_MAX|DISK_WARN_PCT|DISK_CRIT_PCT)=' .env > "$tmp" \
+tmp="$(mktemp)" && grep -Ev '^[[:space:]]*(export[[:space:]]+)?(DATABASE_PORT|BACKEND_PORT|COLLECTOR_PORT|FRONTEND_PORT|LOCAL_NO_LOGIN|FRONTEND_ORIGIN|PUBLIC_URL|AWS_INSTANCE_ID|ORIGIN_SECRET|GATE_[A-Z0-9_]*|VULTR_[A-Z0-9_]*|TAILSCALE_[A-Z0-9_]*|TAILNET_DOMAIN|COMPOSE_FILE|AWS_BACKUP_BUCKET|PUBLIC_ORIGIN|PAPER_KR_START_DATE|PAPER_ENABLED|COOKIE_SECURE|TAILNET_OWNER_LOGIN|TELEGRAM_[A-Z0-9_]*|TOSS_CLIENT_ID|TOSS_CLIENT_SECRET|TOSS_ACCOUNT_ENABLED|TOSS_TRADING_[A-Z0-9_]*|REAL_TRADE_ENABLED|ASK_[A-Z0-9_]*|BROWSER_[A-Z0-9_]*|POLITE_FETCH_ENABLED|BUILD_CACHE_MAX|DISK_WARN_PCT|DISK_CRIT_PCT)=' .env > "$tmp" \
   && ssh ubuntu@my-macro-app 'set -eu; cd ~/My_macro_dashboard_v2; [ -f .env ] || { echo "✗ 서버 .env가 없습니다 — 처음 한 번은 아래 뼈대부터 만듭니다" >&2; exit 1; }
 umask 077; b=".env.bak-$(date -u +%Y%m%d-%H%M%S)"; cp -p .env "$b"; cat > .env.new; printf "\n" >> .env.new
-grep -E "^[[:space:]]*(export[[:space:]]+)?(COMPOSE_FILE|AWS_BACKUP_BUCKET|PUBLIC_ORIGIN|PAPER_KR_START_DATE|PAPER_ENABLED|COOKIE_SECURE|TAILNET_OWNER_LOGIN|TELEGRAM_[A-Z0-9_]*|TOSS_CLIENT_ID|TOSS_CLIENT_SECRET|TOSS_ACCOUNT_ENABLED|TOSS_TRADING_[A-Z0-9_]*|REAL_TRADE_ENABLED|BROWSER_[A-Z0-9_]*|POLITE_FETCH_ENABLED|BUILD_CACHE_MAX|DISK_WARN_PCT|DISK_CRIT_PCT)=" .env >> .env.new || true
+grep -E "^[[:space:]]*(export[[:space:]]+)?(COMPOSE_FILE|AWS_BACKUP_BUCKET|PUBLIC_ORIGIN|PAPER_KR_START_DATE|PAPER_ENABLED|COOKIE_SECURE|TAILNET_OWNER_LOGIN|TELEGRAM_[A-Z0-9_]*|TOSS_CLIENT_ID|TOSS_CLIENT_SECRET|TOSS_ACCOUNT_ENABLED|TOSS_TRADING_[A-Z0-9_]*|REAL_TRADE_ENABLED|ASK_[A-Z0-9_]*|BROWSER_[A-Z0-9_]*|POLITE_FETCH_ENABLED|BUILD_CACHE_MAX|DISK_WARN_PCT|DISK_CRIT_PCT)=" .env >> .env.new || true
 gone=; for n in $(sed -nE "s/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2/p" .env | sort -u); do grep -Eq "^[[:space:]]*(export[[:space:]]+)?$n=" .env.new || gone="$gone $n"; done
 chmod 600 .env.new && mv .env.new .env && echo "✓ 서버 .env를 바꿨습니다(이전 판 $b — 배포를 확인한 뒤 지움)"
 [ -z "$gone" ] || echo "경고: 새 .env에 없는 이름:$gone — 서버에만 둔 줄이면 $b에서 그 줄을 다시 붙입니다"' < "$tmp"; rm -f "$tmp"
@@ -534,11 +534,11 @@ printf 'COMPOSE_FILE=docker-compose.yml:compose.vultr.yml\nAWS_BACKUP_BUCKET=%s\
 - PC가 거르는 이름은 두 갈래입니다. **서버에 적지 않는 이름**(포트 네 줄·`LOCAL_NO_LOGIN`·`FRONTEND_ORIGIN`·`PUBLIC_URL`·옛 AWS 공개 주소용 값·PC 전용 `AWS_INSTANCE_ID`·`VULTR_*`·
   `TAILSCALE_*`·`TAILNET_DOMAIN` — `deploy.sh`가 막는 이름)과 **서버 전용 이름** — `COMPOSE_FILE`·`AWS_BACKUP_BUCKET`·`PUBLIC_ORIGIN`·`PAPER_KR_START_DATE`(한국 출발일),
   `PAPER_ENABLED`·`COOKIE_SECURE`(로컬의 `false`는 옮기지 않음 — 서버는 비우면 켜짐·Secure, 정비 때 서버에서 일부러 적은 값은 그대로 남음),
-  `TAILNET_OWNER_LOGIN`·`TELEGRAM_*`, 토스 키 `TOSS_CLIENT_ID`·`TOSS_CLIENT_SECRET`, `TOSS_ACCOUNT_ENABLED`, 실제 매매 여섯 줄 `TOSS_TRADING_*`·`REAL_TRADE_ENABLED`, `BROWSER_*`, `POLITE_FETCH_ENABLED`(차단 통과 수집 멈춤 — ADR 0035),
+  `TAILNET_OWNER_LOGIN`·`TELEGRAM_*`, 토스 키 `TOSS_CLIENT_ID`·`TOSS_CLIENT_SECRET`, `TOSS_ACCOUNT_ENABLED`, 실제 매매 여섯 줄 `TOSS_TRADING_*`·`REAL_TRADE_ENABLED`, 문답 `ASK_*`(텔레그램 문답 두 줄은 `TELEGRAM_*`에 듦), `BROWSER_*`, `POLITE_FETCH_ENABLED`(차단 통과 수집 멈춤 — ADR 0035),
   `BUILD_CACHE_MAX`·`DISK_WARN_PCT`·`DISK_CRIT_PCT`(빌드 캐시 상한·디스크 알림 임계 — 아래 '디스크').
   서버 전용 이름은 서버의 지금 값을 그대로 이어 붙이므로, 실제 매매를 켠 채 다시 전달해도 서버 스위치·한도·토스 키가 그대로입니다
   (예전 절차는 서버 `.env`를 통째로 덮어써, 로컬의 빈 줄 때문에 토스 키가 빈 값이 되면 수집기가 알림 없이 키 없음(`not-configured`)으로 주문 전에 막힐 수 있었음).
-- 텔레그램 봇은 네 개입니다(2026-11-08) — 운영 `TELEGRAM_BOT_TOKEN`, 미국 모의 `TELEGRAM_US_BOT_TOKEN`, 한국 모의 `TELEGRAM_KR_BOT_TOKEN`, 실제 계좌·ISA `TELEGRAM_ACCOUNT_BOT_TOKEN`. 대화방은 `TELEGRAM_CHAT_ID` 하나를 함께 쓰고, 토큰이 빈 알림은 운영 봇으로 갑니다. 새 봇은 텔레그램에서 시작(Start)을 눌러 둬야 메시지를 받습니다.
+- 텔레그램 봇은 다섯 개입니다(알림 넷 2026-11-08, 문답 하나 2026-12-22) — 운영 `TELEGRAM_BOT_TOKEN`, 미국 모의 `TELEGRAM_US_BOT_TOKEN`, 한국 모의 `TELEGRAM_KR_BOT_TOKEN`, 실제 계좌·ISA `TELEGRAM_ACCOUNT_BOT_TOKEN`, 문답 `TELEGRAM_ASK_BOT_TOKEN`. 대화방은 `TELEGRAM_CHAT_ID` 하나를 함께 쓰고, 토큰이 빈 알림은 운영 봇으로 갑니다. 문답 봇만 글을 받으며(`TELEGRAM_ASK_ENABLED=true`일 때), 토큰이 비면 운영 봇으로 넘어가지 않고 받지 않습니다. 새 봇은 텔레그램에서 시작(Start)을 눌러 둬야 메시지를 받습니다.
 - 서버 전용 이름을 새로 만들면 위 두 목록(PC의 `grep -Ev`, 서버의 `grep -E`)에 같이 더합니다. 지금 `.env`에 있던 이름이 새 `.env`에서 빠지면 이름만 '경고'로 찍습니다 —
   서버에만 둔 줄이면 백업에서 그 줄을 다시 붙입니다. 로컬 `.env` 끝 줄에 줄바꿈이 없어도 서버가 줄바꿈을 하나 넣고 이어 붙입니다.
 - 바꾼 값은 다시 배포해야 컨테이너에 들어갑니다(`bash scripts/vultr/deploy.sh` — 실제 매매가 꺼져 있지 않으면 한국 거래 창 밖에서). 백업 `.env.bak-*`에는 비밀값이 있어

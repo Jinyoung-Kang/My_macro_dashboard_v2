@@ -211,6 +211,15 @@ services:
       # 실제 매매(ADR 0028)의 백엔드 스위치 — 운영 서버에서만 켭니다. 보간 없는 값이라 로컬 .env·셸의 REAL_TRADE_ENABLED가 끼어들 자리가 없고
       # QA 덧붙임도 물려받습니다. 서버는 compose.vultr.yml이 넘깁니다. 백엔드는 토스 값(TOSS_*)을 받지 않습니다.
       REAL_TRADE_ENABLED: "false"
+      # 문답(ADR 0059, 운영자 전용) — .env에 ASK_ENABLED=true가 있을 때만 켜짐. 모델은 claude-sonnet-5-6·claude-haiku-5-5만(다른 값이면 백엔드가 뜨지 않음),
+      # 하루(KST) 질문 상한은 화면과 텔레그램이 함께 셉니다.
+      ASK_ENABLED: "${ASK_ENABLED:-false}"
+      ASK_MODEL: "${ASK_MODEL:-claude-sonnet-5-6}"
+      ASK_DAILY_LIMIT: "${ASK_DAILY_LIMIT:-40}"
+      # 텔레그램 문답과 계좌 카드(실제 계좌·ISA의 읽기 전용 카드, ADR 0060)는 운영 서버에서만 켭니다. 보간 없는 값이라 로컬 .env·셸의 값이 끼어들 자리가
+      # 없고 QA 덧붙임도 물려받습니다 — 같은 봇을 두 곳에서 받으면 서로 끊깁니다. 봇 토큰(TELEGRAM_ASK_BOT_TOKEN)은 compose.vultr.yml만 넘깁니다.
+      TELEGRAM_ASK_ENABLED: "false"
+      ASK_ACCOUNT_CARDS_ENABLED: "false"
     ports:
       # 이 맥에서만 — 로그인 없이 운영자로 받는 API라 다른 기기에 열지 않습니다(위 머리말).
       - "127.0.0.1:${BACKEND_PORT:-8080}:8080"

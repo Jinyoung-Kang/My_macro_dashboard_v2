@@ -51,7 +51,7 @@ describe("목차 항목", () => {
     CLOCK,
   );
 
-  it("회원은 일곱, 운영자는 경제 캘린더를 더해 여덟 — 절 id는 MACRO_SECTIONS", () => {
+  it("회원은 일곱, 운영자는 금리 경로(금리차 다음)와 경제 캘린더(맨 끝)를 더해 아홉 — 절 id는 MACRO_SECTIONS", () => {
     const member = macroIndexItems(groups, false);
     expect(member.map((entry) => entry.label)).toEqual(["지표", "환율 비교", "장단기 금리차", "신용·변동성", "심화 지표", "단독 차트", "비공식 시세"]);
     expect(member.map((entry) => entry.id)).toEqual([
@@ -59,8 +59,11 @@ describe("목차 항목", () => {
       MACRO_SECTIONS.advanced, MACRO_SECTIONS.single, MACRO_SECTIONS.scraped,
     ]);
     const owner = macroIndexItems(groups, true);
-    expect(owner).toHaveLength(8);
-    expect(owner[7]).toEqual({ id: MACRO_SECTIONS.calendar, label: "경제 캘린더" });
+    expect(owner).toHaveLength(9);
+    expect(owner[3]).toEqual({ id: MACRO_SECTIONS.ratePath, label: "금리 경로" });
+    expect(owner[8]).toEqual({ id: MACRO_SECTIONS.calendar, label: "경제 캘린더" });
+    // 운영자 전용 두 칸을 빼면 회원의 목차와 같습니다(차례도).
+    expect(owner.filter((_, index) => index !== 3 && index !== 8)).toEqual(member);
   });
 
   it("지표 개수는 카드 수, 하위 칸은 범주(앞 그림 문자 뗌·닻 id)", () => {

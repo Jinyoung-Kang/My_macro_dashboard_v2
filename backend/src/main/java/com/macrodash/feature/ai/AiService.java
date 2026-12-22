@@ -1004,6 +1004,17 @@ public class AiService {
     }
 
     /**
+     * 구조화 출력으로 이 모델을 지금 부를 수 없는 까닭 — 요청을 보내지 않고 이 배포의 설정만 봅니다. 부를 수 있으면 empty입니다. 값은 불렀을 때의
+     * {@link StructuredResult#errorKind()}와 같은 이름이고, {@code NOT_ALLOWED}(허용 목록 밖)를 {@code NO_KEY}(키 없음)보다 먼저 봅니다.
+     */
+    public Optional<String> structuredUnusable(String model) {
+        if (!structuredModelAllowed(model)) {
+            return Optional.of("NOT_ALLOWED");
+        }
+        return anthropicKey == null || anthropicKey.isBlank() ? Optional.of("NO_KEY") : Optional.empty();
+    }
+
+    /**
      * 구조화 출력 호출 — 스키마로 응답 모양을 강제하는 Claude 호출 한 번(설계 §0-4·§5-1).
      *
      * <p>리포트 경로와 따로입니다: 엔진 레지스트리·자동 탐색(폴오버)·번역을 타지 않고, 부른 쪽이 고른 모델만
@@ -1125,12 +1136,13 @@ public class AiService {
         }
         OutputConfig.Effort level = effortOf(effort);
 
-        if (!structuredModelAllowed(model)) {
+        String unusable = structuredUnusable(model).orElse(null);
+        if ("NOT_ALLOWED".equals(unusable)) {
             return new StructuredResult(false, null, null, "NOT_ALLOWED",
                     ("이 배포의 AI_ENGINES 허용 목록에 %s 모델이 없어 부르지 않았습니다 — 목록을 비우거나 이 모델의 엔진을 넣고 "
                             + "make up 하세요(ADR 0014·0018).").formatted(model), false, null, null, null, null, 0L);
         }
-        if (anthropicKey == null || anthropicKey.isBlank()) {
+        if (unusable != null) {
             return new StructuredResult(false, null, null, "NO_KEY",
                     "Claude API Key 누락 — .env에 ANTHROPIC_API_KEY를 넣고 make up 하세요.", false,
                     null, null, null, null, 0L);

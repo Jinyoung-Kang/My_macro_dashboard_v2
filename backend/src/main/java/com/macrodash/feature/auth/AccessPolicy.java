@@ -110,6 +110,10 @@ public final class AccessPolicy {
                 "POST /api/ai/test");
         // 경제 캘린더 — 차단 통과 수집 계층으로 받은 자료(ADR 0026). 운영자 한 명만 보는 화면이라는 조건(DATA_SOURCES §5)이라 회원에게 열지 않음
         owner("GET /api/macro/econ-calendar");
+        // 시장 폭·금리 경로(ADR 0061) — 비공식 출처(TradingView·Yahoo)로 받은 자료라 경제 캘린더와 같은 까닭으로 회원에게 열지 않음. 저장본만 읽음
+        owner("GET /api/sector/breadth", "GET /api/macro/rate-path");
+        // 문답(ADR 0059) — 모의 매매 기록을 읽고 운영자 키로 유료 모델을 부름(하루 상한). 계좌 카드(ADR 0060)는 실제 계좌·ISA의 값을 읽기만 함(토스를 부르지 않음)
+        owner("GET /api/ask/status", "POST /api/ask", "GET /api/ask/account");
         // 정보 수집(사이드바 '정보 수집', ADR 0035·0036) — 운영자 화면 전용, 저장본·수집기 상태만 읽음
         owner("GET /api/info/catalog", "GET /api/info/mechanism", "GET /api/info/items", "GET /api/info/items/{id}",
                 "GET /api/info/headlines", "GET /api/info/sources", "GET /api/info/flows", "GET /api/info/gurus", "GET /api/info/krx");

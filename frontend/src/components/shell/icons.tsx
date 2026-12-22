@@ -73,6 +73,13 @@ const MENU_PATHS: Record<string, React.ReactNode> = {
       <path d="M4.5 12c0 1.4 3.4 2.5 7.5 2.5s7.5-1.1 7.5-2.5" />
     </>
   ),
+  // 문답 — 말풍선 안의 글 두 줄(자료로 답하는 글).
+  "/ask": (
+    <>
+      <path d="M4 4.5h16a1 1 0 0 1 1 1V16a1 1 0 0 1-1 1H9.5L5 21v-4H4a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1z" />
+      <path d="M7.5 9h9M7.5 12.5h5.5" />
+    </>
+  ),
   "/connections": (
     <>
       <path d="M9 7V3M15 7V3" />

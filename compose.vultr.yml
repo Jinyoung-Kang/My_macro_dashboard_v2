@@ -130,6 +130,12 @@ services:
       # 실제 매매(ADR 0028)의 백엔드 스위치 — 서버 .env에 REAL_TRADE_ENABLED=true가 있을 때만 정기 작업이 돎(비면 꺼짐). 수집기 스위치와
       # 화면 스위치(real_trade_config)까지 셋이 모두 켜져야 주문이 나갑니다. 기반 파일은 보간 없는 "false"라 여기서만 켤 수 있습니다.
       REAL_TRADE_ENABLED: "${REAL_TRADE_ENABLED:-false}"
+      # 텔레그램 문답(ADR 0059)과 계좌 카드(웹 문답만, ADR 0060)의 스위치 — 서버 .env에 true가 있을 때만 켜짐(비면 꺼짐). 기반 파일은 보간 없는 "false"라
+      # 여기서만 켤 수 있습니다. 봇 토큰은 문답 전용이고, 비면 문답이 뜨지 않습니다(운영 봇으로 넘어가지 않음 — 위 알림 봇과 다름).
+      # 문답 자체의 세 값(ASK_ENABLED·ASK_MODEL·ASK_DAILY_LIMIT)은 기반 파일이 서버 .env 값을 그대로 넘깁니다.
+      TELEGRAM_ASK_ENABLED: "${TELEGRAM_ASK_ENABLED:-false}"
+      TELEGRAM_ASK_BOT_TOKEN: "${TELEGRAM_ASK_BOT_TOKEN:-}"
+      ASK_ACCOUNT_CARDS_ENABLED: "${ASK_ACCOUNT_CARDS_ENABLED:-false}"
 
   frontend:
     build:

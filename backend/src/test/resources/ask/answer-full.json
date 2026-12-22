@@ -1,0 +1,65 @@
+{
+  "available": true,
+  "reason": null,
+  "message": null,
+  "lines": [
+    {
+      "text": "Claude 계좌는 12-21 세션 결정에서 새로 사지 않았습니다. 목표 노출은 45%이고 지금 노출은 44.2%라 더 살 폭이 작다고 적었습니다.",
+      "refs": ["decision:US:claude", "holdings:US:claude"]
+    },
+    {
+      "text": "보유 AAA의 스탑은 $118.40이고 지금 가격 $125.95에서 -5.99% 거리입니다. 결정문은 신용 스프레드 3.85%를 관망의 이유로 들었습니다.",
+      "refs": ["holdings:US:claude", "decision:US:claude"]
+    }
+  ],
+  "cannotAnswer": "다음 결정에서 살지는 자료에 없습니다.",
+  "sources": [
+    {
+      "key": "decision:US:claude",
+      "title": "Claude 계좌(미국) 정기 결정 · 2026-12-21 세션",
+      "asOfKst": "2026-12-21 22:46 KST",
+      "href": "/paper/us/decisions",
+      "cited": true
+    },
+    {
+      "key": "holdings:US:claude",
+      "title": "Claude 계좌(미국) 보유와 스탑",
+      "asOfKst": "2026-12-22 06:10 KST",
+      "href": "/paper/us/holdings",
+      "cited": true
+    },
+    {
+      "key": "regime",
+      "title": "국면 판정",
+      "asOfKst": null,
+      "href": null,
+      "cited": false
+    }
+  ],
+  "topics": ["DECISION", "HOLDINGS", "REGIME"],
+  "market": "US",
+  "figureCheck": {
+    "version": 1,
+    "total": 7,
+    "checked": 5,
+    "matched": 3,
+    "computed": 1,
+    "notChecked": 2,
+    "missingTotal": 1,
+    "missing": [
+      {
+        "text": "3.85%",
+        "reason": "NOT_FOUND",
+        "line": 1
+      }
+    ],
+    "aiWrittenOnly": 1,
+    "truncated": false
+  },
+  "model": "claude-sonnet-5-6",
+  "generatedAtKst": "2026-12-22 06:15 KST",
+  "quota": {
+    "used": 3,
+    "limit": 40
+  }
+}

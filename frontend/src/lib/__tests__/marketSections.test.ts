@@ -19,8 +19,8 @@ describe("MACRO_SECTIONS", () => {
     }
   });
 
-  it("절은 여덟 — 지표·환율 비교·금리차·위험·심화·단독 차트·비공식 시세·경제 캘린더", () => {
-    expect(Object.keys(MACRO_SECTIONS)).toEqual(["indicators", "fx", "spreads", "risk", "advanced", "single", "scraped", "calendar"]);
+  it("절은 아홉 — 지표·환율 비교·금리차·금리 경로·위험·심화·단독 차트·비공식 시세·경제 캘린더", () => {
+    expect(Object.keys(MACRO_SECTIONS)).toEqual(["indicators", "fx", "spreads", "ratePath", "risk", "advanced", "single", "scraped", "calendar"]);
   });
 });
 

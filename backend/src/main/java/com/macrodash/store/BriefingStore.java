@@ -6,6 +6,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -37,6 +39,9 @@ public class BriefingStore {
                       String model, JsonNode usage, String error, Instant createdAt, Instant sentAt) {
     }
 
+    private static final String SELECT = "SELECT market, session_date, status, facts, response, message, model, usage, error, created_at, sent_at "
+            + "FROM paper_briefings ";
+
     private final JdbcTemplate jdbc;
     private final SchemaCheck schema;
     private final ObjectMapper mapper;
@@ -54,15 +59,20 @@ public class BriefingStore {
 
     /** 그 시장·그 세션의 브리핑. 없으면 empty. */
     public Optional<Row> find(String market, LocalDate sessionDate) {
-        return jdbc.query("SELECT market, session_date, status, facts, response, message, model, usage, error, created_at, sent_at "
-                        + "FROM paper_briefings WHERE market = ? AND session_date = ?",
-                (rs, rowNum) -> {
-                    Timestamp sent = rs.getTimestamp("sent_at");
-                    return new Row(rs.getString("market"), rs.getDate("session_date").toLocalDate(), rs.getString("status"),
-                            json(rs.getString("facts")), json(rs.getString("response")), rs.getString("message"),
-                            rs.getString("model"), json(rs.getString("usage")), rs.getString("error"),
-                            rs.getTimestamp("created_at").toInstant(), sent == null ? null : sent.toInstant());
-                }, market, Date.valueOf(sessionDate)).stream().findFirst();
+        return jdbc.query(SELECT + "WHERE market = ? AND session_date = ?", this::row, market, Date.valueOf(sessionDate)).stream().findFirst();
+    }
+
+    /** 그 시장의 가장 최근 세션의 브리핑(상태와 상관없이). 없으면 empty. */
+    public Optional<Row> latest(String market) {
+        return jdbc.query(SELECT + "WHERE market = ? ORDER BY session_date DESC LIMIT 1", this::row, market).stream().findFirst();
+    }
+
+    private Row row(ResultSet rs, int rowNum) throws SQLException {
+        Timestamp sent = rs.getTimestamp("sent_at");
+        return new Row(rs.getString("market"), rs.getDate("session_date").toLocalDate(), rs.getString("status"),
+                json(rs.getString("facts")), json(rs.getString("response")), rs.getString("message"),
+                rs.getString("model"), json(rs.getString("usage")), rs.getString("error"),
+                rs.getTimestamp("created_at").toInstant(), sent == null ? null : sent.toInstant());
     }
 
     /**

@@ -1443,6 +1443,9 @@ def _server_only_names() -> list[str]:
     text = (ROOT / ".env.vultr.example").read_text(encoding="utf-8")
     names = _env_names(text[text.index("# ── 서버 전용 ──"):])
     assert {"TAILNET_OWNER_LOGIN", "TOSS_TRADING_ENABLED", "REAL_TRADE_ENABLED", "TELEGRAM_BOT_TOKEN"} <= set(names)
+    # 문답(ADR 0059·0060) — 이 칸에 있어야 아래 '다시 전달' 시험이 DEVELOPMENT의 두 grep에서 빠진 이름을 잡습니다
+    assert {"ASK_ENABLED", "ASK_MODEL", "ASK_DAILY_LIMIT", "TELEGRAM_ASK_ENABLED", "TELEGRAM_ASK_BOT_TOKEN",
+            "ASK_ACCOUNT_CARDS_ENABLED"} <= set(names)
     return names + ["TOSS_CLIENT_ID", "TOSS_CLIENT_SECRET"]
 
 
@@ -1483,6 +1486,7 @@ def test_OPS1_서버_env를_다시_전달해도_서버_전용_줄은_서버의_�
                  "PUBLIC_URL=http://x\nAWS_INSTANCE_ID=i-0123456789abcdef0\nPAPER_ENABLED=false\nCOOKIE_SECURE=false\n"
                  "TAILNET_DOMAIN=example.ts.net\nVULTR_API_KEY=pc-vultr-key-value\nTAILSCALE_AUTH_KEY=pc-tailscale-key-value\n"
                  "TOSS_CLIENT_ID=\nTOSS_CLIENT_SECRET=\nTOSS_TRADING_ENABLED=local-should-not-win\nREAL_TRADE_ENABLED=\n"
+                 "ASK_ENABLED=\nASK_MODEL=local-ask-model-should-not-win\nTELEGRAM_ASK_BOT_TOKEN=local-ask-bot-should-not-win\n"
                  "TELEGRAM_BOT_TOKEN=local-telegram-should-not-win\nexport BROWSER_FETCH_TOKEN=local-browser-should-not-win")
 
     result, repo, _ = _redeliver(tmp_path, local_env, server_env)

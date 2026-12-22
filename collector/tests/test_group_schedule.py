@@ -19,6 +19,7 @@ import asyncio
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from apscheduler.triggers.cron import CronTrigger
@@ -187,6 +188,31 @@ def test_cron_인자는_정해진_시각에_돈다(monkeypatch):
     assert session_trigger.get_next_fire_time(None, _at(14, 20, 21)) == _at(14, 25, 20)
     # 미국 개장 09:30 ET(EST = 14:30 UTC)·한국 개장 09:00 KST(00:00 UTC)는 5분 격자 위
     assert session_trigger.get_next_fire_time(None, _at(14, 30)) == _at(14, 30, 20)
+
+
+def test_slow_회차는_서머타임과_상관없이_뉴욕_매시_15분에도_돈다(monkeypatch):
+    """
+    세션마다 한 번 받는 두 태스크(us_breadth·fed_funds_futures — ADR 0061)는 slow 안에서 뉴욕 18·19·21·5시 회차인지 보고 때를 가립니다. 회차는 UTC로
+    정하지만 뉴욕과의 시차가 늘 정시라 주말·서머타임이 바뀌는 날까지 그 네 회차가 하루에 하나씩 있습니다.
+    """
+    monkeypatch.delenv("COLLECTOR_SLOW_INTERVAL", raising=False)
+    slow = _jobs(monkeypatch)["collect-slow"]
+    # 등록에 있는 cron 칸을 모두 넘깁니다 — 누가 시(hour)나 요일을 더해 회차를 줄이면 여기서 드러나게.
+    fields = {name: slow[name] for name in (*CronTrigger.FIELD_NAMES, "timezone") if name in slow}
+    trigger = CronTrigger(**fields)
+    new_york = ZoneInfo("America/New_York")
+    # 2026-11-01·2027-03-14(일)에 시차가 바뀝니다. 그 앞뒤 나흘씩을 셉니다.
+    for first in (datetime(2026, 10, 30, tzinfo=new_york), datetime(2027, 3, 12, tzinfo=new_york)):
+        fired, last = [], None
+        at = trigger.get_next_fire_time(None, first)
+        while (at.astimezone(new_york).date() - first.date()).days < 4:
+            fired.append(at.astimezone(new_york))
+            last = at
+            at = trigger.get_next_fire_time(last, last + timedelta(seconds=1))
+        for offset in range(4):
+            day = first.date() + timedelta(days=offset)
+            for hour in (5, 18, 19, 21):
+                assert [(run.minute, run.second) for run in fired if run.date() == day and run.hour == hour] == [(15, 0)], (day, hour)
 
 
 def test_주기를_바꾼_실험_스택은_예전처럼_interval(monkeypatch):
