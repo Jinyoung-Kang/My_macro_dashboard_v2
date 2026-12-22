@@ -112,6 +112,8 @@ class ContentAgeTest {
         assertThat(ContentAge.expected(KR_CLOSE, at("2027-01-05T23:40:00+09:00"), KR)).isNull();
         assertThat(judge(KR_CLOSE, "2027-01-05T23:40:00+09:00", "2020-01-02", KR)).isEqualTo(State.UNKNOWN);
         assertThat(judge(US_CLOSE, "2026-12-16T15:17:00+09:00", "2020-01-02", null)).isEqualTo(State.UNKNOWN);
+        TradingCalendar broken = new KrxCalendar(Map.of(2026, LocalDate.of(2026, 10, 1).datesUntil(LocalDate.of(2026, 12, 23)).toList()), List.of());
+        assertThat(judge(KR_CLOSE, "2026-12-22T12:00:00+09:00", "2020-01-02", broken)).as("거래일을 찾지 못하는 달력").isEqualTo(State.UNKNOWN);
         for (String text : new String[]{null, "", "2026-12", "20261215", "2026-13-01T00:00", "모름모름모름모름모름"}) {
             assertThat(judge(US_CLOSE, "2026-12-16T15:17:00+09:00", text, US)).as("%s", text).isEqualTo(State.UNKNOWN);
         }

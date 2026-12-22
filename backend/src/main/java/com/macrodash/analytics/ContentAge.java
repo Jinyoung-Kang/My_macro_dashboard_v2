@@ -71,7 +71,8 @@ public final class ContentAge {
                 }
                 case DAYS_OLD -> today.minusDays(rule.amount());
             };
-        } catch (CalendarUnavailableException e) {
+        } catch (CalendarUnavailableException | IllegalStateException e) {
+            // 뒤엣것은 달력이 한 달 넘게 거래일을 찾지 못할 때 던집니다(TradingCalendar의 기본 메서드).
             return null;
         }
     }
