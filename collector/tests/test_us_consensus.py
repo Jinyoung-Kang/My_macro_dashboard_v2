@@ -7,6 +7,7 @@ tests/test_us_consensus.py
   2. 미국 행만, 값은 숫자 + 단위로 나누고 못 나누면 null(글자는 …Text에 그대로), 단위가 서로 다르면 숫자를 모두 null. 중요도는 null.
   3. 동부 오늘부터 18일 안의 평일을 하루 한 번(같은 동부 날짜에 받은 날은 다시 묻지 않음). 날짜 하나의 실패는 직전 값을 isStale로 잇고,
      하나도 못 받으면 EmptyResult. 출처 거부면 그 실행을 멈춘다. 실업수당 청구가 목요일에 없으면 날짜 어긋남이 바뀐 것으로 보고 저장하지 않는다.
+     받는 길은 차단 통과 계층 1이고 운영 서버에서만 묻는다(QA-1109). 연달아 두 번 받지 못하면 멈추고, 발표 직후 태스크의 몫을 예산에 남긴다.
   4. 이 저장본을 읽는 백엔드 코드는 미국 패킷(PacketBuilder — calendar.consensus를 켰을 때만, E1b)뿐이고 화면은 읽지 않는다.
 
 외부 네트워크를 쓰지 않습니다 — 고정본은 tests/fixtures/calendar/nasdaq_*.json(README). 태스크 테스트는 PostgreSQL이 필요합니다.
@@ -21,11 +22,13 @@ import pytest
 import requests
 
 from app import catalog, http, tasks
-from app.fetch import ladder, policy
-from app.fetch.reply import Reply
+from app.fetch import impersonate, ladder, pacing, policy
+from app.fetch import state as polite_state
+from app.fetch.reply import Reply, TransportError
 from app.services import us_consensus as svc
 from app.tasks import us_consensus as task_module
-from app.tasks.base import EmptyResult
+from app.tasks import polite, us_release
+from app.tasks.base import EmptyResult, Idle
 
 FIXTURES = Path(__file__).parent / "fixtures" / "calendar"
 ROOT = Path(__file__).resolve().parents[2]
@@ -156,83 +159,83 @@ def test_모양이_다르면_ConsensusShapeError(body, reason):
 # ==============================================================================
 # 3. 받기 (가짜 세션)
 # ==============================================================================
-class _Response:
-    def __init__(self, status: int, body=None, text_only: bool = False):
-        self.status_code = status
-        self._body = body
-        self._text_only = text_only
-
-    def json(self):
-        if self._text_only:
-            raise ValueError("not json")
-        return self._body
+def _reply(status: int, body=None, *, text: bytes | None = None, content_type: str = "application/json; charset=utf-8") -> Reply:
+    raw = text if text is not None else json.dumps(body).encode("utf-8")
+    return Reply(status=status, headers={"content-type": content_type}, body=raw, final_url=svc.NASDAQ_URL)
 
 
 class FakeNasdaq:
-    """date 값 → 응답. 기본은 동부 요일로 고름(목 → 목요일 고정본, 수 → 수요일 고정본, 그 밖 → 빈 행)."""
+    """계층 1이 보내는 자리. date 값 → 답. 기본은 동부 요일로 고름(목 → 목요일 고정본, 수 → 수요일 고정본, 그 밖 → 빈 행)."""
 
     def __init__(self):
         self.calls: list[str] = []
+        self.headers: list[dict] = []
         self.outcomes: dict[str, object] = {}
         self.clock = {"now": NOW, "mono": 0.0}
         self.sleeps: list[float] = []
+        self.seconds_per_call = 0.0
 
-    def default(self, query: str):
+    def default(self, query: str) -> Reply:
         event_day = date.fromisoformat(query) - timedelta(days=1)
-        if event_day.weekday() == 3:
-            return _Response(200, THURSDAY)
-        if event_day.weekday() == 2:
-            return _Response(200, WEDNESDAY)
-        return _Response(200, EMPTY)
+        return _reply(200, {3: THURSDAY, 2: WEDNESDAY}.get(event_day.weekday(), EMPTY))
 
-    def session(self):
-        fake = self
-
-        class _Session:
-            def get(self, url, params=None, timeout=None):
-                assert url == svc.NASDAQ_URL and timeout == svc.FETCH_TIMEOUT
-                query = params["date"]
-                fake.calls.append(query)
-                outcome = fake.outcomes.get(query)
-                if outcome is None:
-                    return fake.default(query)
-                if isinstance(outcome, Exception):
-                    raise outcome
-                return outcome
-
-        return _Session()
+    def send(self, method, url, *, host, headers, params, data) -> Reply:
+        assert (method, url, host, data) == ("GET", svc.NASDAQ_URL, "api.nasdaq.com", None)
+        query = params["date"]
+        self.calls.append(query)
+        self.headers.append(headers)
+        self.clock["mono"] += self.seconds_per_call
+        outcome = self.outcomes.get(query)
+        if outcome is None:
+            return self.default(query)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
 
 @pytest.fixture()
-def nasdaq(monkeypatch):
+def nasdaq(store, monkeypatch):
     fake = FakeNasdaq()
-    monkeypatch.setattr(svc, "get_session", fake.session)
+    monkeypatch.setitem(ladder._SENDERS, policy.TIER_IMPERSONATE, (fake.send, lambda: True))
+    monkeypatch.setattr(pacing, "_sleep", lambda seconds: fake.sleeps.append(seconds))
+    monkeypatch.setattr(polite_state, "_utcnow", lambda: fake.clock["now"])
     monkeypatch.setattr(task_module, "_now", lambda: fake.clock["now"])
     monkeypatch.setattr(task_module, "_clock", lambda: fake.clock["mono"])
-    monkeypatch.setattr(task_module, "_sleep", lambda seconds: fake.sleeps.append(seconds))
 
     def no_network(*args, **kwargs):
         raise AssertionError("테스트가 실제 네트워크로 나가려 했습니다")
 
     monkeypatch.setattr(requests.Session, "send", no_network)
-    return fake
+    ladder.reset()
+    yield fake
+    ladder.reset()
 
 
 def test_받기_오류는_그_날짜의_실패(nasdaq):
-    nasdaq.outcomes["2026-10-23"] = _Response(500)
-    with pytest.raises(svc.ConsensusFetchError, match="HTTP 500"):
+    nasdaq.outcomes["2026-10-23"] = _reply(500, {})
+    with pytest.raises(svc.ConsensusFetchError, match="^api.nasdaq.com HTTP 500$") as caught:
         svc.fetch_day(date(2026, 10, 22))
-    nasdaq.outcomes["2026-10-23"] = _Response(200, text_only=True)
+    assert isinstance(caught.value.__cause__, ladder.FetchFailed)
+    nasdaq.outcomes["2026-10-23"] = TransportError("ReadTimeout")
+    with pytest.raises(svc.ConsensusFetchError, match="^api.nasdaq.com ReadTimeout$") as caught:
+        svc.fetch_day(date(2026, 10, 22))
+    assert isinstance(caught.value.__cause__, ladder.FetchFailed)
+    nasdaq.outcomes["2026-10-23"] = _reply(200, text=b"oops")
     with pytest.raises(svc.ConsensusShapeError, match="JSON"):
         svc.fetch_day(date(2026, 10, 22))
-    nasdaq.outcomes["2026-10-23"] = http.SourceRejected("api.nasdaq.com", "HTTP 403")
-    with pytest.raises(svc.ConsensusFetchError, match="거부됨 — api.nasdaq.com HTTP 403") as caught:
+    nasdaq.outcomes["2026-10-23"] = _reply(403, {})
+    with pytest.raises(svc.ConsensusFetchError, match=r"^거부됨 — api.nasdaq.com HTTP 403\(계층 impersonate\)") as caught:
         svc.fetch_day(date(2026, 10, 22))
     assert isinstance(caught.value.__cause__, http.SourceRejected)
-    assert nasdaq.calls == ["2026-10-23"] * 3
+    assert nasdaq.calls == ["2026-10-23"] * 4
 
 
-@pytest.mark.xfail(strict=True, raises=svc.ConsensusFetchError, reason="QA-1109 — 브라우저가 아닌 연결로만 물어 답을 받지 못함")
+def test_확인한_요청_문맥만_싣고_User_Agent는_덮어쓰지_않는다(nasdaq):
+    svc.fetch_day(date(2026, 10, 22))
+    assert nasdaq.headers == [{"Accept": "application/json, text/plain, */*", "Origin": "https://www.nasdaq.com",
+                               "Referer": "https://www.nasdaq.com/"}]
+
+
 def test_QA_1109_브라우저가_아닌_연결에_답하지_않아도_브라우저와_같은_연결로_받는다(store, monkeypatch):
     """2026-12-18부터 Nasdaq은 보통 연결에는 답을 한 바이트도 주지 않고, 브라우저와 같은 연결(계층 1)에만 답합니다(서버·PC 같음)."""
     asked = []
@@ -285,7 +288,7 @@ def test_창의_평일마다_하루_뒤_date로_묻고_저장만_한다(store, n
 
     expected_days = [day.isoformat() for day in task_module.horizon_days(date(2026, 10, 27))]
     assert nasdaq.calls == [svc.query_date(date.fromisoformat(day)).isoformat() for day in expected_days]
-    assert nasdaq.sleeps == [task_module.SPACING_SECONDS] * 13
+    assert len(nasdaq.sleeps) == 13 and min(nasdaq.sleeps) > 3.5, "날짜 사이마다 계층의 틈(4초부터)"
     payload = _payload(store)
     assert list(payload["days"]) == expected_days
     assert (payload["forDate"], payload["horizon"]) == ("2026-10-27", {"from": "2026-10-27", "to": "2026-11-14"})
@@ -326,15 +329,15 @@ def test_날짜_하나가_실패하면_직전_값을_잇고_다음_실행은_그
     before = _payload(store)["days"]["2026-10-29"]
 
     nasdaq.clock["now"] = datetime(2026, 10, 28, 13, 0, tzinfo=timezone.utc)
-    nasdaq.outcomes["2026-10-30"] = _Response(503)
+    nasdaq.outcomes["2026-10-30"] = _reply(503, {})
     ok, detail = tasks.run_task(tasks.TASKS_BY_NAME["us_calendar_consensus"])
 
-    assert ok is True and "실패 1일 (사유: HTTP 503)" in detail and "이전 값 1개(2026-10-29)" in detail
+    assert ok is True and "실패 1일 (사유: api.nasdaq.com HTTP 503)" in detail and "이전 값 1개(2026-10-29)" in detail
     payload = _payload(store)
     carried = payload["days"]["2026-10-29"]
-    assert carried["isStale"] is True and carried["staleReason"] == "HTTP 503"
+    assert carried["isStale"] is True and carried["staleReason"] == "api.nasdaq.com HTTP 503"
     assert carried["rows"] == before["rows"] and carried["fetchedAt"] == before["fetchedAt"]
-    assert payload["failed"] == {"2026-10-29": "HTTP 503"}
+    assert payload["failed"] == {"2026-10-29": "api.nasdaq.com HTTP 503"}
 
     # 같은 동부 날짜의 다음 실행은 실패한(이어받은) 날만 다시 묻습니다.
     nasdaq.calls.clear()
@@ -348,24 +351,84 @@ def test_날짜_하나가_실패하면_직전_값을_잇고_다음_실행은_그
 def test_하나도_못_받으면_EmptyResult이고_저장본을_덮지_않는다(store, nasdaq):
     store.put_snapshot(catalog.SNAP_US_CONSENSUS, {"marker": "이전"})
     for day in task_module.horizon_days(date(2026, 10, 27)):
-        nasdaq.outcomes[svc.query_date(day).isoformat()] = requests.ConnectionError("connection refused")
+        nasdaq.outcomes[svc.query_date(day).isoformat()] = TransportError("ReadTimeout")
 
-    with pytest.raises(EmptyResult, match=r"새로 받은 날 없음\(0/14\) — 기존 저장본 유지 \(사유: ConnectionError"):
+    with pytest.raises(EmptyResult, match=r"새로 받은 날 없음\(0/14\) — 기존 저장본 유지 \(사유: api.nasdaq.com ReadTimeout / 연달아 2번"):
         task_module.task_us_calendar_consensus()
     assert _payload(store) == {"marker": "이전"}
+    assert nasdaq.calls == ["2026-10-28", "2026-10-29"], "답하지 않는 출처에 창 전체를 묻지 않음"
+
+
+def test_띄엄띄엄_실패하면_멈추지_않고_남은_날을_묻는다(store, nasdaq):
+    for query in ("2026-10-28", "2026-10-30", "2026-11-03"):
+        nasdaq.outcomes[query] = TransportError("ReadTimeout")
+
+    detail = task_module.task_us_calendar_consensus()
+
+    assert len(nasdaq.calls) == 14 and "미국 컨센서스 11/14일 받음(호출 14회)" in detail
+
+
+def test_운영_서버가_아니면_두_태스크_모두_묻지_않는다(store, nasdaq, monkeypatch):
+    monkeypatch.setenv(polite.ENV_ENABLED, "false")
+    with pytest.raises(Idle, match="운영 서버에서만"):
+        task_module.task_us_calendar_consensus()
+
+    now = nasdaq.clock["now"]
+    monkeypatch.setattr(us_release, "_now", lambda: now)
+    monkeypatch.setattr(us_release.flex, "_utcnow", lambda: now)
+    store.put_snapshot(catalog.SNAP_US_CONSENSUS, {"days": {"2026-10-27": {"rows": [{"name": "GDP", "timeEt": "08:30"}]}}})
+    us_release.flex.set_due(us_release.TASK_NAME, us_release.SCHEDULE_ITEM, now - timedelta(seconds=1))
+    with pytest.raises(Idle, match="운영 서버에서만"):
+        us_release.task_us_consensus_release()
+
+    assert nasdaq.calls == [] and store.fetch_host(svc.HOST) is None
+    due = us_release.flex.due_map(us_release.TASK_NAME)[us_release.SCHEDULE_ITEM]
+    assert due > now + timedelta(hours=12), "매분 되묻지 않고 다음 평일로"
+
+
+def test_하루_예산에서_발표_직후_태스크의_몫은_남긴다(store, nasdaq):
+    limit = policy.policy_for(svc.HOST).daily_budget
+    today_kst = nasdaq.clock["now"].astimezone(polite_state.kst.KST).date()
+    for _ in range(limit - svc.RELEASE_DAILY_CAP - 3):
+        assert store.take_fetch_budget(svc.HOST, today_kst, limit)
+
+    detail = task_module.task_us_calendar_consensus()
+
+    assert len(nasdaq.calls) == 3 and "3/14일 받음(호출 3회)" in detail
+    assert polite_state.budget_left(svc.HOST, limit) == svc.RELEASE_DAILY_CAP == us_release.NASDAQ_DAILY_CAP
+    assert set(_payload(store)["failed"].values()) == {"오늘 요청 예산에서 발표 직후 몫(8건)만 남음 — 다음 실행"}
+
+
+def test_하루_종일_받지_못해도_창_전체와_발표_직후_몫이_예산에_남는다():
+    window = max(len(task_module.horizon_days(date(2026, 10, 1) + timedelta(days=offset))) for offset in range(7))
+    limit = policy.policy_for(svc.HOST).daily_budget
+    assert limit >= 24 * task_module.MAX_FAILED_IN_A_ROW + window + svc.RELEASE_DAILY_CAP
+
+
+def test_잠금을_쥔_채_가장_오래_걸려도_발표_직후_줄이_개장_45분_전_결정보다_먼저_실린다():
+    """08:30 발표 + 최대 4분에 온 발표 직후 태스크가 하루 1회 태스크의 잠금을 끝까지 기다려도 08:45(ADR 0039의 미국 결정) 전입니다."""
+    gap = policy.policy_for(svc.HOST).gap
+    longest = task_module.TIME_LIMIT_SECONDS + gap.long_high + 1 + sum(impersonate.DEFAULT_TIMEOUT)
+    assert us_release.AFTER_MINUTES[1] * 60 + longest < 15 * 60
 
 
 def test_출처가_거부하면_그_실행을_멈춘다(store, nasdaq):
-    nasdaq.outcomes["2026-10-29"] = http.SourceRejected("api.nasdaq.com", "HTTP 429")   # 둘째 날(10-28)
+    nasdaq.outcomes["2026-10-29"] = _reply(429, {})   # 둘째 날(10-28)
 
     detail = task_module.task_us_calendar_consensus()
 
     assert nasdaq.calls == ["2026-10-28", "2026-10-29"]
     payload = _payload(store)
     assert list(payload["days"]) == ["2026-10-27"]
-    assert len(payload["failed"]) == 13 and set(payload["failed"].values()) == {
-        "거부됨 — api.nasdaq.com HTTP 429 · 5분 동안 이 출처 호출을 멈춤"}
+    assert len(payload["failed"]) == 13 and len(set(payload["failed"].values())) == 1
+    assert payload["failed"]["2026-10-28"].startswith("거부됨 — api.nasdaq.com HTTP 429(계층 impersonate) · ")
     assert "미국 컨센서스 1/14일 받음(호출 2회)" in detail
+
+    # 닫힌 동안의 회차는 묻지 않습니다. 거부 이력(최근 30일 거부 횟수)에도 들지 않습니다 — 새로 거부당한 것이 아니므로.
+    nasdaq.calls.clear()
+    ok, detail = tasks.run_task(tasks.TASKS_BY_NAME["us_calendar_consensus"])
+    assert (ok, nasdaq.calls) == (False, []) and "묻지 않음(외부 호출 0회)" in detail and not detail.startswith("거부됨")
+    assert _payload(store) == payload
 
 
 def test_실업수당_청구가_목요일에_없으면_날짜가_밀린_것으로_보고_저장하지_않는다(store, nasdaq):
@@ -373,7 +436,7 @@ def test_실업수당_청구가_목요일에_없으면_날짜가_밀린_것으�
     # Nasdaq이 어긋남을 고쳐 date=D가 D의 행을 준다면, date=E+1로 물은 수요일 칸에 목요일 행이 옵니다.
     for day in task_module.horizon_days(date(2026, 10, 27)):
         query = svc.query_date(day).isoformat()
-        nasdaq.outcomes[query] = _Response(200, THURSDAY if day.weekday() == 2 else EMPTY)
+        nasdaq.outcomes[query] = _reply(200, THURSDAY if day.weekday() == 2 else EMPTY)
 
     with pytest.raises(EmptyResult, match=r"Nasdaq 날짜 어긋남이 바뀐 것 같음 — 실업수당 청구\(목요일 발표\)가 2026-10-28\(수\), "
                                           r"2026-11-04\(수\), 2026-11-11\(수\)에 옴"):
@@ -384,25 +447,13 @@ def test_실업수당_청구가_목요일에_없으면_날짜가_밀린_것으�
 def test_공휴일_주처럼_수요일에_한_번만_오면_그대로_저장(store, nasdaq):
     for day in task_module.horizon_days(date(2026, 10, 27)):
         query = svc.query_date(day).isoformat()
-        nasdaq.outcomes[query] = _Response(200, THURSDAY if day == date(2026, 11, 4) else EMPTY)
+        nasdaq.outcomes[query] = _reply(200, THURSDAY if day == date(2026, 11, 4) else EMPTY)
     task_module.task_us_calendar_consensus()
     assert _payload(store)["days"]["2026-11-04"]["count"] == 11
 
 
-def test_시간_상한이_지나면_남은_날은_다음_실행(store, nasdaq, monkeypatch):
-    original = nasdaq.session
-
-    def slow_session():
-        inner = original()
-
-        class _Session:
-            def get(self, url, params=None, timeout=None):
-                nasdaq.clock["mono"] += task_module.TIME_LIMIT_SECONDS / 2
-                return inner.get(url, params=params, timeout=timeout)
-
-        return _Session()
-
-    monkeypatch.setattr(svc, "get_session", slow_session)
+def test_시간_상한이_지나면_남은_날은_다음_실행(store, nasdaq):
+    nasdaq.seconds_per_call = task_module.TIME_LIMIT_SECONDS / 2
     detail = task_module.task_us_calendar_consensus()
 
     assert len(nasdaq.calls) == 3   # 0·120·240초에 시작, 360초부터는 새 요청 없음

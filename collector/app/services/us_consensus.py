@@ -17,7 +17,9 @@ app/services/us_consensus.py
   (실업수당 청구·천연가스 재고), 10-28 → 화 10-27(레드북·CB 소비자신뢰), 10-29 → 수 10-28(MBA·FOMC 성명). 그래서 동부 날짜 E의 행은
   date=E+1로 묻습니다(``QUERY_OFFSET_DAYS``). 이 어긋남이 바뀌면 날짜가 하루씩 밀리므로 태스크가 실업수당 청구(목요일 발표)로 확인합니다.
 - ``gmt`` 칸은 이름과 달리 미국 동부 시각입니다([확인] FOMC 성명 14:00·실업수당 청구 08:30) — ``timeEt``.
-- 브라우저 UA가 필요해(조사 기록) 공용 세션(``get_session``)을 씁니다. 403·429는 공용 거부 래치가 닫습니다(http.py).
+- **차단 통과 계층 1로 받습니다**(``fetch/ladder`` — 브라우저와 같은 연결, ADR 0026 덧붙임 2026-12-23). 2026-12-18부터 Nasdaq이 브라우저가 아닌
+  연결에는 답을 한 바이트도 주지 않아(서버·PC 같음) 공용 세션으로는 받지 못합니다(QA-1109). 요청 사이의 틈·호스트의 하루 예산·거부 뒤 물러남은 그
+  계층이 지키고, 두 태스크는 운영 서버에서만 부릅니다(``POLITE_FETCH_ENABLED`` — 태스크가 확인).
 - 응답 본문의 ``description``(제3자 설명문)은 저장하지 않습니다.
 """
 from __future__ import annotations
@@ -26,9 +28,16 @@ import re
 import threading
 from datetime import date, timedelta
 
-from ..http import brief_error, get_session
+from ..fetch import ladder, policy
 
-NASDAQ_URL = "https://api.nasdaq.com/api/calendar/economicevents"
+HOST = "api.nasdaq.com"
+NASDAQ_URL = f"https://{HOST}/api/calendar/economicevents"
+# 요청 문맥 — Nasdaq의 경제 캘린더 페이지가 이 API를 부를 때와 같은 셋(User-Agent는 계층 1의 프로필이 정함).
+REQUEST_HEADERS = {
+    "Accept": "application/json, text/plain, */*",
+    "Origin": "https://www.nasdaq.com",
+    "Referer": "https://www.nasdaq.com/",
+}
 SOURCE = "Nasdaq api/calendar/economicevents"
 SOURCE_NOTE = ("비공식 참고(ADR 0017과 같은 지위) — 발표 날짜는 공식 출처(FRED·FOMC 상수)가 정하고 이 값은 같은 날 줄에 붙이는 층(명세 K22). "
                "저장만 하고 패킷은 calendar.consensus를 켠 뒤")
@@ -38,8 +47,9 @@ QUERY_OFFSET_DAYS = 1
 
 US_COUNTRY = "United States"
 
-# 요청 하나의 (연결, 읽기) 대기(초). 응답은 30KB 안팎입니다.
-FETCH_TIMEOUT = (10, 20)
+# 발표 직후 태스크(us_consensus_release)의 하루(동부) 요청 상한. 하루 1회 태스크는 호스트의 하루 예산에서 이만큼을 늘 남깁니다 — 창 전체를
+# 다시 묻다가 그날 밤 발표를 물을 몫까지 쓰지 않게.
+RELEASE_DAILY_CAP = 8
 
 # TradingView를 쓰지 않는 이유(저장본 tradingView 칸) — 명세 §7 G11.
 TRADINGVIEW_NOTE = {
@@ -72,17 +82,17 @@ def fetch_day(event_day: date) -> list[dict]:
     """
     동부 날짜 하루의 미국 행(:func:`us_row` 모양, 응답 순서). 행이 없는 날은 빈 목록입니다.
 
-    :raises ConsensusFetchError: 연결·HTTP 오류, 출처 거부(SourceRejected — 메시지에 '거부됨')
+    :raises ConsensusFetchError: 받지 못함 — 까닭은 ``__cause__``: 거부·닫힘(ladder.FetchRejected — 메시지에 '거부됨'), 보내지 않음(예산·시간 —
+        FetchSkipped), 시간 초과·HTTP 오류(FetchFailed)
     :raises ConsensusShapeError: JSON이 아니거나 모양이 다름
     """
     try:
-        res = get_session().get(NASDAQ_URL, params={"date": query_date(event_day).isoformat()}, timeout=FETCH_TIMEOUT)
-    except Exception as exc:  # noqa: BLE001 — 연결 오류·거부는 그 날짜만의 실패입니다
-        raise ConsensusFetchError(brief_error(exc)) from exc
-    if res.status_code != 200:
-        raise ConsensusFetchError(f"HTTP {res.status_code}")
+        got = ladder.fetch(NASDAQ_URL, expect=policy.EXPECT_JSON, headers=REQUEST_HEADERS,
+                           params={"date": query_date(event_day).isoformat()})
+    except (ladder.FetchRejected, ladder.FetchSkipped, ladder.FetchFailed) as exc:
+        raise ConsensusFetchError(str(exc)) from exc
     try:
-        body = res.json()
+        body = got.json()
     except ValueError:
         raise ConsensusShapeError("응답을 JSON으로 읽지 못했습니다") from None
     return parse_rows(body)

@@ -110,6 +110,14 @@ def take_budget(host: str, limit: int) -> bool:
     return store.take_fetch_budget(host, _utcnow().astimezone(kst.KST).date(), limit)
 
 
+def budget_left(host: str, limit: int) -> int:
+    """오늘(KST) 그 호스트에 남은 요청 예산(건) — 읽기만 합니다."""
+    row = store.fetch_host(host)
+    today = _utcnow().astimezone(kst.KST).date()
+    used = int(row["budget_used"] or 0) if row and row["budget_day"] == today else 0
+    return max(0, limit - used)
+
+
 def last_good_tier(host: str) -> str | None:
     row = store.fetch_host(host)
     return row["last_good_tier"] if row else None

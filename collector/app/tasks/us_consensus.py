@@ -5,8 +5,12 @@ slow 그룹(하루 1회) — 미국 경제 지표 컨센서스(v2 2단계 명세
 
 미국 동부 오늘부터 18일 안의 평일(패킷 창 '기준일 다음 세션 ~ 기준일 + 10거래일'을 공휴일 두 개까지 덮음 — 기준일이 동부 오늘인
 가장 나쁜 경우가 +18일)마다 Nasdaq에 한 번 묻습니다(하루 약 14회).
-같은 동부 날짜에 이미 받은 날은 다시 묻지 않습니다 — 서버 창(KST 21:55~08:00 = 동부 08:55~19:00 같은 날)에서 하루 한 번입니다.
+같은 동부 날짜에 이미 받은 날은 다시 묻지 않습니다 — 동부 날짜가 바뀐 뒤(KST 14시, 서머타임이면 13시) 첫 slow 회차에 하루 한 번입니다.
 출처·날짜 어긋남(date=D → D−1)·값 모양은 services/us_consensus.
+
+[받는 방법 — ADR 0026 덧붙임 2026-12-23, QA-1109] 차단 통과 계층 1(브라우저와 같은 연결)로 받습니다. 속도군은 그대로 slow이지만 **운영 서버에서만**
+묻습니다(``POLITE_FETCH_ENABLED`` — 꺼진 곳은 할 일 없음으로 끝남, 외부 호출 0회). 요청 사이의 틈(4~15초, 열에 한 번쯤 20~45초)은 그 계층이 두어
+창 전체를 받는 데 약 2~3분이 걸립니다. 호스트의 하루 예산에서 발표 직후 태스크의 몫(``RELEASE_DAILY_CAP``)은 늘 남깁니다.
 
 [저장] 스냅샷 ``calendar.us_consensus`` (한 건)
   generatedAt · forDate(그 실행의 동부 날짜 — 하루 1회의 기준) · source · sourceNote · queryOffsetDays · horizon{from, to}
@@ -17,7 +21,8 @@ slow 그룹(하루 1회) — 미국 경제 지표 컨센서스(v2 2단계 명세
   releaseRefetch : 발표 직후 다시 받기(tasks/us_release — ADR 0040 단계 2)의 그날 상태 — 이 태스크는 직전 값을 그대로 잇습니다. 그 태스크는
            오늘(동부) 줄을 발표 시각 + 2~4분에 다시 받아 바꾸고(fetchedAt·refetchedAfterRelease), 두 태스크는 같은 잠금 안에서 읽고 씁니다.
 [실패 규칙]
-  - 날짜 하나의 실패는 나머지를 멈추지 않습니다. 출처 거부(403·429)면 남은 날도 같은 답이라 그 실행을 멈춥니다.
+  - 날짜 하나의 실패는 나머지를 멈추지 않습니다. 출처가 거부했거나(남은 날도 같은 답) 연달아 ``MAX_FAILED_IN_A_ROW``번 받지 못했거나 보낼 예산·시간이
+    모자라면 그 실행을 멈추고, 남은 날은 다음 회차에 묻습니다. 호스트가 닫혀 있는 동안은 묻지 않습니다.
   - 물을 날이 있었는데 하나도 받지 못하면 EmptyResult — 저장본을 덮지 않습니다.
   - 실업수당 청구(Initial Jobless Claims — 목요일 발표, 공휴일 주는 수요일)가 받은 날 둘 이상에 있는데 목요일이 하나도 없으면 Nasdaq의
     날짜 어긋남이 바뀐 것으로 보고 EmptyResult — 날짜가 밀린 값을 저장하지 않습니다(성탄·신년이 모두 목요일인 해의 연말 두 주는 잘못
@@ -31,9 +36,12 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from .. import catalog, http, store
+from ..fetch import ladder, policy
+from ..fetch import state as polite_state
 from ..services import us_consensus as consensus_service
+from . import polite
 
-from .base import EmptyResult, _parse_time, _reason_suffix, carried_suffix, carry_over_missing, previous_payload
+from .base import EmptyResult, Idle, _parse_time, _reason_suffix, carried_suffix, carry_over_missing, previous_payload
 
 logger = logging.getLogger(__name__)
 
@@ -44,12 +52,12 @@ NEW_YORK = ZoneInfo("America/New_York")
 # 2026-12-17 → 2027-01-04, 12-18 → 01-05)입니다. 미국 07:30 KST 결정 전 마지막 수집의 동부 오늘이 그 기준일일 수 있어 18일을 묻습니다.
 HORIZON_DAYS = 18
 
-# 새 요청을 더 시작하지 않는 경과 시간(초). slow 상한 600초 안에서 진행 중인 요청(대기 20초 × 공용 세션 재시도)과 저장의 여유를 남깁니다.
-# 정상이면 14회 × (0.5초 간격 + 응답 1초 안팎) ≈ 21초.
+# 새 요청을 더 시작하지 않는 경과 시간(초). slow 상한 600초 안에서 마지막 요청(틈 최대 46초 + 대기 40초)과 저장의 여유를 남깁니다.
+# 정상이면 14~15회의 틈을 합쳐 중앙값 약 140초이고, 200번에 한 번쯤 이 상한에 닿으면 남은 날을 다음 회차에 받습니다.
 TIME_LIMIT_SECONDS = 240.0
 
-# 같은 호스트에 잇달아 보내는 사이 간격(초).
-SPACING_SECONDS = 0.5
+# 연달아 이만큼 받지 못하면(시간 초과·5xx) 그 실행을 멈춥니다 — 답하지 않는 출처에 창 전체를 묻느라 slow 군을 몇 분씩 붙잡지 않게(QA-1109).
+MAX_FAILED_IN_A_ROW = 2
 
 # 날짜 어긋남 확인에 쓰는 목요일 발표(모듈 설명 '실패 규칙').
 ALIGNMENT_ANCHOR = "Initial Jobless Claims"
@@ -65,6 +73,8 @@ def horizon_days(today: date) -> list[date]:
 
 def task_us_calendar_consensus() -> str:
     """미국 지표 컨센서스(Nasdaq) → 스냅샷 ``calendar.us_consensus``. 발표 직후 태스크(us_release)와 같은 잠금 안에서 읽고 씁니다."""
+    if not polite.enabled():
+        raise Idle(f"차단 통과 수집은 운영 서버에서만 돕니다({polite.ENV_ENABLED} 꺼짐 — 이 PC의 IP로는 받지 않음, 외부 호출 0회)")
     with consensus_service.SNAPSHOT_LOCK:
         return _run()
 
@@ -81,6 +91,9 @@ def _run() -> str:
     todo = [day for day in days if day.isoformat() not in keep]
     if not todo:
         return f"오늘(미국 동부 {today.isoformat()}) 이미 받음 — 호출 0회 · {len(keep)}일"
+    shut = polite_state.closed(consensus_service.HOST)
+    if shut is not None:
+        raise EmptyResult(f"{shut.message()} — 묻지 않음(외부 호출 0회) · 기존 저장본 유지")
 
     fetched, failed, calls = _fetch(todo, stamp)
     if not fetched:
@@ -150,30 +163,45 @@ def _fetched_today(entry, today: date) -> bool:
 
 
 def _fetch(todo: list[date], stamp: str) -> tuple[dict[str, dict], dict[str, str], int]:
-    """날짜를 오래된 것부터 하나씩. (날짜 → 저장 항목, 날짜 → 실패 사유, 보낸 요청 수)."""
+    """날짜를 오래된 것부터 하나씩(요청 사이의 틈은 계층이 둠). (날짜 → 저장 항목, 날짜 → 실패 사유, 보낸 요청 수)."""
     started = _clock()
     fetched: dict[str, dict] = {}
     failed: dict[str, str] = {}
     calls = 0
+    in_a_row = 0
+    budget = policy.policy_for(consensus_service.HOST).daily_budget
+
+    def leave(start: int, reason: str) -> None:
+        for rest in todo[start:]:
+            failed[rest.isoformat()] = reason
+
     for index, day in enumerate(todo):
-        if index:
-            _sleep(SPACING_SECONDS)
         if _clock() - started > TIME_LIMIT_SECONDS:
-            for rest in todo[index:]:
-                failed[rest.isoformat()] = f"시간 상한({TIME_LIMIT_SECONDS:.0f}초) — 다음 실행"
+            leave(index, f"시간 상한({TIME_LIMIT_SECONDS:.0f}초) — 다음 실행")
             break
-        calls += 1
+        if polite_state.budget_left(consensus_service.HOST, budget) <= consensus_service.RELEASE_DAILY_CAP:
+            leave(index, f"오늘 요청 예산에서 발표 직후 몫({consensus_service.RELEASE_DAILY_CAP}건)만 남음 — 다음 실행")
+            break
         try:
             rows = consensus_service.fetch_day(day)
         except (consensus_service.ConsensusFetchError, consensus_service.ConsensusShapeError) as exc:
-            failed[day.isoformat()] = str(exc)
-            logger.warning("미국 컨센서스 실패 (%s): %s", day.isoformat(), exc)
-            if isinstance(exc.__cause__, http.SourceRejected):
-                # 거부 래치가 닫혀 남은 날도 같은 답입니다 — 묻지 않고 같은 사유로 둡니다.
-                for rest in todo[index + 1:]:
-                    failed[rest.isoformat()] = str(exc)
+            reason, cause = str(exc), exc.__cause__
+            logger.warning("미국 컨센서스 실패 (%s): %s", day.isoformat(), reason)
+            if isinstance(cause, ladder.FetchSkipped):
+                leave(index, reason)                    # 보내지 않음(시간·예산) — 남은 날도 다음 실행
+                break
+            calls += 1
+            failed[day.isoformat()] = reason
+            if isinstance(cause, http.SourceRejected):
+                leave(index + 1, reason)                # 호스트가 닫혀 남은 날도 같은 답 — 묻지 않고 같은 사유로 둡니다
+                break
+            in_a_row = in_a_row + 1 if isinstance(cause, ladder.FetchFailed) else 0
+            if in_a_row >= MAX_FAILED_IN_A_ROW:
+                leave(index + 1, f"연달아 {MAX_FAILED_IN_A_ROW}번 받지 못해 묻지 않음 — 다음 실행")
                 break
             continue
+        calls += 1
+        in_a_row = 0
         fetched[day.isoformat()] = {
             "date": day.isoformat(),
             "queryDate": consensus_service.query_date(day).isoformat(),
@@ -207,7 +235,3 @@ def _now() -> datetime:
 
 def _clock() -> float:
     return time.monotonic()
-
-
-def _sleep(seconds: float) -> None:
-    time.sleep(seconds)

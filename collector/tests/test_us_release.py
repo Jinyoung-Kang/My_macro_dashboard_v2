@@ -261,7 +261,6 @@ def test_하루_1회_태스크는_releaseRefetch를_잇는다(store, monkeypatch
     state = {"etDate": CPI_DAY.isoformat(), "nasdaqRequests": 2, "tvPulls": 1, "slots": {"08:30": {"requests": 1}}}
     _consensus(store, [_row("CPI", "08:30")], extra={"releaseRefetch": state})
     monkeypatch.setattr(daily, "_now", lambda: _et(CPI_DAY, 9, 15))
-    monkeypatch.setattr(daily, "_sleep", lambda seconds: None)
     monkeypatch.setattr(svc, "fetch_day", lambda day: [_row("Initial Jobless Claims", "08:30")] if day.weekday() == 3 else [])
 
     daily.task_us_calendar_consensus()

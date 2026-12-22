@@ -19,6 +19,8 @@ flex 그룹 — 미국 경제지표 실제치를 발표 직후에(ADR 0040 단�
   - Nasdaq 추가 요청은 하루(동부) ``NASDAQ_DAILY_CAP``회, TradingView 당기기는 ``TV_DAILY_CAP``회까지. TradingView는 polite 계층의 일정만 당깁니다 —
     하루 예산·닫힘·포기 규칙은 그 태스크가 그대로 지킵니다(운영 서버에서만 — POLITE_FETCH_ENABLED).
   - 그날 남은 발표가 없으면 다음 평일 07:00 ET + 0~20분에 그날 일정을 다시 봅니다(외부 호출 없음).
+  - Nasdaq은 하루 1회 태스크와 같은 차단 통과 계층 1로 받습니다(services/us_consensus — ADR 0026 덧붙임 2026-12-23). 운영 서버가 아니면
+    (``POLITE_FETCH_ENABLED`` 꺼짐) 때가 되어도 묻지 않고 다음 평일로 넘깁니다.
 [저장]
   calendar.us_consensus의 ``days[오늘]``만 바꿉니다(rows·count·withForecast·fetchedAt = 다시 받은 시각, status "ok" — 이어받음 표시는 지움).
   상태는 같은 저장본의 ``releaseRefetch``{etDate, nasdaqRequests, tvPulls, slots{"HH:MM": {names, requests, filled}}, lastRunAt, nextDueAt}.
@@ -59,7 +61,7 @@ AFTER_MINUTES = (2.0, 4.0)
 RETRY_MINUTES = (15.0, 25.0)
 PLAN_AT = time(7, 0)
 PLAN_JITTER_MINUTES = (0.0, 20.0)
-NASDAQ_DAILY_CAP = 8
+NASDAQ_DAILY_CAP = consensus_service.RELEASE_DAILY_CAP
 TV_DAILY_CAP = 6
 # 한 시각에 묻는 횟수(첫 요청 + 실제치가 비면 한 번 더).
 SLOT_TRIES = 2
@@ -216,6 +218,10 @@ def task_us_consensus_release() -> str:
         raise Idle(f"일정 처음 정함 — 다음 {kst.stamp(first)} · 외부 호출 0회")
     if when > now:
         raise Idle(f"다음 {kst.stamp(when)} — 아직 때가 아님 · 외부 호출 0회")
+    if not polite.enabled():
+        next_at = _next_plan(now)
+        flex.set_due(TASK_NAME, SCHEDULE_ITEM, next_at)
+        raise Idle(f"차단 통과 수집은 운영 서버에서만 돕니다({polite.ENV_ENABLED} 꺼짐 — 이 PC의 IP로는 받지 않음) · 다음 {kst.stamp(next_at)} · 외부 호출 0회")
 
     et_day = now.astimezone(NEW_YORK).date()
     today = et_day.isoformat()
