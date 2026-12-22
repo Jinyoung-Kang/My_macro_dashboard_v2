@@ -19,6 +19,7 @@ import com.macrodash.support.InvalidRequestException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -516,6 +517,23 @@ class ClaudeBookServiceTest {
         assertThat(d.status()).isEqualTo(ClaudeBookService.STATUS_OK);
         assertThat(d.usage().path("outputTokens").asLong()).isEqualTo(18_000);
         assertThat(d.usage().path("stopReason").asString()).isEqualTo("end_turn");
+        assertThat(claudeOrders("PENDING")).singleElement().extracting(Order::ticker).isEqualTo("AAA");
+    }
+
+    @Test
+    @Disabled("QA-1058 수정 전 — 이어 붙인 글을 JSON으로 읽지 못해 FORMAT_ERROR로 끝나고 다시 부르지 않음")
+    @DisplayName("QA-1058: 답 앞의 텍스트 블록에 쓰다 만 JSON이 온 응답(Sonnet 5.6부터)도 결정으로 읽는다 — OK, 통과 주문은 대기로")
+    void unfinishedJsonBeforeTheAnswerDoesNotDropTheDecision() throws Exception {
+        activeWithHolding();
+        String json = decision(15, null, order("AAA", "BUY", 8.0, null, "NEXT_OBSERVATION"));
+        answer(200, message("[{\"type\":\"text\",\"text\":" + MAPPER.writeValueAsString(json.substring(0, json.length() / 2))
+                + "},{\"type\":\"text\",\"text\":" + MAPPER.writeValueAsString(json) + "}]", "end_turn", ""));
+
+        Decision d = service().decide(MON, RuleBookService.SCHEDULED, true);
+
+        assertThat(d.error()).isNull();
+        assertThat(d.status()).isEqualTo(ClaudeBookService.STATUS_OK);
+        assertThat(d.responseRaw()).as("기록의 원문은 답").isEqualTo(json);
         assertThat(claudeOrders("PENDING")).singleElement().extracting(Order::ticker).isEqualTo("AAA");
     }
 

@@ -6,6 +6,7 @@ import ch.qos.logback.core.read.ListAppender;
 import com.macrodash.ClaudeSse;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -170,6 +171,15 @@ class AiServiceStructuredTest {
                 + MAPPER.writeValueAsString(text) + "}]";
     }
 
+    /** 사고 블록 뒤에 텍스트 블록이 차례로 여럿인 응답 내용. */
+    private static String textBlocks(String... texts) throws Exception {
+        StringBuilder content = new StringBuilder("[{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"sig\"}");
+        for (String text : texts) {
+            content.append(",{\"type\":\"text\",\"text\":").append(MAPPER.writeValueAsString(text)).append('}');
+        }
+        return content.append(']').toString();
+    }
+
     private static final String USAGE = "{\"input_tokens\":21000,\"output_tokens\":3100,"
             + "\"cache_read_input_tokens\":7800,\"cache_creation_input_tokens\":0}";
 
@@ -273,6 +283,59 @@ class AiServiceStructuredTest {
         assertThat(requests.get(1).path("output_config").path("effort").asString()).isEqualTo("max");
         assertThat(requests.get(0).has("system")).isFalse();
         assertThat(requests.get(1).has("system")).isFalse();
+    }
+
+    // ------------------------------------------------------------------ QA-1058(Sonnet 5.6·Opus 5.6 마이그레이션 안내서: JSON은 마지막 텍스트 블록에서 읽는다)
+    /** 쓰다 만 JSON — 5.6부터 답 앞의 텍스트 블록에 올 수 있는 모양. */
+    private static final String UNFINISHED = "{\"schemaVersion\":2,\"stance\":\"RISK_OFF\",\"orders\":[{\"ticker\":\"SP";
+
+    @Test
+    @Disabled("QA-1058 수정 전 — 텍스트 블록을 모두 이어 붙여, 앞 블록의 쓰다 만 JSON이 답 앞에 붙음")
+    @DisplayName("QA-1058: 앞 텍스트 블록에 쓰다 만 JSON이 와도 답은 마지막 텍스트 블록의 JSON이다 — 스트리밍도 같다")
+    void readsTheAnswerFromTheLastTextBlock() throws Exception {
+        String base = startServer(200, message(textBlocks(UNFINISHED, ANSWER), "end_turn", "", USAGE));
+        AiService service = service(base, KEY);
+
+        for (AiService.StructuredResult result : List.of(
+                service.structured(MODEL, "프레임", "패킷", schema(), "high", 60),
+                service.structuredStreaming(MODEL, "프레임", "패킷", schema(), "high", 60, 32_000))) {
+            assertThat(result.ok()).isTrue();
+            assertThat(result.errorKind()).isNull();
+            assertThat(result.text()).isEqualTo(ANSWER);
+            assertThat(result.outputTokens()).as("토큰은 응답 전체의 값 그대로").isEqualTo(3_100L);
+        }
+        assertThat(hits.get()).as("경로마다 한 번씩 — 다시 부르지 않음").isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("QA-1058: 빈 텍스트 블록은 없는 것으로 본다 — 답 뒤에 빈 블록이 와도 답은 그대로")
+    void blankTextBlockIsNotTheAnswer() throws Exception {
+        String base = startServer(200, message(textBlocks(ANSWER, ""), "end_turn", "", USAGE));
+        AiService service = service(base, KEY);
+
+        for (AiService.StructuredResult result : List.of(
+                service.structured(MODEL, "프레임", "패킷", schema(), "high", 60),
+                service.structuredStreaming(MODEL, "프레임", "패킷", schema(), "high", 60, 32_000))) {
+            assertThat(result.ok()).isTrue();
+            assertThat(result.text()).isEqualTo(ANSWER);
+        }
+    }
+
+    @Test
+    @DisplayName("QA-1058: 답으로 쓰지 않는 응답(출력 한도·스키마 중단)은 받은 텍스트 블록을 모두 이어 붙여 기록용 원문으로 남긴다")
+    void unusableResponseKeepsEverythingReceived() throws Exception {
+        String second = "{\"schemaVersion\":2,\"sta";
+        for (List<String> stop : List.of(List.of("max_tokens", "MAX_TOKENS"), List.of("schema_enforcement_failed", "SCHEMA"))) {
+            String base = startServer(200, message(textBlocks(UNFINISHED, second), stop.get(0), "", USAGE));
+
+            AiService.StructuredResult result = service(base, KEY)
+                    .structuredStreaming(MODEL, "프레임", "패킷", schema(), "high", 60, 32_000);
+
+            assertThat(result.ok()).isFalse();
+            assertThat(result.errorKind()).isEqualTo(stop.get(1));
+            assertThat(result.text()).isEqualTo(UNFINISHED + second);
+            stop();
+        }
     }
 
     @Test
