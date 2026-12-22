@@ -3,17 +3,70 @@ app/tasks/fed_funds_futures.py
 slow 그룹(세션마다 한 번) — 연방기금선물 13개월의 종가와 그 달 평균 실효금리(100 − 종가), 지금 목표 범위·EFFR(ADR 0061). 운영자 화면(매크로)만 읽습니다 —
 모의 매매 패킷·AI 입력은 읽지 않습니다.
 
-**지금은 자리만 있습니다** — 이름·속도군·저장본 이름을 먼저 고정한 커밋의 것이라 늘 Idle로 끝나고, 외부를 부르지도 저장하지도 않습니다.
-수집은 금리 경로 작업이 docs/specs/2026-12-22-ask-checks-contract.md §4-2(종목·때·저장 조건·모양)대로 채웁니다.
-
+[때] slow는 매시 도므로 태스크가 스스로 가립니다. 마지막으로 끝난 세션 S마다 S일 뉴욕 18시·19시와 S 다음 **달력일** 5시에만 묻습니다(회차로는 세 번 — 재기동·수동 실행은 따로).
+회차 번호가 아니라 **지금 시각**으로 가립니다 — 앞 태스크에 밀려 늦게 도는 회차가 20~21시에 묻지 않게. 그때는 Yahoo의 끝 봉이 하루 뒤로 갑니다(QA-1054).
+주말·휴장일과 이미 받은 세션은 묻지 않습니다.
 [저장] 스냅샷 ``catalog.SNAP_FED_FUNDS_FUTURES`` — 쓰는 모듈은 여기 하나(tests/test_table_ownership.py)
-[실패 규칙] 때가 아니거나 이미 받은 회차는 Idle(정상으로 기록), 물었는데 받지 못했거나 저장 조건에 어긋나면 EmptyResult(저장본 그대로).
+[실패 규칙] 때가 아니거나 이미 받은 회차는 Idle(정상으로 기록), S의 종가가 있는 종목이 MIN_FRESH개보다 적으면 EmptyResult(저장본 그대로).
+FRED(목표 범위·EFFR)를 받지 못하면 그 칸만 null이고 선물은 저장합니다.
 """
 from __future__ import annotations
 
-from .base import Idle
+from datetime import date, datetime, timedelta
+
+from .. import catalog, store, uscalendar
+from ..services import fed_funds_futures as futures_service, fred as fred_service, sector as sector_service
+
+from .base import EmptyResult, Idle, _reason_suffix, previous_payload
+
+PERIOD = "3mo"
+# 13개 가운데 세션의 종가가 이만큼은 있어야 저장합니다 — 끝 봉이 하루 뒤로 간 응답을 거릅니다.
+MIN_FRESH = 10
+EVENING_HOURS = (18, 19)
+MORNING_HOUR = 5
+
+
+def _now() -> datetime:
+    """지금 시각. 테스트가 시계를 바꿔 끼우는 자리입니다."""
+    return datetime.now(uscalendar.NEW_YORK)
+
+
+def due(now: datetime, session: date) -> bool:
+    """``session``을 물을 때인가 — 그날 뉴욕 18시·19시, 또는 다음 달력일 5시."""
+    local = now.astimezone(uscalendar.NEW_YORK)
+    return ((local.date() == session and local.hour in EVENING_HOURS)
+            or (local.date() == session + timedelta(days=1) and local.hour == MORNING_HOUR))
 
 
 def task_fed_funds_futures() -> str:
-    """연방기금선물 13개월 — 아직 받지 않습니다(모듈 설명)."""
-    raise Idle("금리 경로 수집은 아직 붙이지 않음(자리만) — 외부 호출 0회")
+    """연방기금선물 13개월 → 스냅샷 ``market.fed_funds_futures``."""
+    now = _now()
+    session = uscalendar.last_finished_session(now)
+    wanted = session.isoformat()
+    stored = previous_payload(catalog.SNAP_FED_FUNDS_FUTURES).get("session")
+    state = f"저장본 세션 {stored or '없음'} / 기다리는 세션 {wanted}"
+    if stored and stored >= wanted:
+        raise Idle(f"이미 받음 — {state}")
+    if not due(now, session):
+        raise Idle(f"받을 때가 아님 — {state}")
+
+    symbols = tuple(symbol for _, symbol in futures_service.contracts(session))
+    raw = sector_service.collect_daily_closes(symbols, period=PERIOD)
+    months = futures_service.month_rows(raw.get("tickers") or {}, session)
+    fresh = sum(row["price"] is not None for row in months)
+    if fresh < MIN_FRESH:
+        raise EmptyResult(f"{wanted} 종가가 있는 종목 {fresh}/{len(symbols)}개(기준 {MIN_FRESH}개) — 기존 저장본 유지 · {state}"
+                          + _reason_suffix([raw.get("error")]))
+
+    policy = futures_service.policy(*(fred_service.collect_series(series_id, period_years=1)
+                                      for series_id in ("DFEDTARL", "DFEDTARU", "EFFR")))
+    store.put_snapshot(catalog.SNAP_FED_FUNDS_FUTURES, {
+        "contract": 1,
+        "source": futures_service.SOURCE,
+        "session": wanted,
+        "policy": policy,
+        "months": months,
+    })
+    missing = [name for name, value in (("목표 하단", policy["targetLow"]), ("목표 상단", policy["targetHigh"]), ("EFFR", policy["effr"]))
+               if value is None]
+    return f"{wanted} 세션 {fresh}/{len(symbols)}종목" + (f" · FRED에서 받지 못함: {', '.join(missing)}" if missing else "")
