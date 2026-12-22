@@ -216,6 +216,44 @@ describe("판정 기록 — 타임라인", () => {
     expect(within(next).getByText("없음")).toBeTruthy();
   });
 
+  it("국면 전환이 확정된 날의 검사 칸에만 그 뒤의 움직임 — 자산마다 1·5·20거래일과 아무 때나 평균, 채점이 아님을 적는다 (ADR 0062)", async () => {
+    stubWide();
+    const log = regimeLogTwo();
+    const returns = [{ sessions: 1, pct: 0.4 }, { sessions: 5, pct: -1.2 }, { sessions: 20, pct: null }];
+    const [, late] = log.entries;
+    reads[REGIME_LOG] = {
+      ...log,
+      entries: [log.entries[0], {
+        ...late,
+        confirmed: {
+          from: "EXPANSION", fromLabel: "확장 (Expansion)", startedOn: "2026-10-06",
+          after: [
+            { asset: "SPY", label: "S&P 500 (SPY)", entryDate: "2026-10-09", returns },
+            { asset: "069500.KS", label: "KOSPI 200 (KODEX 200)", entryDate: null, returns: returns.map((cell) => ({ ...cell, pct: null })) },
+          ],
+        },
+      }],
+      afterBaseline: [{ asset: "SPY", sessions: 1, meanPct: 0.05, days: 38 }],
+    };
+    render(<RegimePage />);
+    const rows = within(await screen.findByRole("list", { name: "판정 기록" })).getAllByRole("button");
+    expect(rows[0].textContent).not.toContain("국면 전환 확정");
+    expect(rows[1].textContent).toContain("국면 전환 확정");
+    // 확정되지 않은 날(처음 고른 가장 최근 줄)의 검사 칸은 지금과 같음.
+    expect(within(screen.getByRole("region", { name: "판정 기록 — 2026-10-09 판정 — 판정 불가" })).queryByText("국면 전환 확정")).toBeNull();
+
+    fireEvent.click(rows[1]);
+    const inspector = screen.getByRole("region", { name: "판정 기록 — 2026-10-08 판정 — 후퇴 경계 (Late cycle)" });
+    expect(within(inspector).getByText("확장 (Expansion) → 후퇴 경계 (Late cycle)")).toBeTruthy();
+    expect(within(inspector).getByText(/^2026-10-06부터 이어진 판정입니다\..*채점한 값이 아닙니다\.$/)).toBeTruthy();
+    expect(within(inspector).getByText("1거래일 뒤 +0.40% · 아무 때나 평균 +0.05%(38일)")).toBeTruthy();
+    expect(within(inspector).getByText("5거래일 뒤 −1.20%")).toBeTruthy();
+    expect(within(inspector).getByText("20거래일 뒤 — (그 종가가 아직 저장되지 않음)")).toBeTruthy();
+    expect(within(inspector).getByText("출발 2026-10-09 종가")).toBeTruthy();
+    expect(within(inspector).getByText("확정 뒤의 종가를 아직 모릅니다.")).toBeTruthy();
+    expect(inspector.textContent).not.toMatch(ASCII_NEGATIVE);
+  });
+
   it("좁은 화면에서는 줄을 누르면 대화상자로 검사 내용을 연다", async () => {
     reads[REGIME_LOG] = regimeLogTwo();
     render(<RegimePage />);

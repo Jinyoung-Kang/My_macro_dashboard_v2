@@ -1,25 +1,35 @@
 package com.macrodash.feature.insight;
 
 import com.macrodash.Kst;
+import com.macrodash.analytics.AlertRules;
+import com.macrodash.analytics.ForwardReturns;
 import com.macrodash.analytics.Regime;
 import com.macrodash.read.StoreReader;
 import com.macrodash.store.RegimeLogStore;
+import com.macrodash.store.Snapshot;
+import com.macrodash.support.Json;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Optional;
+import java.util.TreeMap;
 
 /**
  * 국면 판정 라이브 기록 — 하루 한 번, 그날 화면에 보인 판정을 근거와 함께 남깁니다.
@@ -52,6 +62,16 @@ public class RegimeLogService {
     static final int MAX_LIMIT = 3650;
     /** 무료 회원이 보는 최근 기록 수(D5 등급표). 유료·운영자는 전체. */
     static final int FREE_LIMIT = 30;
+
+    /** 국면 전환을 셀 때 읽는 기록 수 — 알림 평가와 같은 범위라야 같은 전환이 나옵니다(응답의 {@code limit}과 상관없음). */
+    static final int CHANGE_LOOKBACK = 800;
+    /**
+     * 전환 뒤의 움직임을 보이는 자산(→ 종가 날짜를 읽는 시간대)과 거래일 수. 결과를 보기 전에 정했고 바꾸지 않습니다 — 나중에 고르면
+     * 좋아 보이는 것을 고르게 됩니다(ADR 0062).
+     */
+    private static final Map<String, ZoneId> AFTER_ASSETS = Map.of(
+            "SPY", ZoneId.of("America/New_York"), "069500.KS", Kst.ZONE);
+    private static final int[] AFTER_SESSIONS = {1, 5, 20};
 
     private static final Logger log = LoggerFactory.getLogger(RegimeLogService.class);
 
@@ -168,6 +188,8 @@ public class RegimeLogService {
             return out;
         }
         int bounded = Math.max(1, Math.min(limit, pro ? MAX_LIMIT : FREE_LIMIT));
+        Map<LocalDate, AlertRules.RegimeChange> changes = confirmedChanges();
+        Map<TrackRecordService.Asset, NavigableMap<LocalDate, Double>> prices = afterPrices(pro);
         List<Map<String, Object>> entries = new ArrayList<>();
         for (RegimeLogStore.Entry entry : regimeLog.recent(bounded)) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -177,19 +199,121 @@ public class RegimeLogService {
             row.put("inputs", entry.inputs());
             row.put("missing", entry.missing());
             row.put("ruleVersion", entry.ruleVersion());
+            if (changes.containsKey(entry.verdictDate())) {
+                row.put("confirmed", confirmed(changes.get(entry.verdictDate()), prices));
+            }
             entries.add(row);
         }
+        Optional<LocalDate> startedOn = regimeLog.firstDate();
         out.put("available", true);
-        out.put("startedOn", regimeLog.firstDate().map(LocalDate::toString).orElse(null));
+        out.put("startedOn", startedOn.map(LocalDate::toString).orElse(null));
         out.put("count", regimeLog.count());
         out.put("recordHourKst", recordHourKst);
         if (!pro && limit > FREE_LIMIT) {
             out.put("limitedTo", FREE_LIMIT);   // 화면이 "유료 등급은 전체" 안내를 띄웁니다
         }
         out.put("entries", entries);
+        out.put("afterBaseline", baseline(startedOn.orElse(null), prices));
         out.put("note", "하루 한 번(KST %d시 이후) 그날 화면에 보인 판정을 근거와 함께 남깁니다. "
                 .formatted(recordHourKst)
                 + "기록은 추가만 하고 고치지 않습니다. 입력이 오래됐거나 빠진 날은 '판정 불가'로 남깁니다.");
+        return out;
+    }
+
+    // ------------------------------------------------------------------ 국면 전환 뒤의 움직임(ADR 0062)
+    /** 확정된 전환(확정일 → 전환). 저장된 알림이 아니라 판정 기록을 알림과 같은 규칙으로 다시 읽습니다 — 알림은 규칙을 켠 사람이 있어야 남습니다. */
+    private Map<LocalDate, AlertRules.RegimeChange> confirmedChanges() {
+        List<RegimeLogStore.Entry> ascending = new ArrayList<>(regimeLog.recent(CHANGE_LOOKBACK));
+        Collections.reverse(ascending);
+        List<AlertRules.RegimeDay> days = ascending.stream()
+                .map(entry -> new AlertRules.RegimeDay(entry.verdictDate(), entry.code(), entry.label(),
+                        RegimeLogStore.inputStamp(entry.inputs())))
+                .toList();
+        Map<LocalDate, AlertRules.RegimeChange> out = new LinkedHashMap<>();
+        AlertRules.confirmedChanges(days, AlertRules.REGIME_CONFIRM_DAYS)
+                .forEach(change -> out.put(change.confirmedOn(), change));
+        return out;
+    }
+
+    /** 자산마다 저장된 종가 — 판정 성과와 같은 저장본, 무료 회원은 SPY만. 읽지 못해도 기록은 그대로 보입니다(움직임만 null). */
+    private Map<TrackRecordService.Asset, NavigableMap<LocalDate, Double>> afterPrices(boolean pro) {
+        Map<TrackRecordService.Asset, NavigableMap<LocalDate, Double>> out = new LinkedHashMap<>();
+        for (TrackRecordService.Asset asset : TrackRecordService.ASSETS) {
+            if (AFTER_ASSETS.containsKey(asset.ticker()) && (pro || TrackRecordService.FREE_ASSET.equals(asset.ticker()))) {
+                out.put(asset, closes(asset));
+            }
+        }
+        return out;
+    }
+
+    private NavigableMap<LocalDate, Double> closes(TrackRecordService.Asset asset) {
+        try {
+            Snapshot snapshot = store.readStored(asset.snapshot()).filter(s -> s.payload() != null).orElse(null);
+            if (snapshot == null) {
+                return new TreeMap<>();
+            }
+            JsonNode frame = Json.child(Json.child(snapshot.payload(), "tickers"), asset.ticker());
+            NavigableMap<LocalDate, Double> closes = Json.dateValueSeries(frame, "dates", "close", null);
+            // 수집한 날의 봉은 장중 값일 수 있습니다(저장본은 마지막 봉을 그대로 담음). 종가로 세지 않고 다음 날 수집부터 씁니다.
+            // 앞 저장본에서 이어받은 프레임은 수집한 날을 모르므로 마지막 봉을 뺍니다.
+            if (Json.asBoolean(frame, "isStale")) {
+                closes.pollLastEntry();
+            }
+            LocalDate collectedOn = snapshot.collectedAt().atZone(AFTER_ASSETS.get(asset.ticker())).toLocalDate();
+            return new TreeMap<>(closes.headMap(collectedOn, false));   // 뷰는 범위 밖의 날짜로 자르면(첫 기록이 수집일 뒤) 예외를 냅니다
+        } catch (RuntimeException e) {
+            log.warn("국면 전환 뒤 가격을 읽지 못했습니다({}): {}", asset.ticker(), e.toString());
+            return new TreeMap<>();
+        }
+    }
+
+    private static Map<String, Object> confirmed(AlertRules.RegimeChange change,
+                                                 Map<TrackRecordService.Asset, NavigableMap<LocalDate, Double>> prices) {
+        List<Map<String, Object>> after = new ArrayList<>();
+        prices.forEach((asset, closes) -> {
+            LocalDate entry = ForwardReturns.sessionEntry(closes, change.confirmedOn());
+            List<Map<String, Object>> returns = new ArrayList<>();
+            for (int sessions : AFTER_SESSIONS) {
+                Map<String, Object> cell = new LinkedHashMap<>();
+                cell.put("sessions", sessions);
+                cell.put("pct", ForwardReturns.sessionReturn(closes, entry, sessions));
+                returns.add(cell);
+            }
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("asset", asset.ticker());
+            row.put("label", asset.label());
+            row.put("entryDate", entry == null ? null : entry.toString());
+            row.put("returns", returns);
+            after.add(row);
+        });
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("from", change.fromCode());
+        out.put("fromLabel", change.fromLabel());
+        out.put("startedOn", change.startedOn().toString());
+        out.put("after", after);
+        return out;
+    }
+
+    /**
+     * 비교 기준 — 기록을 시작한 날부터의 모든 거래일을 출발일로 한 평균. 가격 이력 전체로 내면 다른 시기의 시장과 견주게 됩니다.
+     * 기간이 다 지난 출발일만 셉니다({@code days}).
+     */
+    private static List<Map<String, Object>> baseline(LocalDate startedOn,
+                                                      Map<TrackRecordService.Asset, NavigableMap<LocalDate, Double>> prices) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        prices.forEach((asset, closes) -> {
+            for (int sessions : AFTER_SESSIONS) {
+                ForwardReturns.Summary summary = ForwardReturns.summarize(startedOn == null ? List.of()
+                        : closes.tailMap(startedOn, true).keySet().stream()
+                                .map(entry -> ForwardReturns.sessionReturn(closes, entry, sessions)).toList());
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("asset", asset.ticker());
+                row.put("sessions", sessions);
+                row.put("meanPct", summary.mean());
+                row.put("days", summary.count());
+                out.add(row);
+            }
+        });
         return out;
     }
 }

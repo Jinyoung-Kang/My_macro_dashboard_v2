@@ -7,7 +7,7 @@
  * 음수 글자는 −(U+2212)입니다 — 홈 국면 패널(lib/marketRows regimeHeroModel, QA-600)·변화 칩과 같은 글자(명세 D4, QA-636).
  */
 import { EMPTY, formatNumber, formatSignedMinus, formatTrillionDelta, withMinusSign } from "./format";
-import type { RegimeLogEntry, RegimeLogInput, RegimeResponse, TrackRecordCell } from "./types";
+import type { RegimeLogAfter, RegimeLogBaseline, RegimeLogEntry, RegimeLogInput, RegimeResponse, TrackRecordCell } from "./types";
 
 const ORDER = [
   { key: "curve10y3m", label: "10Y-3M", format: (v: number) => `${formatSignedMinus(v, 2).text}%p` },
@@ -40,12 +40,27 @@ export function regimeInputCells(inputs: RegimeLogEntry["inputs"]) {
  * 판정 기록 한 건의 한 줄 요약(타임라인 줄)의 마디 — 근거 넷을 '이름 값'으로(모르는 값은 —), 판정하지 못한 날은 사유 수를 덧붙입니다. 화면은 마디를
  * ' · '로 잇고 마디 안에서는 줄을 바꾸지 않습니다('하이일드 / 3.43%p'처럼 이름과 값이 갈리지 않게). 사유는 받지 못한 입력만이 아니라 오래된 입력
  * ('입력 오래됨: …')도 있어 '판정 불가 사유'라 부릅니다(백엔드 regime_log의 missing). 기준일·사유 글·규칙 판은 검사 칸에 둡니다.
+ * 전환이 확정된 날은 그 사실을 덧붙입니다 — 그 뒤의 움직임이 검사 칸에 있다는 것을 목록에서 알 수 있게.
  */
-export function regimeLogSummaryParts(entry: Pick<RegimeLogEntry, "inputs" | "missing">): string[] {
+export function regimeLogSummaryParts(entry: Pick<RegimeLogEntry, "inputs" | "missing" | "confirmed">): string[] {
   const parts = regimeInputCells(entry.inputs).map((cell) => `${cell.label} ${cell.value}`);
   const reasons = (entry.missing ?? []).length;
   if (reasons > 0) parts.push(`판정 불가 사유 ${reasons}`);
+  if (entry.confirmed) parts.push("국면 전환 확정");
   return parts;
+}
+
+/**
+ * 전환이 확정된 뒤 한 자산의 움직임 — 기간마다 한 줄, 옆에 아무 때나 출발했을 때의 평균. 전환끼리 평균을 내지 않습니다(몇 번 안 되는 전환의 평균은 우연).
+ * 모르는 값은 —: 출발일이 있으면 그 기간 끝의 종가가 저장본에 없는 것입니다(아직 지나지 않았거나, 지났어도 수집이 늦거나 멈춤). 기준이 없으면(옛 응답·아직 지난 날이 없음) 기준 마디를 뺍니다.
+ */
+export function regimeAfterLines(after: RegimeLogAfter, baseline: readonly RegimeLogBaseline[] | undefined): string[] {
+  return after.returns.map(({ sessions, pct }) => {
+    const move = pct === null && after.entryDate ? `${EMPTY} (그 종가가 아직 저장되지 않음)` : signedText(pct, "%");
+    const base = baseline?.find((row) => row.asset === after.asset && row.sessions === sessions);
+    const average = base && base.meanPct !== null ? ` · 아무 때나 평균 ${signedText(base.meanPct, "%")}(${base.days.toLocaleString("ko-KR")}일)` : "";
+    return `${sessions}거래일 뒤 ${move}${average}`;
+  });
 }
 
 /**

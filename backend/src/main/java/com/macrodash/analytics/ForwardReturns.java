@@ -66,6 +66,31 @@ public final class ForwardReturns {
     }
 
     /**
+     * 기준일보다 <b>뒤인</b> 첫 종가의 날 — 거래일로 세는 수익률({@link #sessionReturn})의 출발일.
+     *
+     * @return 그런 종가가 없거나 {@value #MAX_GAP_DAYS}일 넘게 떨어져 있으면 null (이력이 시작되기 전의 기준일을 첫 가격일로 당기지 않음)
+     */
+    public static LocalDate sessionEntry(NavigableMap<LocalDate, Double> prices, LocalDate after) {
+        LocalDate entry = prices.higherKey(after);
+        return entry == null || entry.isAfter(after.plusDays(MAX_GAP_DAYS)) ? null : entry;
+    }
+
+    /**
+     * 출발일 종가 → 그 뒤 {@code sessions}번째 종가의 수익률(%). 달력이 아니라 저장된 종가로 셉니다.
+     *
+     * @param entry 출발일 — {@code prices}에 있는 날. null이면 null
+     * @return 아직 그만큼 지나지 않았으면 null
+     */
+    public static Double sessionReturn(NavigableMap<LocalDate, Double> prices, LocalDate entry, int sessions) {
+        Double start = entry == null ? null : prices.get(entry);
+        if (start == null || start == 0.0) {
+            return null;
+        }
+        return prices.tailMap(entry, false).values().stream().skip(sessions - 1).findFirst()
+                .map(end -> (end / start - 1.0) * 100.0).orElse(null);
+    }
+
+    /**
      * 수익률 기간이 서로 겹치지 않게 앞에서부터 골라 센 표본 수 — 국면 성과(같은 국면이 이어지는 주)와 사건 뒤 반응(이어진 사건)이 함께 씁니다.
      *
      * @param dates   표본마다 기간이 시작하는 날(오름차순)

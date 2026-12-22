@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { regimeBandLabel, regimeInputCells, regimeLogSummaryParts, regimeTone, trackRecordRow } from "../regime";
+import { regimeAfterLines, regimeBandLabel, regimeInputCells, regimeLogSummaryParts, regimeTone, trackRecordRow } from "../regime";
 
 describe("국면 판정 기록의 근거 표기", () => {
   it("단위를 다른 화면과 같게 적고, 기준일은 받은 날짜 그대로 — 음수는 −(U+2212, QA-636)", () => {
@@ -33,6 +33,38 @@ describe("국면 판정 기록의 근거 표기", () => {
     expect(regimeLogSummaryParts({ inputs, missing: [] })).toEqual(["10Y-3M +0.42%p", "NFCI −0.48", "하이일드 —", "순유동성 4주 −254.0억 달러"]);
     expect(regimeLogSummaryParts({ inputs, missing: ["하이일드 스프레드", "입력 오래됨: NFCI (2026-10-02, 14일 전)"] }).at(-1)).toBe("판정 불가 사유 2");
     expect(regimeInputCells(inputs)[0].asOfDate).toBe("2026-10-08");
+  });
+});
+
+describe("국면 전환이 확정된 뒤의 움직임 (ADR 0062)", () => {
+  const after = {
+    asset: "SPY", label: "S&P 500 (SPY)", entryDate: "2026-12-15",
+    returns: [{ sessions: 1, pct: 0.4 }, { sessions: 5, pct: -1.234 }, { sessions: 20, pct: null }],
+  };
+  const baseline = [
+    { asset: "069500.KS", sessions: 1, meanPct: 9, days: 9 },
+    { asset: "SPY", sessions: 1, meanPct: 0.05, days: 1038 },
+    { asset: "SPY", sessions: 5, meanPct: -0.2, days: 34 },
+    { asset: "SPY", sessions: 20, meanPct: null, days: 0 },
+  ];
+
+  it("기간마다 한 줄 — 같은 자산·같은 기간의 기준을 나란히, 지나지 않은 기간은 0이 아니라 —", () => {
+    expect(regimeAfterLines(after, baseline)).toEqual([
+      "1거래일 뒤 +0.40% · 아무 때나 평균 +0.05%(1,038일)",
+      "5거래일 뒤 −1.23% · 아무 때나 평균 −0.20%(34일)",
+      "20거래일 뒤 — (그 종가가 아직 저장되지 않음)",
+    ]);
+  });
+
+  it("출발일을 모르면(확정 뒤 종가 없음) 까닭을 지어내지 않고 —, 기준이 없으면 기준 마디 없음", () => {
+    const unknown = { ...after, entryDate: null, returns: after.returns.map((cell) => ({ ...cell, pct: null })) };
+    expect(regimeAfterLines(unknown, undefined)).toEqual(["1거래일 뒤 —", "5거래일 뒤 —", "20거래일 뒤 —"]);
+  });
+
+  it("한 줄 요약 끝에 '국면 전환 확정' — 확정된 날에만", () => {
+    const confirmed = { from: "LATE" as const, fromLabel: "후퇴 경계 (Late cycle)", startedOn: "2026-12-12", after: [after] };
+    expect(regimeLogSummaryParts({ inputs: {}, missing: [], confirmed }).at(-1)).toBe("국면 전환 확정");
+    expect(regimeLogSummaryParts({ inputs: {}, missing: [] })).not.toContain("국면 전환 확정");
   });
 });
 

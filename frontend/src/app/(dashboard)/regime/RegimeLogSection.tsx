@@ -7,13 +7,39 @@ import { LineIcon, LockIcon } from "@/components/ui/icons";
 import { firstLoadPending, useApi } from "@/hooks/useApi";
 import { endpoints } from "@/lib/endpoints";
 import { EMPTY } from "@/lib/format";
-import { regimeInputCells, regimeLogSummaryParts } from "@/lib/regime";
+import { regimeAfterLines, regimeInputCells, regimeLogSummaryParts } from "@/lib/regime";
 import { SOURCES } from "@/lib/sources";
-import type { RegimeLogEntry, RegimeLogResponse } from "@/lib/types";
+import type { RegimeLogBaseline, RegimeLogEntry, RegimeLogResponse } from "@/lib/types";
 import { regimeKind } from "./RegimeTag";
 
-/** 검사 칸 — 근거 넷(값·기준일)·판정 불가 사유·규칙 판(고정폭). 모르는 값은 —(0으로 채우지 않음). */
-function entryProperties(entry: RegimeLogEntry): PropertyItem[] {
+/** 국면 전환이 확정된 날에만 — 어떤 전환인지와 그 뒤 자산마다의 움직임(ADR 0062). 판정을 채점한 값이 아니라 그 뒤의 사실입니다. */
+function confirmedProperties(entry: RegimeLogEntry, baseline: RegimeLogBaseline[] | undefined): PropertyItem[] {
+  if (!entry.confirmed) return [];
+  return [
+    {
+      label: "국면 전환 확정",
+      block: true,
+      value: `${entry.confirmed.fromLabel} → ${entry.label}`,
+      note: `${entry.confirmed.startedOn}부터 이어진 판정입니다. 아래는 확정 다음 거래일 종가부터의 움직임이고, 판정을 채점한 값이 아닙니다.`,
+    },
+    ...entry.confirmed.after.map((after) => ({
+      key: after.asset,
+      label: after.label,
+      block: true,
+      value: (
+        <ul className="flex flex-col gap-0.5">
+          {regimeAfterLines(after, baseline).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      ),
+      note: after.entryDate ? `출발 ${after.entryDate} 종가` : "확정 뒤의 종가를 아직 모릅니다.",
+    })),
+  ];
+}
+
+/** 검사 칸 — 근거 넷(값·기준일)·판정 불가 사유·규칙 판(고정폭), 전환이 확정된 날은 그 뒤의 움직임. 모르는 값은 —(0으로 채우지 않음). */
+function entryProperties(entry: RegimeLogEntry, baseline: RegimeLogBaseline[] | undefined): PropertyItem[] {
   const inputs: PropertyItem[] = regimeInputCells(entry.inputs).map((cell) => ({
     key: cell.key,
     label: cell.label,
@@ -38,6 +64,7 @@ function entryProperties(entry: RegimeLogEntry): PropertyItem[] {
         ),
     },
     { label: "규칙 판", value: entry.ruleVersion || null, mono: true },
+    ...confirmedProperties(entry, baseline),
   ];
 }
 
@@ -126,7 +153,7 @@ export function RegimeLogSection() {
           inspectorHint="줄을 고르면 이 칸에 근거 넷의 값·기준일과 판정 불가 사유가 나옵니다(j/k·↑↓로 옮김)."
           renderDetail={(entry) => {
             const row = byDate.get(entry.key);
-            return row ? <PropertyList items={entryProperties(row)} /> : null;
+            return row ? <PropertyList items={entryProperties(row, data?.afterBaseline)} /> : null;
           }}
         />
       )}

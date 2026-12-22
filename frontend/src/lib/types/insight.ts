@@ -128,6 +128,22 @@ export interface RegimeLogInput {
   asOf: string | null;
 }
 
+/** 전환이 확정된 뒤 한 자산의 움직임 — 확정 다음 거래일 종가(entryDate)부터. 아직 지나지 않은 기간과 모르는 가격은 null. */
+export interface RegimeLogAfter {
+  asset: string;
+  label: string;
+  entryDate: string | null;
+  returns: { sessions: number; pct: number | null }[];
+}
+
+/** 비교 기준 — 기록을 시작한 날부터의 모든 거래일을 출발일로 한 평균. days는 기간이 다 지난 출발일 수. */
+export interface RegimeLogBaseline {
+  asset: string;
+  sessions: number;
+  meanPct: number | null;
+  days: number;
+}
+
 export interface RegimeLogEntry {
   date: string;
   code: RegimeVerdict["code"];
@@ -135,6 +151,8 @@ export interface RegimeLogEntry {
   inputs: Partial<Record<"curve10y3m" | "nfci" | "hyOas" | "liquidity4w", RegimeLogInput>>;
   missing: string[];
   ruleVersion: string;
+  /** 이날 국면 전환이 확정됐을 때만 — 알림과 같은 판정(새 입력 세 번 연속). */
+  confirmed?: { from: RegimeVerdict["code"]; fromLabel: string; startedOn: string; after: RegimeLogAfter[] };
 }
 
 export interface RegimeLogResponse {
@@ -146,6 +164,8 @@ export interface RegimeLogResponse {
   /** 무료 등급이라 최근 N건만 받은 경우. */
   limitedTo?: number;
   entries?: RegimeLogEntry[];
+  /** 무료 등급은 SPY만. */
+  afterBaseline?: RegimeLogBaseline[];
   note?: string;
 }
 
