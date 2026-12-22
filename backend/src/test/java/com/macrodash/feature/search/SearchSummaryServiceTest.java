@@ -1,5 +1,6 @@
 package com.macrodash.feature.search;
 
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.collector.CollectorClient;
 import com.macrodash.config.AppProperties;
 import com.macrodash.feature.ai.AiService;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
@@ -44,9 +46,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -715,6 +719,113 @@ class SearchSummaryServiceTest {
         clock.advance(Duration.ofHours(5).plusSeconds(1));
         assertThat(service.summarize(KEY, "news", "30d", OWNER).get("cached")).isEqualTo(false);
         verify(gemini, times(4)).structured(eq(GEMINI), anyString(), anyString(), any(), anyInt());
+    }
+
+    // ------------------------------------------------------------------ 숫자 대조(ADR 0058)
+
+    private static final FigureCheck.Result ONE_MISSING = new FigureCheck.Result(3, 2, 1, 0, 1, 1,
+            List.of(new FigureCheck.Missing("1,234.5", FigureCheck.Reason.NOT_FOUND, 1)), 0, false);
+
+    /** 숫자가 든 자료 셋 — 가운데 줄은 매체·출처 요약이 있고, 마지막 줄은 작성 시각을 모름(받은 시각만). */
+    private static ObjectNode figureFeed() {
+        ObjectNode first = item("n00", "Synthetic revenue 5,284.58", hoursAgo(1));
+        first.putNull("publisher");
+        ObjectNode second = item("n01", "Synthetic margin 41.37%", hoursAgo(2));
+        second.put("summary", "Synthetic guidance 987.6");
+        ObjectNode third = item("n02", "Synthetic order 1,234.5", hoursAgo(3));
+        third.put("timeBasis", "fetched");
+        return feed(List.of(first, second, third));
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 줄마다 그 줄이 인용한 자료의 제목·매체·출처 요약만 근거로 견준다(줄 번호·날짜·받은 시각은 빼고), 줄 모양은 그대로")
+    void figureCheckUsesCitedRowsOnly() {
+        feedReturns("news", figureFeed());
+        primaryReturns(geminiOk("{\"lines\":[{\"text\":\"첫 줄 5,284.58\",\"refs\":[1]},{\"text\":\"둘째 줄 1,234.5\",\"refs\":[3,2]}]}"));
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.checkLines(anyList())).thenReturn(ONE_MISSING);
+
+            Map<String, Object> out = service().summarize(KEY, "news", "30d", OWNER);
+
+            check.verify(() -> FigureCheck.checkLines(List.of(
+                    new FigureCheck.Line("첫 줄 5,284.58", List.of(
+                            new FigureCheck.Source("n00", false, "Synthetic revenue 5,284.58", List.of()))),
+                    new FigureCheck.Line("둘째 줄 1,234.5", List.of(
+                            new FigureCheck.Source("n02", false, "Synthetic order 1,234.5\nExample Wire", List.of()),
+                            new FigureCheck.Source("n01", false, "Synthetic margin 41.37%\nExample Wire\nSynthetic guidance 987.6", List.of()))))));
+            assertThat((Map<?, ?>) out.get("figureCheck")).extracting("version", "missingTotal").containsExactly(1, 1);
+            assertThat(lines(out)).extracting(Map::keySet).allSatisfy(keys -> assertThat(keys).containsExactly("text", "refs"));
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 만들 때 한 번만 견주고, 캐시로 답할 때도 같은 칸이 나간다")
+    void figureCheckTravelsWithCache() {
+        feedReturns("news", figureFeed());
+        primaryReturns(geminiOk(ONE_LINE));
+        SearchSummaryService service = service();
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.checkLines(anyList())).thenReturn(ONE_MISSING);
+
+            Map<String, Object> first = service.summarize(KEY, "news", "30d", OWNER);
+            Map<String, Object> again = service.summarize(KEY, "news", "30d", OWNER);
+
+            assertThat(again.get("cached")).isEqualTo(true);
+            assertThat(again.get("figureCheck")).isNotNull().isEqualTo(first.get("figureCheck"));
+            check.verify(() -> FigureCheck.checkLines(anyList()), times(1));
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조가 예외로 끝나도 요약은 그대로 나가고 캐시된다 — 칸만 null")
+    void figureCheckFailureKeepsSummary() {
+        feedReturns("news", figureFeed());
+        primaryReturns(geminiOk(ONE_LINE));
+        SearchSummaryService service = service();
+        try (MockedStatic<FigureCheck> check = mockStatic(FigureCheck.class)) {
+            check.when(() -> FigureCheck.checkLines(anyList())).thenThrow(new IllegalStateException("합성 대조 실패"));
+
+            Map<String, Object> out = service.summarize(KEY, "news", "30d", OWNER);
+
+            assertThat(out).containsEntry("available", true).containsEntry("figureCheck", null);
+            assertThat(lines(out)).containsExactly(Map.of("text", "합성 요약 한 줄", "refs", List.of("n00")));
+            assertThat(service.summarize(KEY, "news", "30d", OWNER)).containsEntry("cached", true).containsEntry("figureCheck", null);
+        }
+    }
+
+    @Test
+    @DisplayName("숫자 대조 — 요약이 없는 응답(받아 둔 줄 없음·받지 못한 출처·엔진 실패·키 없음)에는 칸 자체가 없다")
+    void figureCheckAbsentWithoutSummary() {
+        ObjectNode old = item("old", "Synthetic old headline", hoursAgo(24 * 40));
+        feedReturns("news", feed(List.of(old)));
+        assertThat(service().summarize(KEY, "news", "30d", OWNER)).containsEntry("basedOn", 0).doesNotContainKey("figureCheck");
+        feedReturns("news", feed(List.of(old), List.of(source("google_en", "구글 뉴스(영어)", "offline"))));
+        assertThat(service().summarize(KEY, "news", "30d", OWNER)).containsEntry("reason", "stale").doesNotContainKey("figureCheck");
+
+        feedReturns("news", figureFeed());
+        primaryReturns(geminiFailed("TIMEOUT"));
+        lowerReturns(geminiFailed("TIMEOUT"));
+        claudeReturns(claudeFailed("TIMEOUT"));
+        assertThat(service().summarize(KEY, "news", "30d", OWNER)).containsEntry("reason", "engine_failed").doesNotContainKey("figureCheck");
+
+        when(gemini.configured()).thenReturn(false);
+        when(ai.engines()).thenReturn(claudeKeys(false));
+        assertThat(service().summarize(KEY, "news", "30d", OWNER)).containsEntry("reason", "not_configured").doesNotContainKey("figureCheck");
+    }
+
+    @Test
+    @DisplayName("숫자 대조(실제 대조) — 다른 자료에는 있어도 그 줄이 인용하지 않은 1,234.5는 못 찾은 숫자로, 줄 번호와 함께 나온다")
+    void figureCheckFindsNumberFromUncitedRow() {
+        feedReturns("news", figureFeed());
+        primaryReturns(geminiOk("{\"lines\":[{\"text\":\"합성 매출은 5,284.58입니다\",\"refs\":[1]},"
+                + "{\"text\":\"합성 이익률은 41.4%, 수주는 1,234.5입니다\",\"refs\":[2]}]}"));
+
+        Map<?, ?> check = (Map<?, ?>) service().summarize(KEY, "news", "30d", OWNER).get("figureCheck");
+
+        assertThat(check).isNotNull();
+        assertThat((List<?>) check.get("missing")).extracting("text", "reason", "line")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("1,234.5", "NOT_FOUND", 1));
+        assertThat(check).extracting("checked", "matched", "missingTotal").containsExactly(3, 2, 1);
     }
 
     // ------------------------------------------------------------------ 하루 상한

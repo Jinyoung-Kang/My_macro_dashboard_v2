@@ -1,6 +1,7 @@
 "use client";
 
 import type { Ref } from "react";
+import { FigureCheckNote } from "@/components/patterns/FigureCheckNote";
 import { Tag } from "@/components/ui";
 import { buttonClasses, LINK_CLASSES } from "@/components/ui/classes";
 import { ClockIcon, SpinnerIcon, StatusText, XIcon } from "@/components/ui/icons";
@@ -180,6 +181,7 @@ export function SummaryPanel({
               })}
             </ol>
           ) : null}
+          {lines.length > 0 ? <FigureCheckNote check={response.figureCheck} /> : null}
           {meta || response.cached ? (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-3">
               {meta ? <span className="min-w-0 break-words">{meta}</span> : null}

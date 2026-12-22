@@ -1,10 +1,12 @@
 package com.macrodash.feature.search;
 
 import com.macrodash.Kst;
+import com.macrodash.analytics.FigureCheck;
 import com.macrodash.feature.ai.AiService;
 import com.macrodash.feature.info.GeminiClient;
 import com.macrodash.feature.info.InfoAiBudget;
 import com.macrodash.support.CurrentUser;
+import com.macrodash.support.FigureChecks;
 import com.macrodash.support.TooManyRequestsException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,11 +39,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * 정보 검색 AI 요약(운영자 전용, 계약 docs/specs/2026-11-14-info-search-contract.md §9-6) — 받아 둔 결과의 고른 기간 최근 {@value #MAX_ROWS}줄을 한국어 요약
@@ -145,8 +150,8 @@ public class SearchSummaryService {
     private record Row(String id, String kind, String title, String publisher, Instant at, String basis, String summary) {
     }
 
-    /** 만든 요약 하나(캐시). */
-    private record Made(List<Map<String, Object>> lines, int basedOn, String model, Instant generatedAt) {
+    /** 만든 요약 하나(캐시) — {@code figureCheck}는 만들 때 견준 숫자 대조(ADR 0058, 못 했으면 null). 캐시로 답할 때도 같은 칸이 나갑니다. */
+    private record Made(List<Map<String, Object>> lines, int basedOn, String model, Instant generatedAt, Map<String, Object> figureCheck) {
     }
 
     /** 엔진 호출의 결과 — {@code sent}는 모델에 요청이 하나라도 나갔는가(아니면 하루 상한에 센 글자를 돌려줌). */
@@ -226,8 +231,8 @@ public class SearchSummaryService {
     /**
      * 요약(계약 §9-6).
      *
-     * @return 성공 {@code {available:true, summary:[{text, refs:[itemId]}], basedOn, model, generatedAt, cached, offlineSources}} — 고른 기간에 받아 둔
-     *         줄이 없으면 빈 요약·basedOn 0(엔진을 부르지 않음). 그 까닭이 받지 못한 출처면({@code stale} — 외부를 부르는 모드만), 엔진 키가 없거나
+     * @return 성공 {@code {available:true, summary:[{text, refs:[itemId]}], basedOn, model, generatedAt, cached, offlineSources, figureCheck}} — 고른 기간에 받아 둔
+     *         줄이 없으면 빈 요약·basedOn 0(엔진을 부르지 않음 — figureCheck 칸도 없음). 그 까닭이 받지 못한 출처면({@code stale} — 외부를 부르는 모드만), 엔진 키가 없거나
      *         ({@code reason not_configured} — 아무것도 부르지 않음) 수집기에 닿지 못했거나({@code collector}) 모든 엔진이 실패하면({@code engine_failed})
      *         {@code {available:false, reason, message}}
      * @throws ResponseStatusException            운영자가 아님(403)
@@ -297,7 +302,8 @@ public class SearchSummaryService {
                 log.warn("정보 검색 AI 요약 실패({}): 자료 {}건", outcome.errorKind(), rows.size());
                 return unavailable("engine_failed", engineFailure(outcome), rows.size());
             }
-            Made made = new Made(outcome.lines(), rows.size(), outcome.model(), clock.instant().truncatedTo(ChronoUnit.SECONDS));
+            Made made = new Made(outcome.lines(), rows.size(), outcome.model(), clock.instant().truncatedTo(ChronoUnit.SECONDS),
+                    FigureChecks.view("search-summary", () -> FigureCheck.checkLines(citedOnly(outcome.lines(), rows))));
             remember(cacheKey, made);
             log.info("정보 검색 AI 요약: {}줄(자료 {}건, 보낸 글자 {}), 모델 {}", made.lines().size(), rows.size(), chars, made.model());
             return made(made, false, offline);
@@ -548,6 +554,26 @@ public class SearchSummaryService {
         return out;
     }
 
+    /**
+     * 숫자 대조의 입력 — 줄마다 그 줄이 근거로 든 자료의 글(제목·매체·출처 요약)만 붙입니다. 인용하지 않은 자료의 숫자를 옮겨 적은 것도 드러나야 해서
+     * 다른 자료는 넣지 않고, 우연히 맞기 쉬운 줄 번호({@code n})와 날짜 칸도 뺍니다.
+     */
+    private static List<FigureCheck.Line> citedOnly(List<Map<String, Object>> lines, List<Row> rows) {
+        Map<String, Row> byId = new LinkedHashMap<>();
+        rows.forEach(row -> byId.put(row.id(), row));
+        List<FigureCheck.Line> out = new ArrayList<>();
+        for (Map<String, Object> line : lines) {
+            List<FigureCheck.Source> sources = new ArrayList<>();
+            for (Object ref : (List<?>) line.get("refs")) {
+                Row row = byId.get((String) ref);
+                String text = Stream.of(row.title(), row.publisher(), row.summary()).filter(Objects::nonNull).collect(Collectors.joining("\n"));
+                sources.add(new FigureCheck.Source(row.id(), false, text, List.of()));
+            }
+            out.add(new FigureCheck.Line((String) line.get("text"), sources));
+        }
+        return out;
+    }
+
     private boolean resting(Instant until) {
         return clock.instant().isBefore(until);
     }
@@ -602,6 +628,7 @@ public class SearchSummaryService {
         out.put("generatedAt", made.generatedAt().atOffset(ZoneOffset.UTC).format(ISO_SECONDS));
         out.put("cached", cached);
         out.put("offlineSources", offlineSources);
+        out.put("figureCheck", made.figureCheck());
         return out;
     }
 

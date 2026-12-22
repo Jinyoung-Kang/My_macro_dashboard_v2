@@ -6,6 +6,8 @@
  * 수집기에 닿지 못하면 `{available: false, message}`만 보냅니다. 모르는 값은 null(화면은 '—', 0으로 채우지 않음). 시각은 UTC ISO.
  */
 
+import type { FigureCheckResult } from "./figureCheck";
+
 /** 대상 종류 — 기업 · 기관(13F 등) · 사람 · 주제(어디에도 없는 검색어). */
 export type SearchEntityKind = "company" | "institution" | "person" | "topic";
 
@@ -357,4 +359,6 @@ export type SearchSummaryResponse = SearchRelay & {
   offlineSources?: string[] | null;
   /** available:false의 사유 코드(not_configured·collector·stale·engine_failed). */
   reason?: string | null;
+  /** 숫자 대조(ADR 0058) — 줄마다 그 줄이 인용한 자료와만 견줌. 요약을 만들었을 때만 있고, 다시 쓴 요약이면 만들 때의 것. 대조하지 못했으면 null. */
+  figureCheck?: FigureCheckResult | null;
 };

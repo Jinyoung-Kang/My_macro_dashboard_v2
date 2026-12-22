@@ -25,7 +25,7 @@ vi.mock("next/navigation", () => import("./fakeNavigation"));
 import { resetSummaryRequestsForTest } from "@/hooks/useInfoSearchSummary";
 import { SessionUserProvider } from "@/hooks/useSessionUser";
 import { endpoints } from "@/lib/endpoints";
-import type { SearchFeedItem, SearchSummaryResponse, SessionUser } from "@/lib/types";
+import type { FigureCheckResult, SearchFeedItem, SearchSummaryResponse, SessionUser } from "@/lib/types";
 import { SearchScreen } from "../SearchScreen";
 import { setLocation } from "./fakeNavigation";
 
@@ -449,5 +449,34 @@ describe("실패·비우기", () => {
     expect(empty.parentElement).toBe(within(emptyRegion).getByRole("button", { name: "요약 닫기" }).parentElement);
     expect(empty.className.split(/\s+/)).toEqual(expect.arrayContaining(["text-sm", "pt-1", "lg:pt-[5px]"]));
     expect(empty.className.split(/\s+/)).not.toContain("lg:pt-0.5");
+  });
+});
+
+describe("숫자 대조 한 줄(ADR 0058)", () => {
+  const FIGURES: FigureCheckResult = {
+    version: 1, total: 4, checked: 3, matched: 2, computed: 0, notChecked: 1, missingTotal: 1,
+    missing: [{ text: "1,234.5", reason: "NOT_FOUND", line: 1 }], aiWrittenOnly: 0, truncated: false,
+  };
+
+  it("못 찾은 숫자를 요약 줄 아래, 모델·만든 시각 줄 앞에 한 번만 적음", async () => {
+    renderScreen(OWNER);
+    const region = await summarize({ ...SUMMARY, figureCheck: FIGURES });
+    const note = within(region).getByText(/^줄마다 근거로 든 자료에서 찾지 못한 숫자 1개: 1,234\.5\. 근거로 달지 않은 다른 자료의 숫자일 수도, /);
+    expect(note.closest("li")).toBeNull();
+    const following = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(within(region).getByText("둘째 요약 줄").compareDocumentPosition(note) & following).toBeTruthy();
+    expect(note.compareDocumentPosition(within(region).getByText(/모델 synthetic-model-1/)) & following).toBeTruthy();
+  });
+
+  it("칸이 없는 응답(이 칸이 생기기 전)과 요약 줄이 없는 응답에는 줄이 없음", async () => {
+    renderScreen(OWNER);
+    const region = await summarize();
+    expect(within(region).queryByText(/숫자/)).toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: "요약 닫기" }));
+
+    fireEvent.click(await summaryButton());
+    await waitFor(() => expect(summaries).toHaveLength(2));
+    await act(async () => summaries[1].resolve({ ...SUMMARY, summary: [], basedOn: 0, figureCheck: null }));
+    expect(within(await panel()).queryByText(/숫자/)).toBeNull();
   });
 });
