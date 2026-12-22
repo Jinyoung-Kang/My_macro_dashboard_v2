@@ -51,7 +51,7 @@ POLICIES: dict[str, HostPolicy] = {
         # TradingView 경제 캘린더(services/tv_calendar) — JSON API라 계층 1에서 끝납니다. 3~6시간에 한 번 1건이라 하루 4~8건, 발표 직후
         # 태스크(tasks/us_release — ADR 0040 단계 2)가 일정을 당기는 몫이 하루 6건까지 더해 많아야 14건.
         HostPolicy("economic-calendar.tradingview.com", (TIER_IMPERSONATE,), daily_budget=30),
-        # Nasdaq 경제 캘린더(services/us_consensus — ADR 0026 덧붙임 2026-12-23). JSON API라 계층 1만. 평소 하루 14~15건(하루 1회 태스크) + 발표
+        # Nasdaq 경제 캘린더(services/us_consensus — ADR 0026 덧붙임 2026-12-23). JSON API라 계층 1만. 평소 하루 13~15건(하루 1회 태스크) + 발표
         # 직후 최대 8건. 72는 받지 못하는 날의 상한입니다 — 하루 1회 태스크가 매시 두 건씩(연달아 두 번 실패하면 그 실행을 멈춤) 하루 종일
         # 되물은 48건에, 풀린 뒤 창 전체 한 번(15건)과 발표 직후 몫(us_consensus.RELEASE_DAILY_CAP 8건)을 더한 값(71건)이 들어갑니다.
         HostPolicy("api.nasdaq.com", (TIER_IMPERSONATE,), daily_budget=72),

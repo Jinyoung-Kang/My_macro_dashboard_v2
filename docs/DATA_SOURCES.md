@@ -10,7 +10,7 @@
 
 ## 1. 수집 태스크 (71개)
 
-수집기가 세 그룹으로 나눠 돌립니다. 주기는 `.env`로 바꿀 수 있습니다. 장중 평가 둘(`live`)은 정기 수집이 없고 화면이 볼 때만 백엔드가 요청합니다. 계좌2 장중 확인 감시 둘(`session`, 5분 — compose가 주기 환경변수를 넘기지 않아 코드 기본값)은 확인이 있는 날 확인 시각 앞뒤(한국은 확인 시각 뒤 한 번)에만 외부를 부릅니다(그 밖의 회차는 호출 없이 정상 끝 '호출 0회'). `polite`(차단 통과 수집 계층)는 주기로 돌지 않고 태스크마다 무작위로 정한 다음 실행 시각에만 돕니다 — 아래 '차단 통과 수집 계층'. `flex`(탄력 주기 — 사건 뉴스 RSS 둘·BLS 공식 발표치·컨센서스 발표 직후·정보 검색의 새 피드 묶음)는 1분 틱이 때가 된 일이 있는 태스크만 부릅니다 — 뉴스는 때가 된 피드만 조건부 요청으로, BLS는 동부 평일 08:30·10:00 발표 직후에, 컨센서스는 그날 패킷 발표 시각 직후에(로컬에서도 돎 — [ADR 0040](adr/0040-fresh-feeds.md)). 할 일이 없던 틱은 실행 기록을 남기지 않습니다.
+수집기가 세 그룹으로 나눠 돌립니다. 주기는 `.env`로 바꿀 수 있습니다. 장중 평가 둘(`live`)은 정기 수집이 없고 화면이 볼 때만 백엔드가 요청합니다. 계좌2 장중 확인 감시 둘(`session`, 5분 — compose가 주기 환경변수를 넘기지 않아 코드 기본값)은 확인이 있는 날 확인 시각 앞뒤(한국은 확인 시각 뒤 한 번)에만 외부를 부릅니다(그 밖의 회차는 호출 없이 정상 끝 '호출 0회'). `polite`(차단 통과 수집 계층)는 주기로 돌지 않고 태스크마다 무작위로 정한 다음 실행 시각에만 돕니다 — 아래 '차단 통과 수집 계층'. `flex`(탄력 주기 — 사건 뉴스 RSS 둘·BLS 공식 발표치·컨센서스 발표 직후·정보 검색의 새 피드 묶음)는 1분 틱이 때가 된 일이 있는 태스크만 부릅니다 — 뉴스는 때가 된 피드만 조건부 요청으로, BLS는 동부 평일 08:30·10:00 발표 직후에, 컨센서스는 그날 패킷 발표 시각 직후에([ADR 0040](adr/0040-fresh-feeds.md)). 로컬에서도 돌지만 컨센서스는 차단 통과 수집 계층으로 받아 운영 서버에서만 묻습니다. 할 일이 없던 틱은 실행 기록을 남기지 않습니다.
 
 | 그룹 | 주기 | 태스크 | 받는 것 |
 |---|---|---|---|
@@ -73,7 +73,7 @@
 | | | `search_feeds` | **정보 검색 — 새 피드 묶음([ADR 0041](adr/0041-info-search-watch.md) 결정 8, [계약](specs/2026-11-14-info-search-contract.md) §6-1)**: 보도자료·경제지 RSS 12개(연준·ECB·영란은행·BBC 비즈니스·Economist 금융·경제·Bloomberg 시장·CNBC 금융·세계·Nikkei Asia·MarketWatch·Benzinga·Seeking Alpha — FXStreet 뺌) → `observations` `search_feed_headline`(제목·피드가 준 요약 300자(description·summary만 — 본문 칸 안 씀)·원문 주소·매체·시각, 90일 보관) + 수집 상태 `search.feeds.status`. 사건 뉴스와 같은 탄력 방식(피드마다 `search_feeds/<피드>` 줄, 처음 2~25분 흩기, 하한 10분, 조건부 요청, 거부되면 간격 두 배·최대 8배, CNBC 두 피드는 차례로 2~5초). 간격(분): 연준·ECB·영란은행 120~240, BBC 90~180, Economist 180~360, Bloomberg·CNBC 금융·Nikkei 60~120, CNBC 세계 90~180, MarketWatch·Benzinga 45~90, Seeking Alpha 30~60. Nikkei Asia는 시각이 없어 받은 시각(`timeBasis: fetched`). 2년 밖·중국어 제목은 넣지 않음. 피드 읽기는 자체 파서(시각 없는 글을 버리지 않고 본문 칸을 요약으로 쓰지 않게). 정보 검색(저장본 출처 `feeds`)·첫 화면 최근 글·관심 대상 대조·정보 수집 '보도자료·경제지' 보기가 읽음. **모의 매매 패킷은 읽지 않음**. 로컬에서도 돎(사건 뉴스와 같은 공용 세션) |
 | | | `kisa_security_notices` | **보안 공지 — KISA 보호나라 보안공지 게시판 + 배포판 보안 추적기([ADR 0046](adr/0046-security-notices.md), 운영자 화면 `/security` 전용)**: 목록 1쪽(처음 90일을 메우는 동안은 같은 실행에서 메우기 쪽도 — 목록 요청 최대 2) → 처음 본 글을 표 `security_notices`에 → 상세 최대 12건의 `취약점 | 제품명 | 영향받는 버전 | 해결 버전` 표를 원문 그대로 `security_notice_rows`에 → 백엔드가 둔 '물어볼 것'(`security_tracker_wants`)을 배포판 보안 추적기(Ubuntu·Debian·Alpine)에 물어 `distro_cve_status`에. 요청 사이 3~6초, 실행 시간 예산 420초. **하루 최대 4번** — KST 하루를 [00,06)·[06,12)·[12,18)·[18,24)로 나눠 구간마다 [시작+30분, 끝−30분] 안 무작위 한 번(실패·거부와 무관하게 한 실행은 다음 구간으로만 — `fetch_schedule` 줄, 처음에도 다음 구간). '오래 못 받음' 30시간. 공용 세션(로컬에서도 돎), 키 없음. 판정은 수집기가 하지 않음 — 아래 '보호나라 보안공지'·'배포판 보안 추적기' |
 
-[우회] = 차단 통과 수집 계층([ADR 0026](adr/0026-polite-fetch-layers.md))으로 받는 태스크. 주기로 돌지 않고 기동 직후에도 받지 않습니다 — 아래 '차단 통과 수집 계층'.
+[우회] = 차단 통과 수집 계층([ADR 0026](adr/0026-polite-fetch-layers.md))으로 받는 태스크. 주기로 돌지 않고 기동 직후에도 받지 않습니다 — 아래 '차단 통과 수집 계층'. 예외는 `us_calendar_consensus`(slow — 매시 회차와 기동 직후 회차)와 `us_consensus_release`(flex) 둘로, 자기 속도군의 시간표를 그대로 씁니다.
 [키] = 국내 공공 API 키가 있어야 도는 태스크. 키가 없으면 "키 미설정"으로 기록되고
 다른 태스크에는 영향이 없습니다. 자세한 규칙은 아래 "7. 국내 공공 API".
 [토스] = 토스증권 키(`TOSS_CLIENT_ID`/`SECRET`)가 있어야 도는 태스크. 아래 "8. 토스증권 Open API".
@@ -152,7 +152,8 @@ crumb·쿠키를 받지 못하면 요청마다 다시 받아, 출처가 끊긴 �
 - **간격·예산**: 같은 호스트의 요청 사이에 4~15초(열에 한 번쯤 20~45초)의 불규칙한 지연, 호스트별 하루 요청 예산(KST 날짜 — 값은 `fetch/policy.py`).
 - **polite 속도군 밖에서 이 계층을 쓰는 태스크 — Nasdaq 지표 예상치**(ADR 0026 덧붙임 2026-12-23): `us_calendar_consensus`(slow)·`us_consensus_release`(flex)는 자기 속도군의 시간표를 그대로 쓰고
   받는 길·예산(`api.nasdaq.com` 하루 72건, 그 가운데 8건은 발표 직후 몫)·닫힘만 이 계층을 따릅니다. 일정 행(`fetch_schedule`)이 없어, 닫힘·포기를 풀 때는 호스트 행만 지우면 다음 매시 회차에
-  다시 묻습니다. 닫힌 동안의 회차는 '묻지 않음'으로 적히고 거부 이력에는 세지 않습니다.
+  다시 묻습니다. 도중에 거부당한 실행은 받은 날을 저장한 뒤 거부로 적혀 이력에 듭니다. 닫힌 동안의 회차는 '묻지 않음'으로 적히고 이력에 세지 않습니다.
+  발표 직후 태스크는 닫힘이 풀린 1~3분 뒤에 다시 묻습니다(그날 안에 풀릴 때만).
 - **화면의 요청이 부르는 길 — Finviz 하나**([ADR 0041](adr/0041-info-search-watch.md) 결정 10, [계약](specs/2026-11-14-info-search-contract.md) §8): 정보 검색에서 미국 상장
   회사의 뉴스·타임라인을 열면 수집기가 `https://finviz.com/stock?t=<티커>`(옛 `quote.ashx`는 이리로 옮겨짐) 한 쪽의 뉴스 표(시각·제목·매체·링크, 최대 100줄)를 받습니다. 운영 서버에서만
   (`POLITE_FETCH_ENABLED`를 이 길이 직접 확인 — 로컬·QA는 '운영 서버에서만'), 과정 하나에 작업자 하나·티커마다 30분 캐시(실패 5분)·대기열 5, 호스트 예산 250 안에서
@@ -185,12 +186,13 @@ crumb·쿠키를 받지 못하면 요청마다 다시 받아, 출처가 끊긴 �
   SELECT host, last_good_tier, fail_level, given_up, blocked_until, blocked_reason FROM fetch_hosts
    WHERE host = '호스트' OR blocked_until > now() OR given_up;
   SELECT task, count(*) AS runs, count(*) FILTER (WHERE status = 'error' AND detail LIKE '거부됨: %') AS rejected
-    FROM collector_task_runs WHERE speed = 'polite' AND started_at > now() - interval '30 days' GROUP BY task ORDER BY rejected DESC, task;
+    FROM collector_task_runs WHERE (speed = 'polite' OR task IN ('us_calendar_consensus', 'us_consensus_release')) AND started_at > now() - interval '30 days' GROUP BY task ORDER BY rejected DESC, task;
   SELECT started_at AT TIME ZONE 'Asia/Seoul' AS kst, status, left(detail, 120) AS detail FROM collector_task_runs
    WHERE task = '태스크 이름' AND started_at > now() - interval '30 days' ORDER BY started_at;
   SQL
   ```
-- 받은 자료는 운영자 화면 전용이고 저장본에 `source`·`collectedAt`·`fetchTier`(통과한 계층)를 싣습니다. 예외는 정보 수집 글(블로그·waedge) — Claude 결정
+- 받은 자료는 운영자 화면 전용이고 저장본에 `source`·`collectedAt`·`fetchTier`(통과한 계층)를 싣습니다. 예외는 둘입니다. Nasdaq 지표 예상치(`calendar.us_consensus`)는 미국 결정
+  패킷의 입력이고 저장본 모양을 바꾸지 않으려 `fetchTier`를 싣지 않습니다. 정보 수집 글(블로그·waedge)은 Claude 결정
   패킷의 수집 글 섹션 `11c_reading`에 제목과 앞부분만 참고 자료로 들어갑니다(모의매매 설정 `info.packet`·`kr.info.packet`, 기본 켬, 끄거나 결정 창에 글이 없으면
   패킷은 그 전과 바이트까지 같음 — [ADR 0036](adr/0036-info-hub-krx-packet.md)). 정보 수집 화면의 '정보(메커니즘)' 탭이 이 계층의 실제 값(간격·물러남·호스트 예산·다음 실행)을 보입니다.
   경제 캘린더는 매크로 화면의 운영자 전용 카드(`GET /api/macro/econ-calendar` — 저장본만 읽어 화면을 열어도 수집이 일어나지 않음)에 '우회 수집' 표기와 함께 보입니다.
