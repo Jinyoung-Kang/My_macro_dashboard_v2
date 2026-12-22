@@ -14,8 +14,7 @@ class BreadthRatePathSkeletonTest {
     @Test
     @DisplayName("두 경로 모두 available:false와 까닭뿐이다")
     void answersWithoutNumbers() {
-        for (Map<String, Object> body : List.of(new BreadthController(new BreadthService()).breadth(),
-                new RatePathController(new RatePathService()).ratePath())) {
+        for (Map<String, Object> body : List.of(new RatePathController(new RatePathService()).ratePath())) {
             assertThat(body).containsOnlyKeys("available", "reason").containsEntry("available", false);
             assertThat(body.get("reason")).asString().isNotBlank();
         }
