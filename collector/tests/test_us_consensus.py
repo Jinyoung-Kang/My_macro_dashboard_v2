@@ -21,6 +21,8 @@ import pytest
 import requests
 
 from app import catalog, http, tasks
+from app.fetch import ladder, policy
+from app.fetch.reply import Reply
 from app.services import us_consensus as svc
 from app.tasks import us_consensus as task_module
 from app.tasks.base import EmptyResult
@@ -228,6 +230,29 @@ def test_받기_오류는_그_날짜의_실패(nasdaq):
         svc.fetch_day(date(2026, 10, 22))
     assert isinstance(caught.value.__cause__, http.SourceRejected)
     assert nasdaq.calls == ["2026-10-23"] * 3
+
+
+@pytest.mark.xfail(strict=True, raises=svc.ConsensusFetchError, reason="QA-1109 — 브라우저가 아닌 연결로만 물어 답을 받지 못함")
+def test_QA_1109_브라우저가_아닌_연결에_답하지_않아도_브라우저와_같은_연결로_받는다(store, monkeypatch):
+    """2026-12-18부터 Nasdaq은 보통 연결에는 답을 한 바이트도 주지 않고, 브라우저와 같은 연결(계층 1)에만 답합니다(서버·PC 같음)."""
+    asked = []
+
+    def silent(self, request, **kwargs):
+        raise requests.exceptions.ReadTimeout("read timed out")
+
+    def browser_like(method, url, *, host, headers, params, data):
+        asked.append((method, url, host, params))
+        return Reply(status=200, headers={"content-type": "application/json; charset=utf-8"},
+                     body=json.dumps(THURSDAY).encode("utf-8"), final_url=url)
+
+    monkeypatch.setattr(requests.Session, "send", silent)
+    monkeypatch.setattr(http.time, "sleep", lambda seconds: None)
+    monkeypatch.setitem(ladder._SENDERS, policy.TIER_IMPERSONATE, (browser_like, lambda: True))
+
+    rows = svc.fetch_day(date(2026, 10, 22))
+
+    assert len(rows) == 11
+    assert asked == [("GET", svc.NASDAQ_URL, "api.nasdaq.com", {"date": "2026-10-23"})]
 
 
 def test_창은_동부_오늘부터_18일_안의_평일():
