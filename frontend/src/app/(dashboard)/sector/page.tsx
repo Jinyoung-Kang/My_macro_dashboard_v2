@@ -30,6 +30,8 @@ import { StatusText } from "@/components/ui/icons";
 import { useApi } from "@/hooks/useApi";
 import { useLivePrices } from "@/hooks/useLivePrices";
 import { useLiveSeconds } from "@/hooks/useLiveSeconds";
+import { useSessionUser } from "@/hooks/useSessionUser";
+import { isOwner } from "@/lib/access";
 import { stockHref } from "@/lib/detail";
 import { formatNumber } from "@/lib/format";
 import { liveKey, livePriceTitle, liveShown } from "@/lib/livePrices";
@@ -39,6 +41,7 @@ import { SOURCES } from "@/lib/sources";
 import { endpoints } from "@/lib/endpoints";
 import { knownBars } from "@/lib/chartData";
 import { sortDescUnknownLast } from "@/lib/transforms";
+import { BreadthSection } from "./BreadthSection";
 
 /**
  * 섹터 & 자산군 로테이션.
@@ -49,15 +52,22 @@ import { sortDescUnknownLast } from "@/lib/transforms";
  * 배치(작업대 화면 언어 — 명세 §7 3행 '가벼운 재배치'): 머리(실시간 주기·신선도) → KPI 띠(S&P 500 기간별 수익률 — 응답의 benchmarkReturns, 새 요청 없음)
  * → '섹터 모멘텀' 막대 → '섹터 상세'·'자산군 상세' 공용 표. 표의 이름 단추가 그 종목의 검사 대화상자(속성·종목 상세 링크)를 엽니다 — 열이 열 개라
  * 옆 검사 칸을 두면 표가 눌려 늘 대화상자입니다(검사 칸 틀 layout="dialog"). 검사는 받은 값만 보이고 새로 읽지 않습니다.
+ * 맨 아래 '시장 폭 (S&P 500)'은 운영자에게만 그립니다 — 경로가 운영자 전용이라(ADR 0061) 회원·데모에서는 부르지도 않습니다.
  */
 export default function SectorPage() {
   const [period, setPeriod] = useState("1M");
   const [mode, setMode] = useState<"return" | "alpha">("return");
+  const owner = isOwner(useSessionUser());
 
   const { data, loading, error, reload, refreshError } = useApi<SectorResponse>(
     endpoints.macro.sectorRotation(period),
     300_000,
   );
+
+  // 시장 폭 구역은 섹터 자료의 첫 읽기가 끝난 뒤(실패 포함)부터 그립니다 — 먼저 그리면 표 두 장이 위에 끼어들며 이 구역을 아래로 밀어냅니다. 한 번 그린 뒤에는
+  // 기간을 바꿔 섹터 자료를 다시 읽는 동안에도 남습니다(다시 부르지 않게).
+  const [firstReadDone, setFirstReadDone] = useState(false);
+  if (!firstReadDone && (data || error)) setFirstReadDone(true);
 
   const sectors = data?.sectors ?? [];
   const assets = data?.assetClasses ?? [];
@@ -200,6 +210,8 @@ export default function SectorPage() {
           )}
         </InspectorFrame>
       )}
+
+      {owner && firstReadDone && <BreadthSection />}
     </div>
   );
 }
