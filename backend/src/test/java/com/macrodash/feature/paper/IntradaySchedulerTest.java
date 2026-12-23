@@ -439,4 +439,91 @@ class IntradaySchedulerTest {
         assertThat(one.sourceDecisionId()).isEqualTo(source);
         assertThat(guarantee(et(MON, 15, 21, 0))).as("같은 시각대에 두 번 넣지 않음").isEmpty();
     }
+
+    // ------------------------------------------------------------------ 마감 전 판단을 막은 앞 판단(QA-1133)
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1133 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1133: 끝난 판단과 20분 간격을 두면 받는 끝(한국 14:50·미국 15:30)을 넘는 때는 마감 전 고정 시각을 채운 것으로 셈 — 한국 14:31~·미국 15:11~. "
+            + "간격을 두고도 들어갈 수 있는 판단(14:30·15:10)과 아직 부르지 않은 예약·닫힌 행은 채우지 않음(두 시각 판·마감 전만의 판 모두)")
+    void closeFixedTimeIsServedWhenTheGapLeavesNoTime() {
+        for (boolean closeOnly : new boolean[]{true, false}) {
+            for (String status : List.of(PaperBooks.CHECKPOINT_DONE, PaperBooks.CHECKPOINT_EXPIRED, PaperBooks.CHECKPOINT_SKIPPED)) {
+                List<IntradayPlan> kr = List.of(row(1, LocalTime.of(14, 31), status, IntradayPlan.ORIGIN_MANUAL));
+                assertThat(IntradayScheduler.fixedPending(kr, KR_DAY, KR, true, kst(KR_DAY, 14, 41, 0), closeOnly)).as("한국 14:31 " + status).isZero();
+                List<IntradayPlan> us = List.of(row(1, LocalTime.of(15, 11), status, IntradayPlan.ORIGIN_MANUAL));
+                assertThat(IntradayScheduler.fixedPending(us, MON, US, false, et(MON, 15, 16, 0), closeOnly)).as("미국 15:11 " + status).isZero();
+            }
+            List<IntradayPlan> kr = List.of(row(1, LocalTime.of(14, 30), PaperBooks.CHECKPOINT_DONE));
+            assertThat(IntradayScheduler.fixedPending(kr, KR_DAY, KR, true, kst(KR_DAY, 14, 41, 0), closeOnly)).as("한국 14:30").isEqualTo(1);
+            assertThat(IntradayScheduler.fixedTime(kr, KR_DAY, KR, true, kst(KR_DAY, 14, 48, 30), 3, closeOnly).at()).isEqualTo(LocalTime.of(14, 50));
+            List<IntradayPlan> us = List.of(row(1, LocalTime.of(15, 10), PaperBooks.CHECKPOINT_DONE));
+            assertThat(IntradayScheduler.fixedPending(us, MON, US, false, et(MON, 15, 16, 0), closeOnly)).as("미국 15:10").isEqualTo(1);
+            assertThat(IntradayScheduler.fixedTime(us, MON, US, false, et(MON, 15, 18, 30), 3, closeOnly).at()).isEqualTo(LocalTime.of(15, 30));
+            for (String status : List.of(PaperBooks.CHECKPOINT_PLANNED, PaperBooks.INTRADAY_SUPERSEDED)) {
+                List<IntradayPlan> open = List.of(row(1, LocalTime.of(14, 40), status));
+                assertThat(IntradayScheduler.fixedPending(open, KR_DAY, KR, true, kst(KR_DAY, 14, 39, 0), closeOnly)).as(status).isEqualTo(1);
+            }
+        }
+    }
+
+    /** 앞 거래일 결정과, 그 세션의 끝난 장중 판단 한 행을 저장소에 둡니다. 결정 번호를 돌려줍니다. */
+    private long settled(String code, LocalDate session, LocalTime at, String status) {
+        long source = freeDecision(code, session.equals(MON) ? FRI : session.minusDays(1), PacketBuilder.VARIANT_FREE);
+        store.upsertPlannedIntradayPlan(IntradayPlan.planned(code, session, 1, at, "HOURLY", List.of(), "q", "ft-3", true, source, null));
+        store.markIntradayPlan(code, session, 1, PaperBooks.CHECKPOINT_PLANNED, status, null, null, null, null);
+        return source;
+    }
+
+    private Map<String, String> krGuarantee(Instant now) {
+        return scheduler.guarantee(PaperKrIntradayJob.BOOKS, store.settings, KR, true, now, (code, source) -> null);
+    }
+
+    private void krCloseOnly() {
+        ObjectNode kr = (ObjectNode) body().get("kr");
+        kr.put("intradayFixed", true).put("intradayFixedTimes", IntradayFixedTimes.CLOSE_ONLY).put("intradayMaxPerSession", 3);
+        ((ObjectNode) kr.get("claude")).put("freeTiming", true);
+        store.books.put(PaperBooks.KR_CLAUDE, new Book(PaperBooks.KR_CLAUDE, PaperBooks.KIND_CLAUDE, "kr", 100_000, FRI, PaperBooks.ACTIVE, store.dbNow));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1133 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1133: 앞 판단 때문에 마감 전 판단을 넣지 못한 까닭을 계좌·세션마다 한 번 작업 기록에 남긴다 — 그 판단이 끝난 다음 주기에, 호출이 길어져 받는 범위가 "
+            + "끝난 뒤라도(마감 전 시각 + 30분까지). 끈 계좌에는 남기지 않음")
+    void recordsWhyTheCloseJudgmentWasNotAdded() {
+        krCloseOnly();
+        settled(PaperBooks.KR_CLAUDE, KR_DAY, LocalTime.of(14, 40), PaperBooks.CHECKPOINT_DONE);
+        String why = "SUPPRESSED 마감 전 판단 — 14:40 KST 판단(#1 DONE)과 20분 간격을 두면 받는 끝 14:50 KST를 넘음";
+        assertThat(krGuarantee(kst(KR_DAY, 14, 41, 10))).containsExactly(Map.entry("kr_claude 2026-12-02 마감 전", why));
+        assertThat(krGuarantee(kst(KR_DAY, 14, 48, 30))).as("다음 주기에 되풀이하지 않고, 행도 넣지 않음").isEmpty();
+        assertThat(store.intradayPlans(PaperBooks.KR_CLAUDE, KR_DAY)).hasSize(1);
+
+        LocalDate next = KR_DAY.plusDays(1);
+        settled(PaperBooks.KR_CLAUDE, next, LocalTime.of(14, 47), PaperBooks.CHECKPOINT_EXPIRED);
+        assertThat(krGuarantee(kst(next, 14, 52, 20))).as("받는 범위(14:50)가 끝난 뒤의 첫 주기, 새 세션")
+                .containsExactly(Map.entry("kr_claude 2026-12-03 마감 전",
+                        "SUPPRESSED 마감 전 판단 — 14:47 KST 판단(#1 EXPIRED)과 20분 간격을 두면 받는 끝 14:50 KST를 넘음"));
+
+        LocalDate late = KR_DAY.plusDays(2);
+        settled(PaperBooks.KR_CLAUDE, late, LocalTime.of(14, 47), PaperBooks.CHECKPOINT_DONE);
+        assertThat(krGuarantee(kst(late, 15, 20, 30))).as("마감 전 시각 + 30분 뒤").isEmpty();
+
+        body().put(IntradayPolicy.US_FIXED, true).put(IntradayPolicy.US_MIN, 0).put(IntradayFixedTimes.US_KEY, IntradayFixedTimes.CLOSE_ONLY);
+        ((ObjectNode) body().get("claude2")).put("freeTiming", false);
+        settled(PaperBooks.CLAUDE, MON, LocalTime.of(15, 15), PaperBooks.CHECKPOINT_DONE);
+        settled(PaperBooks.CLAUDE2, MON, LocalTime.of(15, 15), PaperBooks.CHECKPOINT_DONE);
+        assertThat(guarantee(et(MON, 15, 17, 0))).as("자유 시점 판을 끈 계좌2는 없음").containsExactly(Map.entry("claude 2026-11-09 마감 전",
+                "SUPPRESSED 마감 전 판단 — 15:15 ET 판단(#1 DONE)과 20분 간격을 두면 받는 끝 15:30 ET를 넘음"));
+    }
+
+    @Test
+    @DisplayName("QA-1133: 마감 전 판단이 들어갈 수 있거나 이미 그 시각대에 판단이 있으면 까닭을 남기지 않는다")
+    void recordsNothingWhenTheCloseJudgmentStands() {
+        krCloseOnly();
+        long source = settled(PaperBooks.KR_CLAUDE, KR_DAY, LocalTime.of(14, 30), PaperBooks.CHECKPOINT_DONE);
+        assertThat(krGuarantee(kst(KR_DAY, 14, 41, 10))).isEmpty();
+        assertThat(krGuarantee(kst(KR_DAY, 14, 48, 30))).containsExactly(Map.entry("kr_claude 2026-12-02 #2", "PLANNED GUARANTEE 14:50 KST"));
+        assertThat(store.intradayPlans(PaperBooks.KR_CLAUDE, KR_DAY).get(1).sourceDecisionId()).isEqualTo(source);
+        assertThat(krGuarantee(kst(KR_DAY, 14, 52, 0))).isEmpty();
+    }
 }
