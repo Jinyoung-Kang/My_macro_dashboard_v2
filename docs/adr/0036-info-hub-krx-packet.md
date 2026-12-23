@@ -15,6 +15,8 @@
     출처·분류마다 2편), `PacketBuilderTest.readingSectionAsksForItemsFirstSeenInTheDecisionWindow`(저장소에 넘기는 창과 안내 글 전문)·
     `readingCandidatesStopAtTheEarlierOfWindowEndAndReadTime`·`readingSectionAbsentWhenUnreadableOrNothingPicked`, `KrPacketBuilderTest.krReadingSection`·
     `krReadingSectionAbsentWhenUnreadableOrNothingPicked`(싣지 않는 조건에서는 바이트까지 같음)
+    2026-12-23 결정 7 개정(QA-1113): `ReadingSectionDbTest`(진짜 질의에서 고르기까지 — 분류는 운영에 있는 값, 끈 판은 예전 거름, 미국 불변),
+    `KrPacketBuilderTest.QA_1113_krReadingLatest`(끈 판은 바이트까지 같음)·`QA_1113_bothKrBooksSeeTheSameReading`(두 계좌가 같은 글), `PacketBuilderTest.readingSection`(한국 스위치를 켠 미국 섹션)
   - 경로: `RouteInventoryTest`·`AccessPolicyTest`(새 경로 모두 운영자 전용), `endpoints.test.ts`
   - 화면: `nav.test.ts`·`Shell.test.tsx`·`MoreMenu.test.tsx`(사이드바 자리, 아래쪽 탭 바 6칸 유지, 더보기 맨 위 행), `InfoHub.test.tsx`(쪽 나눔, 없는 값 '—')
   - 저장: `InfoStoreDbTest`(쪽·검색·패킷 창)
@@ -82,9 +84,14 @@
        (사건 섹션과 같음). ③ 상한(전체 8편·출처마다 2편)에 밀린 글, 작성 시각이 창 끝보다 뒤인 글은 뒤의 결정에도 실리지 않습니다. ④ 수집기가 창 끝 직전에
        시작해 결정이 읽은 뒤에 끝낸 저장(수 밀리초~수 초)의 글은 빠질 수 있습니다.
      - 화면 정보 수집 '작동 방식' 탭의 설명 글('결정 창에 쓰인 글')은 화면 쪽에서 따로 맞춥니다.
-   - **덧붙임(2026-12-23, QA-1113 — 열림): 한국 결정에는 이 섹션이 한 번도 실리지 않았습니다**(2026-11-11 뒤 61건 모두 없음, 미국 55건은 모두 있음). 저장된 waedge 분류 값에
-     위의 국내 표시 네 낱말이 하나도 없어 한국 후보가 늘 비었습니다. 미국의 '국내가 아닌 분류' 거름도 같은 까닭으로 걸러 낸 글이 없습니다. 고치면 한국 Claude 계좌의 실험 조건이
-     바뀌므로 [계획서](../specs/2026-12-23-kr-reading.md)를 승인받은 뒤 이 결정을 개정합니다.
+   - **개정(2026-12-23, QA-1113 — 사용자 결정 "최신 두 편"): 한국은 스위치 `kr.info.latest`를 켜면 waedge 시장 글을 분류와 상관없이 두 편 싣습니다.**
+     2026-11-11 뒤 한국 결정 61건 모두에 이 섹션이 없었습니다(미국 55건은 모두 있음). 저장된 waedge 분류 값에 위의 국내 표시 네 낱말이 하나도 없어 한국 후보가 늘 비었습니다.
+     미국의 '국내가 아닌 분류' 거름도 같은 까닭으로 지금까지 걸러 낸 글이 없습니다 — 그래서 스위치를 켜면 같은 waedge 글이 두 시장 결정에 모두 실릴 수 있습니다.
+     - 고르는 순서(본문을 다 받은 글 먼저, 그 안에서 최신순)·창·두 편 상한·안내 글은 그대로입니다. 국내 시장 글만 고르는 것이 아니므로 해외 소식·미국 시황도 실립니다.
+     - **기본 꺼짐**이고 `kr.info.packet`도 켜져 있어야 실립니다. 꺼져 있으면 예전 거름(국내 분류만)이 그대로라 한국 패킷은 바이트까지 같습니다. 켜는 저장이 한국 Claude 두 계좌의
+       실험 조건 경계이므로 그때 사용자에게 다시 확인받습니다. 미국은 거름·질의·안내 글 모두 그대로입니다.
+     - 한 실행의 두 한국 Claude 계좌는 한 번 읽은 후보를 함께 씁니다(미국의 QA-401과 같은 까닭 — 계좌1의 모델 호출 사이에 수집기가 본문 상태를 올리면 순서가 바뀜).
+     - 켠 판에서 고른 글이 없으면 백엔드 로그에 경고를 남깁니다. 고른 까닭·버린 안(제목 낱말, 싣지 않음)·순서는 [계획서](../specs/2026-12-23-kr-reading.md).
 8. **사건 뉴스 RSS**: 패킷 사건 섹션이 쓰던 저장본(`news.headlines`·`kr.news.headlines`)을 정보 수집 뉴스·글 탭에서도 봅니다(`GET /api/info/headlines`).
 9. **saveticker 보류**: 서버 IP가 막혀 수집하지 않습니다(개인 IP·프록시 금지 — ADR 0035 결정 4). 계정 이름 `SAVETICKER_ID`·`SAVETICKER_PW`만 `.env.example`에
    정해 두고 코드는 읽지 않습니다. 출처 표에 '보류'로 두고 작동 방식 탭과 뉴스·글 탭에 사유를 적습니다.
