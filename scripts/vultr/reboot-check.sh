@@ -167,7 +167,7 @@ else
     summary="경고: $(printf '%s; ' "${reasons[@]}")"
     summary="${summary%; }"
     if [ -n "$needs_reboot" ]; then
-        summary+=" — 재부팅은 16:00~22:00 KST에(한국 장·한국 결정 22:30·미국 장 23:30을 피함, DEVELOPMENT §7 '재부팅 뒤 확인')"
+        summary+=" — 재부팅은 16:00~22:00 KST에(한국 장·미국 장·정기 결정을 피함 — 정기 결정 시각은 DEVELOPMENT §7 '배포 창' 표, 순서는 '재부팅 뒤 확인')"
     else
         summary+=" — DEVELOPMENT §7 '재부팅 뒤 확인'"
     fi
@@ -213,7 +213,7 @@ if [ -n "$livepatch_issue" ]; then
 fi
 text+=$'\n\n참고\n'
 if [ -n "$needs_reboot" ]; then
-    text+=$'한국 장·한국 결정·미국 장을 피한 시각입니다. 자세한 것은 DEVELOPMENT §7 \'재부팅 뒤 확인\'.'
+    text+=$'한국 장·정기 결정·미국 장을 피한 시각입니다. 자세한 것은 DEVELOPMENT §7 \'재부팅 뒤 확인\'.'
     text+=$'\n\n직접 하기 어려우면 Claude Code에 "재부팅해 줘"라고 하면 됩니다.'
 else
     text+=$'자세한 것은 DEVELOPMENT §7 \'재부팅 뒤 확인\'.'

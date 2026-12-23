@@ -849,8 +849,8 @@ journalctl -t my-macro-restore-check --since '8 days ago'   # 결과(실패는 e
 
 ### 재부팅 뒤 확인 (QA-415)
 
-자동 보안 업데이트는 커널을 설치만 하고 재부팅하지 않습니다(`/var/run/reboot-required`가 생김). 재부팅은 매매 시각(한국 정규장 09:00~15:30, 한국 결정
-22:30~01:00, 미국 정규장 23:30~06:00과 결정 06:30 전후)을 피해 사람이 합니다. 재부팅 뒤 서버(ubuntu)에서:
+자동 보안 업데이트는 커널을 설치만 하고 재부팅하지 않습니다(`/var/run/reboot-required`가 생김). 재부팅은 매매 시각(한국 정규장 09:00~15:30, 미국 정규장
+23:30~06:00, 두 시장의 정기 결정 — 시각은 위 '배포'의 배포 창 표에서 봄)을 피해 사람이 합니다. 재부팅 뒤 서버(ubuntu)에서:
 
 ```bash
 getent hosts api.telegram.org && cd ~/My_macro_dashboard_v2 && docker compose ps

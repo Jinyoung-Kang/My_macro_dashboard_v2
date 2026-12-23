@@ -1615,6 +1615,17 @@ def test_reboot_check는_재부팅이_필요하면_패키지와_권장_시각을
     assert TG_TOKEN not in result.stdout + result.stderr and SECRET not in result.stdout + result.stderr
 
 
+def test_QA_1141_재부팅_안내는_정해_둔_결정_시각을_말하지_않는다(reboot_root, fakes, tmp_path):
+    """결정 시각은 모의 매매 설정이 정합니다(한국은 개장 전 결정으로 옮김) — 안내에 숫자를 두면 옛 시각이 남습니다. 권장 창은 그대로입니다."""
+    flag = _reboot_flag(tmp_path, "linux-base")
+    summary = _reboot_check(reboot_root, fakes, "--summary", **flag).stdout
+    assert _reboot_check(reboot_root, fakes, **flag).returncode == 0
+    alert = fakes[1].read_text(encoding="utf-8")
+    assert "16:00~22:00 KST" in summary and "배포 창" in summary
+    assert "22:30" not in summary and "22:30" not in alert
+    assert "정기 결정" in alert and "한국 결정" not in alert
+
+
 def test_reboot_check는_같은_날_같은_알림을_다시_보내지_않는다(reboot_root, fakes, tmp_path):
     flag = _reboot_flag(tmp_path, "linux-base")
     assert _reboot_check(reboot_root, fakes, **flag).returncode == 0
