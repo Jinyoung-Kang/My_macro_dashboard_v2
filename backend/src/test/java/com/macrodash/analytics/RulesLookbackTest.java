@@ -119,6 +119,31 @@ class RulesLookbackTest {
         assertThat(cycles.get(0).realized()).doesNotContainKey(Exit.FLOWS_REVERSAL);
     }
 
+    @org.junit.jupiter.api.Disabled("QA-1138 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1138: 보유 중 액면분할·병합으로 매도 수량이 산 수량과 다르면 그 매도의 손익은 모름(null), 다시 산 뒤는 새 진입가로")
+    void realizedIsUnknownWhenTheLedgerChangedTheHoldingBetweenFills() {
+        List<Trade> split = List.of(
+                buy(1, "100001", LocalDate.of(2026, 11, 3), 10, 100_000),
+                stop(2, "100001", LocalDate.of(2026, 11, 9), 20, 50_000),          // 2대 1 분할 뒤 전량 — 실제 손익 0%
+                buy(3, "100001", LocalDate.of(2026, 11, 20), 5, 50_000),
+                stop(4, "100001", LocalDate.of(2026, 11, 24), 5, 55_000));         // 55,000 / 50,000 − 1 = +10%
+        Map<Long, Double> afterSplit = RulesLookback.realizedPct(split);
+        assertThat(afterSplit).containsKey(2L);
+        assertThat(afterSplit.get(2L)).as("분할 뒤 매도").isNull();
+        assertThat(afterSplit.get(4L)).isCloseTo(10.0, within(1e-9));
+
+        List<Trade> merge = List.of(
+                buy(1, "100001", LocalDate.of(2026, 11, 3), 10, 1_000),
+                stop(2, "100001", LocalDate.of(2026, 11, 9), 1, 10_000),           // 10대 1 병합 뒤 전량
+                buy(3, "100001", LocalDate.of(2026, 11, 20), 5, 10_000),
+                stop(4, "100001", LocalDate.of(2026, 11, 24), 5, 9_000));          // 9,000 / 10,000 − 1 = −10%
+        Map<Long, Double> afterMerge = RulesLookback.realizedPct(merge);
+        assertThat(afterMerge).containsKey(2L);
+        assertThat(afterMerge.get(2L)).as("병합 뒤 매도").isNull();
+        assertThat(afterMerge.get(4L)).as("남은 추적 수량이 새 진입가에 섞이지 않음").isCloseTo(-10.0, within(1e-9));
+    }
+
     @Test
     @DisplayName("그 뒤 사실 — N거래일 뒤는 달력으로 정한 날짜의 종가(행 수가 아님), 종가가 없으면 null, 목표·금지뿐·지수는 S 다음 거래일 → 주기 끝")
     void afterFactsUseCalendarDates() {
