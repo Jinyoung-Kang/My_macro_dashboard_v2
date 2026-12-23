@@ -116,6 +116,27 @@ describe("QA-122 합친 클래스가 없는 보통주 행", () => {
   });
 });
 
+describe("QA-1120 공통 신규 매수가 0건일 때", () => {
+  const emptyNewBuys = (baseReportDate: string | null) => {
+    api.apiGetShared.mockImplementation((path: string) => path.startsWith("/api/sec13f/new-buys")
+      ? Promise.resolve({
+        available: false, participants: ["국민연금"], participantCount: 1, availableDates: ["2026-09-30"], reportDate: null, baseReportDate, minHolders: 3, rows: [],
+      })
+      : new Promise(() => {}));
+    render(<ConsensusPage />);
+  };
+
+  // 고르기 상자의 '각 기관의 최신 분기'는 교집합의 말이고, 이 카드는 한 분기로만 셉니다 — 결과가 없으면 어느 분기로 셌는지 볼 곳이 없었습니다.
+  it("센 분기를 안내에 적고, 셀 수 있는 기관이 없으면 분기 없이 적는다", async () => {
+    emptyNewBuys("2026-09-30");
+    expect(await screen.findByText("기준 분기 2026-09-30에 3곳 이상이 함께 새로 담은 종목이 없습니다. 기준을 낮춰 보세요.")).toBeTruthy();
+    cleanup();
+
+    emptyNewBuys(null);
+    expect(await screen.findByText("3곳 이상이 함께 새로 담은 종목이 없습니다. 기준을 낮춰 보세요.")).toBeTruthy();
+  });
+});
+
 describe("기관 이름의 국기", () => {
   // 예전에는 보유 기관 배지가 이름의 첫 낱말이라 국기가 붙은 이름에서는 국기만 남았다.
   // 보유 기관 배지는 P5b부터 표 칸이 아니라 종목 검사 칸(줄 단추가 여는 대화상자)에 있어, 그 칸을 연 뒤 찾습니다(단언은 그대로).

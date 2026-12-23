@@ -435,7 +435,8 @@ function NewBuysCard({ reportDate }: { reportDate: string }) {
 
       {data && !data.available && (
         <EmptyState
-          message={`${minHolders}곳 이상이 함께 새로 담은 종목이 없습니다. 기준을 낮춰 보세요.`}
+          // 분기를 고르지 않으면 고르기 상자는 '각 기관의 최신 분기'라고 하지만 이 카드는 한 분기로만 셉니다 — 0건이어도 센 분기를 적습니다(QA-1120).
+          message={`${data.baseReportDate ? `기준 분기 ${data.baseReportDate}에 ` : ""}${minHolders}곳 이상이 함께 새로 담은 종목이 없습니다. 기준을 낮춰 보세요.`}
         />
       )}
 
