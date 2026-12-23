@@ -31,6 +31,8 @@ class Sec13FQuarterGapTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String NPS = "0001608046";
     private static final String NORGES = "0001374170";
+    private static final String FISHER = "0000850529";
+    private static final String SCION = "0001649339";
 
     /** 노르웨이: 2026-06-30 다음이 2025-12-31(1분기 빠짐). X는 2026-06-30에만, Y는 2025-12-31에만. */
     private static final String NORGES_WITH_GAP = """
@@ -88,6 +90,58 @@ class Sec13FQuarterGapTest {
                 .filter(row -> "X CORP".equals(row.get("name"))).findFirst().orElseThrow();
         assertThat(x.get("holderCount")).as("지금 보유는 두 곳 그대로").isEqualTo(2);
         assertThat(x.get("buyCount")).as("동시 매수는 국민연금만").isEqualTo(1L);
+    }
+
+    /** 두 분기 저장본 하나 — {@code latest}에 X를 새로 담고 Y는 그대로. */
+    private static String boughtX(String latest, String previous) {
+        return """
+                [{"reportDate":"%s","holdings":[
+                    {"name":"X CORP","cusip":"X00000001","class":"COM","value":100,"shares":10,"weight":50.0},
+                    {"name":"Y CORP","cusip":"Y00000001","class":"COM","value":100,"shares":10,"weight":50.0}]},
+                 {"reportDate":"%s","holdings":[
+                    {"name":"Y CORP","cusip":"Y00000001","class":"COM","value":100,"shares":10,"weight":100.0}]}]
+                """.formatted(latest, previous);
+    }
+
+    @org.junit.jupiter.api.Disabled("QA-1120 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1120 공통 신규 매수 — 분기를 고르지 않으면 가장 많은 기관이 낸 최신 분기 하나로만 센다(1년 전 매수를 '이번 분기'에 섞지 않음)")
+    void newBuysCountOneQuarterOnly() {
+        Sec13FService service = new Sec13FService(store(Map.of(
+                NPS, boughtX("2026-09-30", "2026-06-30"), FISHER, boughtX("2026-09-30", "2026-06-30"),
+                SCION, boughtX("2025-09-30", "2025-06-30"))));
+        List<String> ciks = List.of(NPS, FISHER, SCION);
+
+        assertThat(list(service.newBuys(ciks, null, 3), "rows")).as("같은 분기에 담은 곳은 두 곳뿐").isEmpty();
+
+        Map<String, Object> response = service.newBuys(ciks, null, 2);
+        assertThat(response.get("baseReportDate")).isEqualTo("2026-09-30");
+        assertThat(response.get("reportDate")).as("고른 분기는 없음 — 요청 그대로").isNull();
+        assertThat(response.get("participantCount")).isEqualTo(2);
+        assertThat(list(response, "rows")).singleElement().satisfies(row -> {
+            assertThat(row.get("buyerCount")).isEqualTo(2);
+            assertThat(row.get("reportDate")).isEqualTo("2026-09-30");
+        });
+        assertThat(service.newBuys(ciks, "2025-09-30", 1).get("baseReportDate")).as("고르면 그 분기").isEqualTo("2025-09-30");
+    }
+
+    @org.junit.jupiter.api.Disabled("QA-1120 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1120 공시 기간 — 한 곳만 새 분기를 냈으면 아직 많은 쪽이 기준이고, 수가 같으면 새 분기가 기준이다")
+    void newBuysBaseQuarterDuringFilingSeason() {
+        String filed = """
+                [{"reportDate":"2026-12-31","holdings":[
+                    {"name":"Z CORP","cusip":"Z00000001","class":"COM","value":100,"shares":10,"weight":100.0}]},
+                """ + boughtX("2026-09-30", "2026-06-30").strip().substring(1);
+        Sec13FService service = new Sec13FService(store(Map.of(NPS, filed,
+                FISHER, boughtX("2026-09-30", "2026-06-30"), SCION, boughtX("2026-09-30", "2026-06-30"))));
+
+        Map<String, Object> most = service.newBuys(List.of(NPS, FISHER, SCION), null, 3);
+        assertThat(most.get("baseReportDate")).isEqualTo("2026-09-30");
+        assertThat(list(most, "rows")).as("새 분기를 먼저 낸 곳도 기준 분기의 매수로 셈")
+                .singleElement().satisfies(row -> assertThat(row.get("buyerCount")).isEqualTo(3));
+
+        assertThat(service.newBuys(List.of(NPS, FISHER), null, 1).get("baseReportDate")).as("한 곳씩이면 더 새 것").isEqualTo("2026-12-31");
     }
 
     @Test
