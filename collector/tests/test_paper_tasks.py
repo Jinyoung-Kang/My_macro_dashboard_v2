@@ -335,6 +335,42 @@ def test_시세_끝_봉_잇기는_처음_이은_시각을_지키고_3일이_지�
     assert detail == "2/2 티커"
 
 
+@pytest.mark.xfail(strict=True, reason="QA-1135 재현 — 연휴가 3일을 넘으면 마지막으로 끝난 세션의 확정 봉까지 버림")
+def test_QA_1135_시세_마지막으로_끝난_세션의_봉은_연휴가_길어도_잇는다(store, monkeypatch, two_tickers, ny_clock):
+    """
+    12-24(목) 밤에 이은 봉은 다음 세션 12-28(월)이 끝날 때까지 가장 최근 확정 종가입니다. 3일 상한으로 버리면 12-28 08:16(뉴욕)에 끝 봉이
+    12-23으로 돌아가 그날 개장 45분 전 미국 결정이 확정 종가를 기다리다 늦어집니다(QA-1054와 같은 일).
+    """
+    before = {"dates": ["2026-12-22", "2026-12-23", "2026-12-24"], "close": [690.0, 695.0, 698.5]}
+    behind = {"dates": before["dates"][:2], "close": before["close"][:2]}
+    first = datetime(2026, 12, 24, 20, 16, tzinfo=_NY)
+    carried = {**before, "carriedTail": {"dates": ["2026-12-24"], "since": first.isoformat()}}
+
+    ny_clock(2026, 12, 28, 8, 16)
+    saved, detail = _run_behind(store, monkeypatch, carried, datetime(2026, 12, 28, 7, 16, tzinfo=_NY), fresh=behind)
+    assert saved["dates"] == before["dates"] and saved["close"] == before["close"]
+    assert saved["carriedTail"] == carried["carriedTail"]                 # 처음 이은 시각은 그대로
+    assert detail == "2/2 티커 · 끝 봉 이음 1개(2026-12-24)"
+
+    # 12-28 세션이 끝나면(뉴욕 16:15) 12-24 봉은 가장 최근 봉이 아닙니다 — 3일 상한이 그대로 듣습니다.
+    ny_clock(2026, 12, 28, 17, 16)
+    saved, detail = _run_behind(store, monkeypatch, carried, datetime(2026, 12, 28, 16, 10, tzinfo=_NY), fresh=behind)
+    assert saved == behind
+    assert detail == "2/2 티커"
+
+
+def test_QA_1135_시세_휴장일_날짜의_헛봉은_3일_상한을_면하지_않는다(store, monkeypatch, two_tickers, ny_clock):
+    # 성탄절(12-25) 날짜의 봉은 마지막으로 끝난 세션(12-24)의 봉이 아닙니다 — '이상'이 아니라 '같음'으로 가릅니다.
+    ghost = {"dates": ["2026-12-23", "2026-12-24", "2026-12-25"], "close": [695.0, 698.5, 698.5]}
+    behind = {"dates": ghost["dates"][:2], "close": ghost["close"][:2]}
+    first = datetime(2026, 12, 25, 6, 16, tzinfo=_NY)
+    carried = {**ghost, "carriedTail": {"dates": ["2026-12-25"], "since": first.isoformat()}}
+
+    ny_clock(2026, 12, 28, 8, 16)
+    saved, _ = _run_behind(store, monkeypatch, carried, datetime(2026, 12, 28, 7, 16, tzinfo=_NY), fresh=behind)
+    assert saved == behind
+
+
 def test_시세_그_날짜의_봉이_다시_오면_표시_없이_받은_그대로(store, monkeypatch, two_tickers, ny_clock):
     first = datetime(2026, 12, 15, 20, 17, tzinfo=_NY)
     carried = {**_BEFORE, "carriedTail": {"dates": ["2026-12-15"], "since": first.isoformat()}}
