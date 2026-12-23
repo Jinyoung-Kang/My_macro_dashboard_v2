@@ -782,7 +782,53 @@ ENTITY_SUMMARIES = [
 
 
 @pytest.mark.parametrize("description, expected", ENTITY_SUMMARIES)
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1112 — 태그가 없는 요약의 엔티티를 풀지 않음")
 def test_QA_1112_태그가_없는_요약도_특수문자를_푼다(description, expected):
     """feedparser는 태그가 없는 설명 글도 HTML로 돌려줍니다('S&P' → 'S&amp;P'). 그대로 저장하면 화면과 검색에 '&amp;'가 남습니다."""
     assert svc.parse_feed(_one_item(description)).items[0]["summary"] == expected
+
+
+@pytest.mark.parametrize("title, description", [
+    ("AT&amp;T beats", "AT&amp;amp;T beats"),
+    ("<![CDATA[AT&amp;T beats]]>", "<![CDATA[AT&amp;T beats]]>"),                 # 제목에는 엔티티가 남음(제목은 고치지 않음)
+    ("<![CDATA[Fed&#8217;s cut]]>", "<![CDATA[Fed&#8217;s cut]]>"),
+])
+def test_QA_1112_특수문자만_다른_요약은_제목과_같은_글로_본다(title, description):
+    items = svc.parse_feed(_one_item(description, title=title)).items
+    assert "summary" not in items[0], "제목을 되풀이한 요약은 넣지 않습니다"
+
+
+def test_QA_1112_본문_칸이_더_길면_그_글의_특수문자도_푼다():
+    rss = ('<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>x</title>'
+           '<item><title>Banks lead gains</title><link>https://example.com/a</link><pubDate>Wed, 11 Nov 2026 03:00:00 GMT</pubDate>'
+           '<description>Short</description><content:encoded><![CDATA[S&P 500 rose sharply today]]></content:encoded></item>'
+           '</channel></rss>').encode("utf-8")
+    assert svc.parse_feed(rss).items[0]["summary"] == "S&P 500 rose sharply today"
+
+
+@pytest.mark.parametrize("tag", ["content", "summary"])
+def test_QA_1112_이미_푼_글로_준_칸은_다시_풀지_않는다(tag):
+    """BLS 피드처럼 종류를 적지 않은 Atom의 글은 feedparser가 이미 푼 글자(text/plain)로 줍니다 — 글에 적힌 '&amp;'는 글자 그대로입니다."""
+    atom = ('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>x</title><entry><title>How to</title>'
+            f'<link href="https://example.com/a"/><updated>2026-11-11T03:00:00Z</updated><{tag}>Write &amp;amp; for a=1&amp;copy=2</{tag}>'
+            '</entry></feed>').encode("utf-8")
+    assert svc.parse_feed(atom).items[0]["summary"] == "Write &amp; for a=1&copy=2"
+
+
+def test_QA_1112_풀_수_없는_숫자_참조가_있어도_피드를_버리지_않는다():
+    items = svc.parse_feed(_one_item(f"<![CDATA[&#{'9' * 5000}]]>")).items
+    assert items[0]["title"] == "Banks lead gains"
+
+
+@pytest.mark.parametrize("description, expected", [
+    ("<![CDATA[<p>Write &amp;amp; in HTML</p>]]>", "Write &amp; in HTML"),        # 태그가 있는 요약은 예전처럼 한 번만 풀림
+    ("Write &amp;amp;amp; in HTML", "Write &amp; in HTML"),                       # 태그가 없는 요약도 한 번만
+])
+def test_QA_1112_엔티티는_한_번만_푼다(description, expected):
+    assert svc.parse_feed(_one_item(description)).items[0]["summary"] == expected
+
+
+def test_QA_1112_패킷이_읽는_제목과_그_해시는_그대로다():
+    """결정 패킷의 사건 섹션은 제목만 읽습니다 — 요약을 고치면서 제목·entity의 글자가 바뀌면 안 됩니다."""
+    title = "S&amp;amp;P 500 &amp;amp; Nasdaq"
+    item = svc.parse_feed(_one_item("Any text", title=title)).items[0]
+    assert item["title"] == "S&amp;P 500 &amp; Nasdaq" and item["entity"] == svc.title_entity("S&amp;P 500 &amp; Nasdaq")

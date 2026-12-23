@@ -11,6 +11,7 @@ app/services/info_text.py
 from __future__ import annotations
 
 import hashlib
+import html
 import re
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -98,6 +99,35 @@ def html_to_text(markup: str | None) -> str:
     if "<" not in markup:
         return _clean_lines(markup)
     return _node_text(BeautifulSoup(markup, "lxml"))
+
+
+def _unescape(text: str) -> str:
+    """엔티티를 한 번 풉니다. 풀 수 없는 글(수천 자리 숫자 참조)은 받은 그대로 — 요약 하나 때문에 피드 전체를 버리지 않게."""
+    try:
+        return html.unescape(text)
+    except ValueError:
+        return text
+
+
+def summary_to_text(markup: str | None, content_type: str | None = None) -> str:
+    """
+    피드의 요약을 글로 — :func:`html_to_text`와 같고, 태그가 없는 HTML 요약의 엔티티(``&amp;``·``&#8217;`` 등)도 한 번 풉니다(QA-1112).
+
+    feedparser는 RSS의 설명 글을 태그가 없어도 HTML로 돌려줍니다('S&P' → 'S&amp;P'). 이미 푼 글로 준 칸(``content_type``이 text/plain —
+    종류를 적지 않은 Atom)은 다시 풀지 않습니다. :func:`html_to_text`는 태그가 없으면 받은 글자를 그대로 두는데, 그쪽을 고치지 않는 까닭은
+    블로그 제목·요약이 그 함수를 거쳐 미국 결정 패킷(11c_reading)에 실리기 때문입니다(실험 조건 — 바꾸려면 따로 정할 일).
+    """
+    if markup and "<" not in markup and content_type != "text/plain":
+        return _clean_lines(_unescape(markup))
+    return html_to_text(markup)
+
+
+def repeats_title(summary: str, title: str) -> bool:
+    """요약이 제목을 되풀이한 글인가(공백·대소문자 무시). 제목에는 엔티티가 남아 있을 수 있어 푼 꼴과도 견줍니다 — 제목 자체는 고치지 않습니다."""
+    def flat(text: str) -> str:
+        return " ".join(text.split()).casefold()
+
+    return flat(summary) in (flat(title), flat(_unescape(title)))
 
 
 @dataclass(frozen=True)

@@ -503,6 +503,17 @@ def test_QA387_받은_본문이_파일_경로_모양이어도_그_파일을_열�
         info_blogs.parse_feed(str(path).encode("utf-8"))
 
 
+def test_QA_1112_블로그의_제목과_요약은_받은_글자_그대로다():
+    """
+    블로그의 제목·요약은 미국 결정 패킷의 수집 글 섹션(11c_reading)에 실립니다. 뉴스 요약의 엔티티를 풀면서(info_text.summary_to_text)
+    이쪽 글자까지 바뀌면 실험 조건이 바뀝니다 — 태그가 없는 요약의 '&amp;'는 지금처럼 남습니다(고치려면 따로 정할 일).
+    """
+    item = _item(1, content=None, summary="S&P 500 rose").replace("<title>Post 1</title>", "<title><![CDATA[S&amp;P up]]></title>")
+    entry = info_blogs.parse_feed(_feed(item))[0]
+    assert entry["title"] == "S&amp;P up" and entry["text"] == "S&amp;P 500 rose"
+    assert info_text.html_to_text("S&amp;P 500 rose") == "S&amp;P 500 rose"
+
+
 def test_글_페이지가_거부되면_받은_글은_넣고_거부를_올린다(store, example_host):
     closed = state.Closed("blog.example.com", "HTTP 403(계층 impersonate)", NOW + timedelta(hours=1), False)
     routes = {BLOG.feed: _feed(_item(1), _item(2, content=None), _item(3, content=None))}

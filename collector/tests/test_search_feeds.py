@@ -247,11 +247,16 @@ def test_요약은_description만_300자이고_본문_칸은_쓰지_않는다():
     ("S&amp;P 500 rose", "S&P 500 rose"),
     ("It&#8217;s up&nbsp; again", "It’s up again"),
 ])
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1112 — 태그가 없는 요약의 엔티티를 풀지 않음")
 def test_QA_1112_태그가_없는_요약도_특수문자를_푼다(description, expected):
     """'S&amp;P Global'로 저장되면 'S&P Global'을 요약에서 찾지 못합니다(운영 172행 — 2026-12-23)."""
     content = _rss([{"title": "Banks lead gains", "link": "https://www.example.org/1", "description": description}])
     assert svc.parse(content).items[0]["summary"] == expected
+
+
+def test_QA_1112_제목에_특수문자가_남아도_제목을_되풀이한_요약은_넣지_않는다():
+    content = _rss([{"title": "<![CDATA[AT&amp;T beats]]>", "link": "https://www.example.org/1", "description": "AT&amp;T beats"}])
+    item = svc.parse(content).items[0]
+    assert item["title"] == "AT&amp;T beats" and item["summary"] is None
 
 
 def test_시각_칸이_없는_RDF도_읽고_피드가_아니면_형식_오류():

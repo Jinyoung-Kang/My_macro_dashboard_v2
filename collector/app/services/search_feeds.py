@@ -122,8 +122,8 @@ def entry_summary(entry, title: str) -> str | None:
     bodies = {_flat(content.get("value")) for content in entry.get("content") or [] if isinstance(content, dict)}
     if _flat(raw) in bodies:
         return None
-    text = _flat(info_text.html_to_text(raw))
-    if not text or text.casefold() == _flat(title).casefold():
+    text = _flat(info_text.summary_to_text(raw, (entry.get("summary_detail") or {}).get("type")))
+    if not text or info_text.repeats_title(text, title):
         return None
     return rules.clip(text, SUMMARY_MAX_CHARS)
 

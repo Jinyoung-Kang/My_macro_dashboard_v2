@@ -441,13 +441,16 @@ def entry_summary(entry, title: str) -> str | None:
     """
     from . import info_text      # bs4를 쓰는 모듈이라 필요할 때만
 
-    best = info_text.html_to_text(entry.get("summary") if isinstance(entry.get("summary"), str) else None)
-    for content in entry.get("content") or []:
-        text = info_text.html_to_text(content.get("value") if isinstance(content, dict) else None)
+    contents = [content for content in entry.get("content") or [] if isinstance(content, dict)]
+    # 설명 칸이 없는 글은 feedparser가 본문 칸을 summary로 옮겨 적습니다 — 그때 글의 종류는 본문 칸에만 있습니다.
+    detail = entry.get("summary_detail") or (contents[0] if contents else {})
+    best = info_text.summary_to_text(entry.get("summary") if isinstance(entry.get("summary"), str) else None, detail.get("type"))
+    for content in contents:
+        text = info_text.summary_to_text(content.get("value"), content.get("type"))
         if len(text) > len(best):
             best = text
     best = best.strip()
-    if not best or " ".join(best.split()).casefold() == " ".join(title.split()).casefold():
+    if not best or info_text.repeats_title(best, title):
         return None
     return best if len(best) <= MAX_SUMMARY_CHARS else best[:MAX_SUMMARY_CHARS].rstrip() + "…"
 
