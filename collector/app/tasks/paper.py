@@ -99,8 +99,8 @@ def carry_final_tail(frames: dict, previous: dict | None, previous_collected_at:
       - 이을 봉이 직전 저장본을 **받은 시각에 이미 확정 종가**였음(그 시각 기준 ``latest_final_date`` 이하). 장중에 받은 봉을 이으면
         백엔드가 새 수집 시각을 보고 그 장중 값을 확정 종가로 읽습니다 — 그래서 그런 봉은 잇지 않습니다.
       - 겹치는 날짜의 종가가 같음(수정주가가 다시 매겨지지 않았음).
-      - 처음 이은 지 ``TAIL_CARRY_MAX_AGE`` 안. 이을 봉의 끝 날짜가 마지막으로 끝난 세션(``uscalendar.last_finished_session``)과 같으면 이
-        조건은 보지 않습니다(QA-1135 — '이상'이 아니라 '같음': 휴장일 날짜의 헛봉은 면하지 않음).
+      - 처음 이은 지 ``TAIL_CARRY_MAX_AGE`` 안. 그 뒤에는 마지막으로 끝난 세션(``uscalendar.last_finished_session``)의 봉이 있을 때만 그 봉까지
+        잇습니다(QA-1135 — 그 세션보다 뒤 날짜, 곧 휴장일 날짜의 헛봉은 떼어 냄).
     이은 항목에는 ``isStale``을 붙이지 않습니다 — 값이 실제 확정 종가라 장부가 체결·평가·세션 판정에서 빼면 안 됩니다.
     대신 장부·패킷은 읽지 않고 자료 날짜 점검(ADR 0061)만 읽는 칸 ``carriedTail``(이은 날짜·처음 이은 시각)을 둡니다. 새 응답에 그 날짜 이상의 봉이 오면 이 함수가
     손대지 않으므로 칸도 사라집니다. 끝 봉만 다룹니다(가운데 날짜가 빈 응답은 범위 밖).
@@ -130,8 +130,10 @@ def carry_final_tail(frames: dict, previous: dict | None, previous_collected_at:
             continue
         mark = before.get(TAIL_KEY)
         since = (_parse_time(mark.get("since")) if isinstance(mark, dict) else None) or now
-        if now - since > TAIL_CARRY_MAX_AGE and _day(tail[-1][0]) != last_session:
-            continue
+        if now - since > TAIL_CARRY_MAX_AGE:
+            tail = [(day, close) for day, close in tail if _day(day) <= last_session]
+            if not tail or _day(tail[-1][0]) != last_session:
+                continue
         days = [day for day, _ in tail]
         frames[ticker] = {**frame, "dates": list(dates) + days, "close": list(closes) + [close for _, close in tail],
                           TAIL_KEY: {"dates": [_day(day) for day in days], "since": since.isoformat()}}

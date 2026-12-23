@@ -359,7 +359,7 @@ def test_QA_1135_시세_마지막으로_끝난_세션의_봉은_연휴가_길어
 
 
 def test_QA_1135_시세_휴장일_날짜의_헛봉은_3일_상한을_면하지_않는다(store, monkeypatch, two_tickers, ny_clock):
-    # 성탄절(12-25) 날짜의 봉은 마지막으로 끝난 세션(12-24)의 봉이 아닙니다 — '이상'이 아니라 '같음'으로 가릅니다.
+    # 성탄절(12-25) 날짜의 봉은 마지막으로 끝난 세션(12-24)의 봉이 아닙니다.
     ghost = {"dates": ["2026-12-23", "2026-12-24", "2026-12-25"], "close": [695.0, 698.5, 698.5]}
     behind = {"dates": ghost["dates"][:2], "close": ghost["close"][:2]}
     first = datetime(2026, 12, 25, 6, 16, tzinfo=_NY)
@@ -368,6 +368,14 @@ def test_QA_1135_시세_휴장일_날짜의_헛봉은_3일_상한을_면하지_�
     ny_clock(2026, 12, 28, 8, 16)
     saved, _ = _run_behind(store, monkeypatch, carried, datetime(2026, 12, 28, 7, 16, tzinfo=_NY), fresh=behind)
     assert saved == behind
+
+    # 받은 봉이 12-23에서 끝나 12-24 봉과 헛봉이 함께 이어져 있었으면, 헛봉만 떼고 12-24 봉은 계속 잇습니다.
+    carried = {**ghost, "carriedTail": {"dates": ["2026-12-24", "2026-12-25"], "since": first.isoformat()}}
+    shorter = {"dates": ghost["dates"][:1], "close": ghost["close"][:1]}
+    saved, detail = _run_behind(store, monkeypatch, carried, datetime(2026, 12, 28, 7, 16, tzinfo=_NY), fresh=shorter)
+    assert saved["dates"] == behind["dates"] and saved["close"] == behind["close"]
+    assert saved["carriedTail"] == {"dates": ["2026-12-24"], "since": first.isoformat()}
+    assert detail == "2/2 티커 · 끝 봉 이음 1개(2026-12-24)"
 
 
 def test_시세_그_날짜의_봉이_다시_오면_표시_없이_받은_그대로(store, monkeypatch, two_tickers, ny_clock):
