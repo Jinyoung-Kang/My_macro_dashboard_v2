@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -607,6 +608,41 @@ def _script_list(name: str) -> str:
         if line.startswith(f'{name}="'):
             return line.split('"')[1]
     raise AssertionError(name)
+
+
+# ---------------------------------------------------------------------- 파이프로 넘긴 값(QA-1115)
+_EARLY_EXIT_READER = re.compile(
+    r"""printf\s+'%s(?:\\n)?'\s+"\$[^|]*"\s*\|\s*   # 변수를 그대로 찍어
+        (?:[^|]*\|\s*)?(?:\w+=\S*\s+)?            # (다른 명령을 거쳐도) 넘기는데
+        (?:grep\s+-\w*q|head\b|awk\b.*\bexit\b)   # 받는 쪽이 다 읽기 전에 끝날 수 있음""", re.X)
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1115 재현 — 읽는 쪽이 먼저 끝나면 pipefail이 스크립트를 말없이 끝냄")
+def test_QA_1115_fact는_뒤에_글이_많이_남아도_값을_내고_스크립트를_끝내지_않는다(tmp_path):
+    body = re.search(r"^fact\(\) \{.*?^\}", SCRIPT.read_text(), re.M | re.S)
+    assert body, "restore-check.sh에서 fact()를 찾지 못함"
+    facts = tmp_path / "facts.txt"
+    facts.write_text("marker=1\n" + "rows.padding=1\n" * 20_000)    # 파이프 버퍼(64KB)보다 큼 — 쓰는 쪽이 끝까지 쓰지 못함
+    run = subprocess.run(
+        ["bash", "-c", f'set -euo pipefail\nfacts="$(cat "$1")"\n{body.group(0)}\nvalue="$(fact marker)"\necho "값=$value"', "bash", str(facts)],
+        capture_output=True, text=True, timeout=30)
+    assert (run.returncode, run.stdout.strip()) == (0, "값=1")
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1115 재현 — 같은 모양이 다른 스크립트에도 있음")
+def test_QA_1115_pipefail_스크립트는_변수를_일찍_끝나는_명령에_파이프로_넘기지_않는다():
+    """printf가 SIGPIPE로 죽으면 pipefail 아래에서 '찾았음'이 '없음'이 되거나(set -e면) 스크립트가 끝납니다 — here-string(<<<)으로 넘깁니다."""
+    found = []
+    for path in sorted((ROOT / "scripts").rglob("*.sh")):
+        text = path.read_text()
+        if not re.search(r"^set -\S*o pipefail", text, re.M):
+            continue
+        for number, line in enumerate(text.splitlines(), 1):
+            if not line.lstrip().startswith("#") and _EARLY_EXIT_READER.search(line):
+                found.append(f"{path.relative_to(ROOT)}:{number}")
+    doctor = (ROOT / "scripts/doctor.sh").read_text()
+    found += [f"scripts/doctor.sh: {line.strip()}" for line in doctor.splitlines() if re.search(r"compose logs[^|]*\|\s*grep\s+-\w*q", line)]
+    assert found == []
 
 
 def test_restore_check의_표_목록은_마이그레이션에_있는_표이고_실제_계좌_표_13개를_모두_센다():
