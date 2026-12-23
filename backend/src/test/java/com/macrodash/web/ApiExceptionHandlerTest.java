@@ -80,7 +80,6 @@ class ApiExceptionHandlerTest {
                 .andExpect(jsonPath("$.message", not(containsString("JDBC"))));
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1117 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1117 트랜잭션을 열다 DB가 끊긴 경우도 503과 DB 안내를 돌려준다")
     void databaseOutageWhileOpeningTransactionIs503() throws Exception {

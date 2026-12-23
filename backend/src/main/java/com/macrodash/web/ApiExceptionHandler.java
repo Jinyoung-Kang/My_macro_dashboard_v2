@@ -8,12 +8,14 @@ import com.macrodash.support.UpstreamUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -65,12 +67,18 @@ public class ApiExceptionHandler {
      * DB에 연결하지 못함(QA-009). 코드 결함(500)이 아니라 의존 서비스 장애라 503이고, 사용자가 볼 곳을
      * 알려 줍니다. {@code CannotGetJdbcConnectionException}이 이 예외의 하위 타입입니다. {@code /api/health}가
      * 같은 상황에서 503 + database:unreachable을 돌려주는 것과 맞춥니다. 원인 문구(JDBC·SQLState)는 로그에만.
+     * 트랜잭션을 열다 끊긴 경우는 다른 예외({@code CannotCreateTransactionException})로 오므로 함께 받습니다(QA-1117).
      */
-    @ExceptionHandler(DataAccessResourceFailureException.class)
-    ResponseEntity<ApiError> databaseUnavailable(DataAccessResourceFailureException e, HttpServletRequest request) {
+    @ExceptionHandler({DataAccessResourceFailureException.class, CannotCreateTransactionException.class})
+    ResponseEntity<ApiError> databaseUnavailable(NestedRuntimeException e, HttpServletRequest request) {
+        logDatabaseUnavailable(e, request);
+        return respond(HttpStatus.SERVICE_UNAVAILABLE, messageFor(503));
+    }
+
+    /** DB 연결 실패 한 줄 — 이 처리기 밖에서 같은 503을 쓰는 세션 필터({@link WebConfig.SessionFilter})도 부릅니다. */
+    static void logDatabaseUnavailable(NestedRuntimeException e, HttpServletRequest request) {
         log.warn("DB에 연결하지 못했습니다 ({} {}): {}", request.getMethod(), request.getRequestURI(),
                 e.getMostSpecificCause().getMessage());
-        return respond(HttpStatus.SERVICE_UNAVAILABLE, messageFor(503));
     }
 
     /**

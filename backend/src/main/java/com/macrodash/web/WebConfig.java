@@ -23,6 +23,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.NestedRuntimeException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -252,7 +255,14 @@ public class WebConfig implements WebMvcConfigurer {
                 return;
             }
 
-            if (demoForbidden(request)) {
+            boolean demoForbidden;
+            try {
+                demoForbidden = demoForbidden(request);
+            } catch (DataAccessResourceFailureException | CannotCreateTransactionException e) {
+                writeDatabaseUnavailable(request, response, e);
+                return;
+            }
+            if (demoForbidden) {
                 exposeToAllowedOrigin(request, response);
                 response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                 response.setContentType("application/json;charset=UTF-8");
@@ -286,7 +296,13 @@ public class WebConfig implements WebMvcConfigurer {
                 writeBadOrigin(response);
                 return;
             }
-            Optional<CurrentUser> user = authService.resolve(token, request.getHeader(DemoViewer.HEADER), localRequest, tailnetOwner);
+            Optional<CurrentUser> user;
+            try {
+                user = authService.resolve(token, request.getHeader(DemoViewer.HEADER), localRequest, tailnetOwner);
+            } catch (DataAccessResourceFailureException | CannotCreateTransactionException e) {
+                writeDatabaseUnavailable(request, response, e);
+                return;
+            }
             if (user.isEmpty()) {
                 exposeToAllowedOrigin(request, response);
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -322,7 +338,7 @@ public class WebConfig implements WebMvcConfigurer {
         }
 
         /**
-         * 필터가 직접 쓰는 오류 응답(401·400·403·413)을 허용한 출처의 화면이 읽을 수 있게 합니다(QA-265). Spring MVC의 CORS 처리
+         * 필터가 직접 쓰는 오류 응답(401·400·403·413·503)을 허용한 출처의 화면이 읽을 수 있게 합니다(QA-265). Spring MVC의 CORS 처리
          * ({@link WebConfig#addCorsMappings})는 컨트롤러까지 간 요청에만 머리글을 붙이므로, 여기서 끝나는 응답에는 머리글이 없어
          * 화면과 API의 포트가 다른 배치(QA 스택·로컬 로그인 모드)의 브라우저가 상태 코드를 읽지 못했습니다 — 세션 만료가
          * '연결하지 못했습니다'로 보이고 끝난 세션의 로그아웃이 로그인 화면으로 가지 않았습니다.
@@ -344,6 +360,21 @@ public class WebConfig implements WebMvcConfigurer {
             response.setHeader("Access-Control-Allow-Origin", allowed);
             response.setHeader("Access-Control-Allow-Credentials", "true");
             response.addHeader("Vary", "Origin");
+        }
+
+        /**
+         * 인증하는 동안 DB에 닿지 못함(QA-1117) — 세션을 DB에서 읽으므로 이 필터가 예외를 먼저 만나는데, 필터는 예외 처리기 밖이라 그대로
+         * 두면 503 안내(QA-009) 대신 500이 나갑니다. {@link ApiExceptionHandler}와 같은 본문을 쓰고 요청은 여기서 끝냅니다. 401로 답하지
+         * 않습니다(화면이 로그아웃된 것으로 봄). {@code chain.doFilter}는 감싸지 않습니다 — 그 안의 예외는 처리기의 몫입니다.
+         */
+        private void writeDatabaseUnavailable(HttpServletRequest request, HttpServletResponse response, NestedRuntimeException e)
+                throws IOException {
+            ApiExceptionHandler.logDatabaseUnavailable(e, request);
+            exposeToAllowedOrigin(request, response);
+            response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write("{\"error\":\"" + ApiExceptionHandler.errorCode(503)
+                    + "\",\"message\":\"" + ApiExceptionHandler.messageFor(503) + "\"}");
         }
 
         private static void writeBadOrigin(HttpServletResponse response) throws IOException {

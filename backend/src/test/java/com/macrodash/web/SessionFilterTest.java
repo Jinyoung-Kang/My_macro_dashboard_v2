@@ -958,7 +958,6 @@ class SessionFilterTest {
                     .isEqualTo(request.getHeader("Origin") == null ? List.of() : List.of(ALLOWED));
         }
 
-        @org.junit.jupiter.api.Disabled("QA-1117 재현 — 다음 커밋에서 고침")
         @Test
         @DisplayName("QA-1117 쿠키가 있는 요청·쿠키 없는 Tailscale 운영자·데모 헤더가 붙은 쓰기는 503과 DB 안내를 받는다(허용한 출처면 CORS 머리글도)")
         void authenticationFailureIs503WithGuidance() throws Exception {
