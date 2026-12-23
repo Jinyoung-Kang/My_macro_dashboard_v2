@@ -736,6 +736,78 @@ class RealTradeJobDbTest {
                 .satisfies(r -> assertThat(r.attempt()).as("미룬 매수는 시도 1 — 시도 번호 규칙 그대로").isEqualTo(1));
     }
 
+    /** QA-1136의 장면 — 합성 평가액 1,000만(현금 530만 + 현금성 ETF 47주 × 10만), 목표 A 10%·현금성 47%. 09:10:05에 A 20주만 사고 현금성은 그대로 둡니다. */
+    private void timedBuyBesideAKeptHolding() {
+        RealTradeFixtures.live(store, true, d("10000000"));
+        timedTargets(Map.of(A, 10.0, CASH_LIKE, 47.0), List.of(), List.of());
+        preflight("5300000", Map.of(CASH_LIKE, new String[]{"47", "100000"}), Map.of(A, "50000"));
+        run("09:10:05");
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
+    }
+
+    /** A 매수(T-1)의 토스 쪽 모습 — 미체결이면 미체결 목록에도 있고, 끝났으면 목록에서 빠집니다. */
+    private void tossOrderOfA(String status, String filled) {
+        CollectorTradeClient.BrokerOrder order = broker("T-1", A, "BUY", "DAY", status, "20", filled, clock.now, filled == null ? null : clock.now);
+        when(client.order("T-1")).thenReturn(Reply.of(order));
+        when(client.openOrders()).thenReturn(Reply.of(status.equals("PENDING") ? List.of(order) : List.of()));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1136 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1136: 매수가 미체결이라 토스가 현금을 잡고 있어도(상한가 × 20주 = 130만) 마무리가 줄어든 평가액으로 목표를 다시 세어 유지할 보유를 팔지 않음")
+    void timedFollowupKeepsHoldingsWhileABuyIsUnfilled() {
+        timedBuyBesideAKeptHolding();
+
+        tossOrderOfA("PENDING", null);
+        preflight("4000000", Map.of(CASH_LIKE, new String[]{"47", "100000"}), Map.of(A, "50000"));
+        run("09:10:40");
+        assertThat(sentSummaries()).as("현금성 ETF의 목표는 그대로 47주").containsExactly("BUY " + A + " DAY 20");
+
+        tossOrderOfA("FILLED", "20");
+        preflight("4300000", Map.of(CASH_LIKE, new String[]{"47", "100000"}, A, new String[]{"20", "50000"}), Map.of());
+        run("09:11:15");
+        run("09:11:50");
+        assertThat(sentSummaries()).as("체결된 뒤에도 더 보낼 것 없음").containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
+    @DisplayName("QA-1136: 토스가 미체결 매수에 현금을 잡지 않아도(매수 가능 금액 그대로) 되돌린 금액만큼 목표를 키워 더 사지 않음 — 묶음을 만들 때의 평가액이 상한")
+    void timedFollowupDoesNotGrowTargetsWhenCashIsNotHeld() {
+        timedBuyBesideAKeptHolding();
+
+        tossOrderOfA("PENDING", null);
+        run("09:10:40");
+        run("09:11:15");
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1136 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1136: 미체결 매수가 있는 주기는 보낼 것이 없어도 그날 마무리를 끝낸 것으로 치지 않음 — 그 매수가 취소로 끝나면 같은 창에서 시도 2가 나감")
+    void timedFollowupStaysOpenWhileABuyIsUnfilled() {
+        timedBuyBesideAKeptHolding();
+
+        tossOrderOfA("PENDING", null);
+        run("09:10:40");
+        tossOrderOfA("CANCELED", "0");
+        run("09:11:15");
+
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20", "BUY " + A + " DAY 20");
+        assertThat(store.recentOrders("KR", 10)).filteredOn(r -> r.symbol().equals(A)).extracting(OrderRow::attempt).containsExactlyInAnyOrder(1, 2);
+    }
+
+    @Test
+    @DisplayName("QA-1136: 미체결 매수 없이 평가액이 실제로 내려간 주기는 지금처럼 새 평가액으로 목표를 셈")
+    void timedFollowupStillFollowsARealDrop() {
+        timedBuyBesideAKeptHolding();
+
+        tossOrderOfA("FILLED", "20");
+        // A 20주가 체결된 뒤 현금 430만 → 300만(출금 등): 평가액 870만 → 현금성 목표 47% = 40주
+        preflight("3000000", Map.of(CASH_LIKE, new String[]{"47", "100000"}, A, new String[]{"20", "50000"}), Map.of());
+        run("09:10:40");
+        assertThat(sentSummaries()).contains("SELL " + CASH_LIKE + " DAY 7");
+    }
+
     // ------------------------------------------------------------------ 줄임 보이기(ADR 0028 덧붙임 2026-11-27 — 주문은 그대로)
     @Test
     @DisplayName("줄임 보이기: 매도 없이 현금이 모자라 줄여 낸 마무리 매수 — 주문은 예전 그대로 나가고, 창 요약 detail에 줄임 1과 순자산 대비 부족 %만 "
