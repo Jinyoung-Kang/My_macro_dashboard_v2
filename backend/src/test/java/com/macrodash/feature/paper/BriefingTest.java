@@ -189,6 +189,32 @@ class BriefingTest {
         assertThat(Briefing.userMessage("{\"a\":1}")).contains(Briefing.INPUT_START + "\n{\"a\":1}\n" + Briefing.INPUT_END);
     }
 
+    @org.junit.jupiter.api.Disabled("QA-1121 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1121 수집에 실패해 이어받은 카드는 이전 값으로 적는다 — 그 카드와 그 값에 걸린 조건에만 표시·시각이 붙고, 나머지 글은 그대로")
+    void carriedOverCardsAreMarked() {
+        ObjectNode stale = (ObjectNode) card("us10y", "미 10년", 5.125, 0.5);
+        stale.put("isStale", true).put("lastTs", "2026-11-11 05:59 KST (TradingView 수집 시각)");
+        ObjectNode fresh = (ObjectNode) card("sp500", "S&P 500", 6800.12, -1.23);
+        fresh.put("isStale", false).put("lastTs", "2026-11-13 05:59 KST");
+        JsonNode facts = MAPPER.valueToTree(Briefing.facts("US", SESSION, PREVIOUS, CLOSE, NOW, List.of(stale, fresh), books(), false));
+
+        assertThat(facts.get("macro").get(1).toString()).isEqualTo("{\"key\":\"us10y\",\"name\":\"미 10년\",\"price\":5.125,\"pct\":0.5,"
+                + "\"isStale\":true,\"lastTs\":\"2026-11-11 05:59 KST (TradingView 수집 시각)\"}");
+        assertThat(facts.get("macro").get(0).toString()).as("정상 카드의 모양은 그대로")
+                .isEqualTo("{\"key\":\"sp500\",\"name\":\"S&P 500\",\"price\":6800.12,\"pct\":-1.23}");
+        JsonNode conditions = facts.get("books").get(0).get("conditions");
+        assertThat(conditions.get(0).get("status").asString()).as("판정은 지금처럼 — 결정 패킷과 말이 달라지지 않게").isEqualTo(CarriedConditions.MET);
+        assertThat(conditions.get(0).get("isStale").asBoolean()).isTrue();
+        assertThat(conditions.get(1).has("isStale")).as("보유 종목 가격에 걸린 조건").isFalse();
+
+        String text = Briefing.message(facts, null, null);
+        assertThat(MarkdownV2Check.problems(text)).as(text).isEmpty();
+        assertThat(PaperTelegram.plain(text)).contains("\n• S&P 500 6,800 (-1.23%)\n")
+                .contains("\n• 미 10년 5.125 — 이전 값 · 2026-11-11 05:59 KST (TradingView 수집 시각)\n")
+                .contains("us10y > 5.1 — 충족(이전 값 5.125)").contains("[AAA] AAA < 100 — 미충족(지금 110)");
+    }
+
     private static ObjectNode opinion() {
         ObjectNode response = MAPPER.createObjectNode().put("schemaVersion", 1).put("headline", "금리가 지배한 하루.").put("reading", "해석이다.")
                 .put("accounts", "계좌 이야기다.").put("strategy", "의견이다.").put("caveats", "한계다.");

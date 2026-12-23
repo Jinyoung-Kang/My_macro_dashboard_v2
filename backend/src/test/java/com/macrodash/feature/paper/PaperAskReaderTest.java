@@ -410,6 +410,17 @@ class PaperAskReaderTest {
         assertThat(ask.briefingMessage("US")).contains("<b>보낸 글</b>");
     }
 
+    @org.junit.jupiter.api.Disabled("QA-1121 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1121 브리핑의 이어받은 시장 값은 문답 자료에서도 이전 값으로 적는다(등락률을 오늘 것처럼 적지 않음)")
+    void carriedOverMarketValuesAreMarked() {
+        when(briefings.latest("US")).thenReturn(Optional.of(new BriefingStore.Row("US", MON, "FACTS_ONLY", json("""
+                {"session":"2026-10-26","macro":[{"key":"us10y","name":"미 10년","price":4.612,"pct":0.8,"isStale":true,"lastTs":"2026-10-23 05:59 KST"},
+                  {"key":"vix","name":"가상지수","price":17.25,"pct":-3.4}]}"""), null, null, null, null, null, NOW, null)));
+        assertThat(ask.briefing("US")).singleElement().satisfies(s -> assertThat(s.body().toString())
+                .contains("미 10년 4.612 — 이전 값 · 2026-10-23 05:59 KST").doesNotContain("+0.8%").contains("가상지수 17.25 (전일 대비 -3.4%)"));
+    }
+
     @Test
     @DisplayName("해석을 만들지 못한 브리핑은 사실 하나뿐이고, 보낸 글이 없으면 빈 값이다")
     void factsOnlyBriefing() {

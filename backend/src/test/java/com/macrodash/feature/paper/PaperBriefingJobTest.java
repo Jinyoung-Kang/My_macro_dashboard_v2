@@ -268,6 +268,27 @@ class PaperBriefingJobTest {
         assertThat(aiCalls()).isEqualTo(1);
     }
 
+    @org.junit.jupiter.api.Disabled("QA-1121 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1121 시장 값 저장본이 세션 마감 전에 받은 것이면 참고에 수집 시각을 한 줄 적는다 — 마감 뒤 저장본이면 붙지 않음")
+    void saysWhenTheMarketValuesPredateTheClose() {
+        ObjectNode macro = MAPPER.createObjectNode();
+        macro.putArray("categories").addObject().putArray("items").addObject().put("key", "sp500").put("name", "S&P 500")
+                .put("price", 6800.0).put("pct", -1.2);
+        when(reader.readStored(Datasets.SNAP_MACRO_COLLECTED)).thenReturn(Optional.of(
+                new Snapshot(Datasets.SNAP_MACRO_COLLECTED, macro, "json", "ok", null, Instant.parse("2026-11-12T20:00:00Z"))));
+        enable(false);
+        assertThat(run(UsPaperMarket.INSTANCE, US_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+        assertThat(rows.get("US " + US_SESSION).facts().get("notes")).extracting(tools.jackson.databind.JsonNode::asString)
+                .containsExactly("시장 값은 마감 전에 받은 것(수집 " + com.macrodash.Kst.stamp(Instant.parse("2026-11-12T20:00:00Z")) + ")");
+
+        setUp();
+        rows.clear();
+        enable(false);
+        assertThat(run(UsPaperMarket.INSTANCE, US_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+        assertThat(rows.get("US " + US_SESSION).facts().get("notes")).isEmpty();
+    }
+
     @Test
     @DisplayName("한국: 15:30 마감 + 30분(16:00 KST)에 한국 봇으로 — 장부가 그 세션을 아직 처리하지 않아(밤 처리) 그 참고가 실리고, 미국 스위치와 따로 켠다")
     void koreaUsesItsOwnSwitchAndBot() {
