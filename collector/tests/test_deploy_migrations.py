@@ -30,6 +30,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 # 서버 덧붙임 — 머리말에 손 배포 명령이 있는 파일(Vultr 서버 ADR 0023)
@@ -85,6 +86,18 @@ def test_QA107_서버_덧붙임_머리말의_손_배포도_up_뒤에_스키마�
     # 수집기가 막 다시 만들어진 직후에는 exec가 실패할 수 있어 make migrate처럼 기다렸다 다시 시도합니다.
     schema_line = next(line for line in commands[up:].splitlines() if "init_schema" in line)
     assert "sleep" in schema_line, f"{overlay}: 스키마 적용에 재시도가 없습니다"
+
+
+@pytest.mark.parametrize("overlay", OVERLAYS)
+def test_QA_1142_서버_덧붙임_머리말의_손_배포는_직접_빌드하는_이미지를_모두_빌드한다(overlay):
+    """caddy를 직접 빌드하게 된 뒤(ADR 0053 기록 2026-12-16)에도 머리말의 손 배포에는 없어, 앞단의 OS 패키지가 갱신되지 않았습니다."""
+    built = set()
+    for name in ("docker-compose.yml", overlay):
+        services = yaml.safe_load((ROOT / name).read_text(encoding="utf-8"))["services"]
+        built |= {service for service, spec in services.items() if spec and "build" in spec}
+    commands = re.sub(r"\\\n#\s*", "", _header_commands(overlay))      # 이어지는 줄을 한 줄로
+    parts = [part for line in commands.splitlines() for part in line.split("   # ")[0].split("&&")]
+    assert {part.split()[-1] for part in parts if "docker compose build" in part} == built
 
 
 def test_QA107_docker_compose_머리말의_실행_안내는_make_up():
