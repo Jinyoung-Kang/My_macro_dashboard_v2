@@ -377,8 +377,10 @@ head_full="$(git rev-parse HEAD 2>/dev/null || true)"
 head_short="$(git rev-parse --short HEAD 2>/dev/null || echo '?')"
 deployed=""
 [ ! -f "$BACKUP_DIR/.last-deploy-ok" ] || read -r _ _ deployed _ < "$BACKUP_DIR/.last-deploy-ok" || true
+deployed_label="기록 없음"
+[ -z "$deployed" ] || deployed_label="main@${deployed:0:8}"
 if [ -z "$head_full" ] || [ "$deployed" != "$head_full" ]; then
-    checks+=("서버 폴더의 판(main@$head_short)이 마지막으로 끝까지 배포한 판(${deployed:+main@${deployed:0:8}}${deployed:-기록 없음})과 다름 — 날짜를 정한 변경이 저절로 나가지 않게 다시 빌드하지 않음")
+    checks+=("서버 폴더의 판(main@$head_short)이 마지막으로 끝까지 배포한 판($deployed_label)과 다름 — 날짜를 정한 변경이 저절로 나가지 않게 다시 빌드하지 않음")
 elif [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || [ "$(git symbolic-ref -q --short HEAD || true)" != main ]; then
     checks+=("서버 폴더에 고친 파일이 있거나 main이 아님(git status)")
 else
