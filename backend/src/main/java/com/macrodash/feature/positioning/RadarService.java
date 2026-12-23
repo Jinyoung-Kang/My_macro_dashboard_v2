@@ -148,11 +148,9 @@ public class RadarService {
         out.put("intervalType", intervalType);
         out.put("readMode", store.readMode().name().toLowerCase());
 
-        // 과거 날짜나 기본 조합이 아닌 조회는 저장본이 없을 수 있습니다.
-        // store_only 모드가 아니면 수집기에 직접 물어봅니다.
-        boolean custom = targetDate != null
-                || !MARKETS.get(0).equals(market)
-                || topN != 30;
+        // 저장본은 시장·투자주체·방향·기간마다 하나이고 날짜 없는 상위 30만 담습니다 — 과거 날짜나 다른 종목 수를 물으면 맞는 저장본이
+        // 없어 읽지 않습니다. 시장은 저장본 이름에 있으므로 KOSDAQ도 저장본을 봅니다(QA-1126).
+        boolean custom = targetDate != null || topN != 30;
 
         // 스케줄 조합의 저장본이 있으면 **기다리지 않습니다.** 오래됐으면 StoreReader가 수집기에
         // 비동기로 요청하고 저장본을 돌려줍니다("화면은 수집을 기다리지 않습니다").
@@ -194,7 +192,7 @@ public class RadarService {
             return out;
         }
 
-        // 스케줄 조합의 저장본이 없을 때와, 스케줄 밖 조회(과거 날짜·다른 시장·다른 topN·스케줄러가 안 받는 투자주체·방향·기간)는 지금 받습니다.
+        // 스케줄 조합의 저장본이 없을 때와, 스케줄 밖 조회(과거 날짜·KOSDAQ·다른 topN·스케줄러가 안 받는 투자주체·방향·기간)는 지금 받습니다.
         Optional<JsonNode> live = collector.liveRadar(
                 market, investor, tradeType, topN, intervalType, targetDate);
 

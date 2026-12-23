@@ -183,7 +183,6 @@ class RadarServiceNonBlockingTest {
         verify(collector, never()).liveRadar(anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyInt(), anyString(), org.mockito.ArgumentMatchers.any());
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1126 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1126: KOSDAQ도 지금 받기가 비면 저장본으로 돌아가고, store_only 모드에서는 저장본을 읽는다")
     void kosdaqFallsBackToItsSnapshot() throws Exception {
