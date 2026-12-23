@@ -6,8 +6,8 @@ SEC EDGAR 13F-HR 공시 수집.
 - SEC는 연락처가 포함된 User-Agent를 요구하고(미준수 시 403), 초당 요청
   한도가 있습니다. 한도는 app/http.sec_rate_limit() 토큰 버킷이 전역으로
   지키므로 기관을 병렬 처리해도 합계 한도를 넘지 않습니다.
-- 2023년 이전 공시는 금액 단위가 천 달러입니다. 합계가 $100M 미만이면
-  천 달러 단위로 보고 1000을 곱합니다(구버전과 동일한 보정).
+- 금액 단위는 공시마다 다릅니다(2023-01-03 제출분부터 달러, 그 전은 천 달러 — 그 뒤에도
+  천 달러로 낸 기관이 있음). 총액이 아니라 1주당 값으로 가려 천 달러면 1000을 곱합니다(QA-1116).
 - CUSIP은 숫자로만 이루어진 경우가 많습니다(예: 037833100). 반드시
   **문자열**로 다룹니다. 숫자로 바꾸면 앞자리 0이 사라집니다.
 """
@@ -19,6 +19,7 @@ import re
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime
+from statistics import median
 
 from bs4 import BeautifulSoup
 
@@ -372,6 +373,23 @@ def _carried_over(kept: dict | None, filing_date: str, previous: list[dict], qua
 UNUSABLE_FILING: dict = {"unusable": True}
 
 
+# SEC가 13F 평가액의 단위를 천 달러에서 달러로 바꾼 날(이날 제출분부터).
+_DOLLAR_UNITS_FROM = "2023-01-03"
+
+
+def _in_thousands(holdings: list[dict], filing_date: str) -> bool:
+    """
+    평가액이 천 달러 단위인지 — 1주당 값(평가액 ÷ 주식 수)의 중앙값이 1보다 작으면 천 달러입니다(QA-1116).
+
+    총액으로 가리면 달러로 낸 작은 기관과 천 달러로 낸 큰 기관이 뒤바뀌고, 제출일로 가리면 2023년 1월 뒤에도 천 달러로 낸
+    기관에서 틀립니다. 주식 수를 아는 행이 없을 때만 제출일로 봅니다.
+    """
+    per_share = [h["value"] / h["shares"] for h in holdings if h["shares"]]
+    if not per_share:
+        return filing_date < _DOLLAR_UNITS_FROM
+    return median(per_share) < 1.0
+
+
 def _collect_one_filing(session, filing_date: str, doc_url: str) -> dict | None:
     """
     공시 하나의 보유 목록. 네트워크 실패는 None(일시 실패 — 이어받거나 기관을 실패로),
@@ -403,13 +421,10 @@ def _collect_one_filing(session, filing_date: str, doc_url: str) -> dict | None:
     if not holdings:
         return UNUSABLE_FILING
 
-    total = sum(h["value"] for h in holdings)
-
-    # 2023년 이전 공시는 천 달러 단위입니다.
-    if 0 < total < 100_000_000:
+    if _in_thousands(holdings, filing_date):
         for holding in holdings:
             holding["value"] *= 1000.0
-        total *= 1000.0
+    total = sum(h["value"] for h in holdings)
 
     for holding in holdings:
         holding["weight"] = (holding["value"] / total * 100.0) if total > 0 else 0.0

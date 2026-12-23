@@ -228,7 +228,6 @@ def _info_xml(*rows: tuple) -> bytes:
     return f'<?xml version="1.0"?><informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">{body}</informationTable>'.encode()
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1116 재현 — 금액 단위를 총액으로 가림")
 @pytest.mark.parametrize("filed, rows, total", [
     # 달러로 낸 작은 기관(1주당 100~200달러) — 그대로. 풋 행은 보유도 단위 판정의 재료도 아님.
     ("2025-11-03", [("A", 23_138_076, 125_000), ("B", 20_000_000, 100_000), ("C", 25_000_000, 300_000), ("PUT", 900_000_000, 5_000_000, "SH", "Put")],
@@ -246,6 +245,17 @@ def test_QA_1116_금액_단위는_총액이_아니라_1주당_값으로_가린�
     assert quarter["totalValue"] == total
     assert sum(h["value"] for h in quarter["holdings"]) == total
     assert sum(h["weight"] for h in quarter["holdings"]) == pytest.approx(100.0)
+
+
+@pytest.mark.parametrize("filed, factor", [("2022-11-14", 1000), ("2023-01-02", 1000), ("2023-01-03", 1), ("2025-11-03", 1)])
+def test_주식_수를_아는_행이_없으면_제출일로_금액_단위를_가린다(monkeypatch, filed, factor):
+    """채권(PRN)뿐인 공시는 1주당 값이 없습니다 — SEC가 달러로 바꾼 2023-01-03을 경계로 봅니다."""
+    monkeypatch.setattr(sec13f, "sec_rate_limit", lambda: None)
+    xml = _info_xml(("NOTE", 50_000_000, 40_000_000, "PRN"))
+
+    quarter = sec13f._collect_one_filing(_FilingSession(xml), filed, "https://www.sec.gov/x-index.htm")
+
+    assert quarter["totalValue"] == 50_000_000 * factor
 
 
 # ---------------------------------------------------------------- 모의 매매 트랙레코드(30분기) 인자
