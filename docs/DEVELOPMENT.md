@@ -895,7 +895,7 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
 3. `deploy.sh --no-fetch` — 코드를 받지 않고(날짜를 정해 배포하기로 한 main의 변경이 저절로 나가지 않게) 다시 빌드·기동, 이미지 안 OS 패키지 층은 `OS_PKG_REFRESH=<그날 날짜>`로 새로.
 4. Tailscale — 보류가 있으면 따로 올리고, 올릴 것이 없어도 넷을 봅니다: `tailscaled` 동작 · tailnet `Running` · `tailscale serve`의 `127.0.0.1:8201` 줄 · 이름 조회(`/etc/resolv.conf`가
    `100.100.100.100`이 아님). 어긋나면 위 '재부팅 뒤 확인'의 복구(`sudo bash scripts/vultr/tailscale-up.sh` + 앱 컨테이너 재시작)를 **한 번만** 하고 다시 보며, 그래도 어긋나면
-   **재부팅하지 않고** 멈춥니다. 로그아웃·재가입·키·방화벽으로는 고치지 않습니다.
+   **재부팅하지 않고** 멈춥니다. 올림이 실패했으면 넷이 맞아도 재부팅하지 않고 멈춥니다. 로그아웃·재가입·키·방화벽으로는 고치지 않습니다.
 5. 재부팅 — `/var/run/reboot-required`가 있거나 needrestart가 새 커널·재시작이 필요한 서비스를 말할 때만. 표시 파일(`backups/.maintenance-reboot`)을 남기고 재부팅하면 `@reboot` cron이
    `--after-reboot`로 6·7을 마저 합니다(표시가 2시간보다 오래됐으면 지우고 아무것도 하지 않음).
 6. 확인 — Tailscale 넷(재부팅 뒤 이름 조회가 깨졌으면 같은 복구 한 번 — 2026-11-12 장애 꼴)·컨테이너 모두 동작·건강·백엔드 `/api/health`·스키마 번호·`reboot-check.sh --summary`.

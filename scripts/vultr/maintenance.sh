@@ -17,7 +17,8 @@
 #   4 Tailscale — 보류가 있으면 다른 것을 다 올린 뒤·재부팅 앞에 따로 올림. 그다음 확인 넷(tailscaled 동작·tailnet 연결 Running·serve의
 #     https:443 → 127.0.0.1:8201 줄·이름 조회와 /etc/resolv.conf가 Tailscale 리졸버가 아님). 어긋나면 복구 한 번(sudo bash
 #     scripts/vultr/tailscale-up.sh — 이미 tailnet에 있으면 키를 읽지 않음, stdin은 /dev/null — + 앱 컨테이너 재시작) 뒤 다시 확인,
-#     그래도 어긋나면 멈춤(재부팅하지 않음). 로그아웃·재가입·키·방화벽으로는 고치지 않습니다.
+#     그래도 어긋나면 멈춤(재부팅하지 않음). 올림이 실패했으면 확인 넷이 맞아도 멈춤(재부팅하지 않음 — 옛 프로그램이 돌고 있어 확인은
+#     통과함, QA-1139). 로그아웃·재가입·키·방화벽으로는 고치지 않습니다.
 #   5 재부팅 — /var/run/reboot-required가 있거나 needrestart(-b)가 커널·서비스 재시작을 말할 때만. 표시 파일(backups/.maintenance-reboot)을
 #     남기고 재부팅하면 @reboot cron이 --after-reboot로 6·7을 마저 합니다(표시가 2시간보다 오래됐으면 무시 — 손으로 한 재부팅에서 돌지 않게).
 #   6 확인 — Tailscale 넷(이름 조회 포함 — 재부팅 뒤 어긋나면 같은 복구 한 번)·컨테이너 모두 동작·건강·백엔드 /api/health·스키마 번호·
@@ -469,14 +470,19 @@ step "✓ 3 이미지: 다시 빌드·기동(main@$head_short 그대로, OS 패�
 
 # ---------------------------------------------------------------- 4) Tailscale(따로 — 다른 것을 다 올린 뒤, 재부팅 앞)
 recovered=""
+ts_failed=""
 ts_did="올릴 것 없음"
 if [ -n "$(pick "$(upgradable_names)" tailscale)" ]; then
     log "4 Tailscale 올림"
     guard_ok || fail_stop "✗ 4 Tailscale: 실제 매매 가드에 걸림" "한국 거래 창이 지난 뒤 손으로 다시 실행"
-    sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -q --only-upgrade \
-        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold tailscale ||
-        log "경고: Tailscale 올림이 0이 아닌 값으로 끝났습니다 — 확인 넷으로 판정합니다."
     ts_did="올림"
+    if ! sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -q --only-upgrade \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold tailscale; then
+        # 접속 통로라서 바로 멈추지 않습니다 — 확인 넷과 복구 한 번은 하고 나서 멈춥니다.
+        log "경고: Tailscale 올림이 0이 아닌 값으로 끝났습니다 — 확인 넷을 본 뒤 멈춥니다."
+        ts_did="올림 실패"
+        ts_failed=1
+    fi
 fi
 if ! ts_out="$(ts_check_wait 6)"; then
     log "Tailscale 확인이 어긋남: $ts_out"
@@ -489,6 +495,10 @@ if ! ts_out="$(ts_check_wait 6)"; then
             "확인${NL}sudo tailscale status && sudo tailscale serve status && getent hosts api.telegram.org && cat /etc/resolv.conf" \
             "DEVELOPMENT §7 '재부팅 뒤 확인'과 ADR 0023 개정 2026-11-12(QA-415)를 따라 손으로 고침"
 fi
+[ -z "$ts_failed" ] ||
+    fail_stop "✗ 4 Tailscale: 올림 실패, 확인 넷은 통과${recovered:+(복구 한 번 씀)} — 재부팅하지 않음" \
+        "원인 보기${NL}cd ~/My_macro_dashboard_v2 && tail -n 80 ${log_file#"$PROJECT_ROOT"/}" \
+        "고치고 다시 올리기(올리는 동안 Tailscale SSH가 끊김 — 비상용 셸에서)${NL}sudo dpkg --configure -a${NL}sudo apt-get install --only-upgrade tailscale"
 step "✓ 4 Tailscale: ${ts_did}, 확인 넷 통과${recovered:+(복구 한 번 씀)}"
 
 # ---------------------------------------------------------------- 5) 재부팅(필요할 때만)
