@@ -66,7 +66,8 @@ public class SearchArticleService {
     private final StoreReader store;
     private final InfoTranslator translator;
     private final Clock clock;
-    /** 사용자 번호 → 지난 {@link #WINDOW} 안에 수집기가 새로 줄에 넣은 시각(수집기에 가 있는 요청이 잡은 자리 포함). */
+    /** 사용자 번호 → 지난 {@link #WINDOW} 안에 수집기가 새로 줄에 넣은 시각(수집기에 가 있는 요청이 잡은 자리 포함). 남은 분은 잠금 밖에서
+     * 세므로({@link #minutesUntilSlot}) 목록은 제자리에서 고치지 않고 늘 새 목록으로 바꿉니다(QA-1128). 시험이 봅니다. */
     final Map<Long, List<Instant>> started = new ConcurrentHashMap<>();
     /** 지금 번역하는 꼬리표 — 같은 글을 두 번 사지 않게. */
     private final Set<String> translating = ConcurrentHashMap.newKeySet();
@@ -210,13 +211,13 @@ public class SearchArticleService {
         Instant cutoff = now.minus(WINDOW);
         boolean[] reserved = new boolean[1];
         started.compute(userId, (id, times) -> {
-            List<Instant> kept = times == null ? new ArrayList<>() : times;
+            List<Instant> kept = times == null ? new ArrayList<>() : new ArrayList<>(times);
             kept.removeIf(at -> !at.isAfter(cutoff));
             if (kept.size() < PER_HOUR) {
                 kept.add(now);
                 reserved[0] = true;
             }
-            return kept.isEmpty() ? null : kept;
+            return kept.isEmpty() ? null : List.copyOf(kept);
         });
         return reserved[0];
     }
@@ -228,16 +229,17 @@ public class SearchArticleService {
         }
         if (reserved) {
             started.computeIfPresent(user.id(), (id, times) -> {
-                times.remove(at);
-                return times.isEmpty() ? null : times;
+                List<Instant> kept = new ArrayList<>(times);
+                kept.remove(at);
+                return kept.isEmpty() ? null : List.copyOf(kept);
             });
             return;
         }
         log.warn("정보 검색 본문 보기: start=false로 불렀는데 수집기가 새로 줄에 넣었다고 답했습니다");
         started.compute(user.id(), (id, times) -> {
-            List<Instant> kept = times == null ? new ArrayList<>() : times;
+            List<Instant> kept = times == null ? new ArrayList<>() : new ArrayList<>(times);
             kept.add(at);
-            return kept;
+            return List.copyOf(kept);
         });
     }
 

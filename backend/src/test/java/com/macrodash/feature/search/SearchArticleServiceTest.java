@@ -289,7 +289,6 @@ class SearchArticleServiceTest {
         }
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1128 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1128: 한도 목록은 제자리에서 고치지 않는다 — 잠금 밖에서 남은 분을 세는 동안 다른 요청이 자리를 잡거나 돌려주어도 그대로")
     void hourlyListsAreNeverChangedInPlace() {
