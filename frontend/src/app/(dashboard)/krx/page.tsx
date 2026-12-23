@@ -135,7 +135,7 @@ export default function KrxPage() {
 
       <Panel
         title="한국판 COT OI Index" source={SOURCES.krxDerived}
-        subtitle="최근 20거래일 미결제약정 범위 내 위치(0~100). 100에 가까울수록 포지션이 역사적 최대 수준입니다."
+        subtitle="최근 20거래일 미결제약정 범위 내 위치(0~100). 100에 가까울수록 포지션이 역사적 최대 수준입니다. 같은 월물 기준이라, 만기 뒤 10거래일이 쌓이기 전에는 비워 둡니다."
       >
         <LineSeries
           data={rows.map((row) => ({ date: row.date, value: row.cotOiIndex }))}

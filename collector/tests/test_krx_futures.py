@@ -78,14 +78,17 @@ def test_reported_value_is_kept_for_cross_checking():
 
 
 def test_cot_oi_index_is_percentile_within_window():
-    rows = _rows(1000.0, 1005.0, 1010.0, open_interest=[100.0, 200.0, 300.0])
-    krx._derive_series(rows)
+    rising = _rows(*[1000.0] * 10, open_interest=[100.0 * (day + 1) for day in range(10)])
+    falling = _rows(*[1000.0] * 10, open_interest=[100.0 * (10 - day) for day in range(10)])
+    short = _rows(1000.0, 1005.0, 1010.0, open_interest=[100.0, 200.0, 300.0])
+    for rows in (rising, falling, short):
+        krx._derive_series(rows)
 
-    assert rows[0]["cotOiIndex"] == pytest.approx(0.0)
-    assert rows[2]["cotOiIndex"] == pytest.approx(100.0)
+    assert rising[-1]["cotOiIndex"] == pytest.approx(100.0)
+    assert falling[-1]["cotOiIndex"] == pytest.approx(0.0)
+    assert [row["cotOiIndex"] for row in short] == [None] * 3      # 표본이 모자라면 값을 내지 않음(QA-1119)
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1119 재현 — 최근 20일 창에 앞 월물의 OI가 섞임")
 def test_QA_1119_COT_OI_Index는_같은_월물의_값만으로_매기고_10거래일이_쌓이기_전에는_비운다():
     """만기로 근월물이 바뀌면 OI의 크기가 통째로 달라집니다 — 앞 월물의 범위로 새 월물의 자리를 매기지 않습니다."""
     before = [150_000.0 + 1_000 * day for day in range(15)]

@@ -286,6 +286,11 @@ def _contract_changed(previous: dict, row: dict) -> bool:
     return bool(before) and bool(now) and before != now
 
 
+# 한국판 COT OI Index가 보는 거래일 수와, 값을 내기 전에 쌓여야 하는 같은 월물의 거래일 수.
+COT_OI_WINDOW = 20
+COT_OI_MIN_DAYS = 10
+
+
 def _derive_series(rows: list[dict]) -> None:
     """등락률·OI 증감·국면·COT OI Index를 계산해 rows를 갱신합니다."""
     for index, row in enumerate(rows):
@@ -327,15 +332,17 @@ def _derive_series(rows: list[dict]) -> None:
             len(big),
         )
 
-    # 한국판 선물 COT Index (최근 20일 OI 범위 내 백분위)
-    window = min(20, len(rows))
+    # 한국판 선물 COT Index (같은 월물이 이어진 최근 20일의 OI 범위 내 백분위). 만기로 월물이 바뀌면 OI의 크기가 통째로
+    # 달라지므로 앞 월물의 값은 넣지 않고, 값이 충분히 쌓이기 전에는 비워 둡니다(QA-1119).
+    contract_start = 0
     for index, row in enumerate(rows):
-        start = max(0, index - window + 1)
+        if index and _contract_changed(rows[index - 1], row):
+            contract_start = index
         segment = [
-            r["openInterest"] for r in rows[start: index + 1]
+            r["openInterest"] for r in rows[max(contract_start, index - COT_OI_WINDOW + 1): index + 1]
             if r["openInterest"] is not None
         ]
-        if not segment or row["openInterest"] is None:
+        if len(segment) < COT_OI_MIN_DAYS or row["openInterest"] is None:
             row["cotOiIndex"] = None
             continue
         low, high = min(segment), max(segment)
