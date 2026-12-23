@@ -443,7 +443,6 @@ class IntradaySchedulerTest {
     // ------------------------------------------------------------------ 마감 전 판단을 막은 앞 판단(QA-1133)
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1133 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1133: 끝난 판단과 20분 간격을 두면 받는 끝(한국 14:50·미국 15:30)을 넘는 때는 마감 전 고정 시각을 채운 것으로 셈 — 한국 14:31~·미국 15:11~. "
             + "간격을 두고도 들어갈 수 있는 판단(14:30·15:10)과 아직 부르지 않은 예약·닫힌 행은 채우지 않음(두 시각 판·마감 전만의 판 모두)")
     void closeFixedTimeIsServedWhenTheGapLeavesNoTime() {
@@ -487,7 +486,6 @@ class IntradaySchedulerTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1133 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1133: 앞 판단 때문에 마감 전 판단을 넣지 못한 까닭을 계좌·세션마다 한 번 작업 기록에 남긴다 — 그 판단이 끝난 다음 주기에, 호출이 길어져 받는 범위가 "
             + "끝난 뒤라도(마감 전 시각 + 30분까지). 끈 계좌에는 남기지 않음")
     void recordsWhyTheCloseJudgmentWasNotAdded() {

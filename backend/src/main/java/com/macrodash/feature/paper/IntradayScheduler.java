@@ -196,6 +196,9 @@ final class IntradayScheduler {
     private final Map<String, String> eventSnapshotSeen = new HashMap<>();
     /** '계좌|사건 열쇠' — 이 세션에 이미 쓴 사건(행의 trigger가 뒤 예약에 덮여도 다시 쏘지 않게). 재기동하면 행의 trigger로만 셈. */
     private final Set<String> eventsUsed = new HashSet<>();
+    /** 마감 전 판단을 넣지 못한 까닭을 적은 세션(바뀌면 아래를 비움)과 계좌 — 계좌·세션마다 한 줄. 재기동하면 한 줄 더 남을 수 있음. */
+    private LocalDate closeNoteSession;
+    private final Set<String> closeNoted = new HashSet<>();
 
     IntradayScheduler(PaperStore store, PaperLedgerService ledger, ObjectMapper mapper) {
         this.store = store;
@@ -376,7 +379,7 @@ final class IntradayScheduler {
         if (now.isAfter(g.plus(FIXED_GRACE))) {
             return null;
         }
-        if (rows.stream().anyMatch(p -> PaperBooks.CHECKPOINT_PLANNED.equals(p.status())) || fixedServed(rows, session, calendar, times, index)) {
+        if (rows.stream().anyMatch(p -> PaperBooks.CHECKPOINT_PLANNED.equals(p.status())) || fixedServed(rows, session, calendar, korea, times, index)) {
             return null;
         }
         if (nextSlot(rows) > Math.min(max, RuleBookService.INTRADAY_MAX)) {
@@ -401,8 +404,31 @@ final class IntradayScheduler {
         return new Fixed(at.atZone(calendar.zone()).toLocalTime(), index, closeOnly);
     }
 
+    /**
+     * 그 고정 시각을 이미 채웠는가 — 그 시각대에 판단 행이 있거나({@link #inFixedSlot}), 마지막 고정 시각이면 끝난 앞 판단 때문에 넣을 자리가 없는
+     * 경우({@link #closeBlocker} — QA-1133: 그 판단을 마감 전 판단으로 침)도 채운 것입니다.
+     */
+    private static boolean fixedServed(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, boolean korea, List<Instant> times,
+                                       int index) {
+        return inFixedSlot(rows, session, calendar, times, index)
+                || index == times.size() - 1 && closeBlocker(rows, session, calendar, korea, times.get(index)) != null;
+    }
+
+    /**
+     * 마감 전 고정 판단({@code close})의 시각대 앞에 끝났는데 {@link IntradayRequest#MIN_GAP}을 두면 받는 범위의 끝을 넘게 만드는 판단 — 없으면 null.
+     * 보통 날 한국 14:31 ~ 14:47, 미국 15:11 ~ 15:17에 끝난 판단입니다(손으로 당긴 판단이나 사건 판단).
+     */
+    private static IntradayPlan closeBlocker(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, boolean korea, Instant close) {
+        Instant from = close.minus(FIXED_LEAD);
+        Instant latest = IntradayRequest.window(session, calendar, korea).last().minus(IntradayRequest.MIN_GAP);
+        return rows.stream().filter(IntradayPlanner::finished).filter(p -> {
+            Instant at = FreeTiming.at(session, p.atLocal(), calendar);
+            return at.isAfter(latest) && at.isBefore(from);
+        }).max(Comparator.comparing(IntradayPlan::atLocal)).orElse(null);
+    }
+
     /** 그 고정 시각의 시각대(G − {@link #FIXED_LEAD} ~ 다음 고정 시각의 그 시각 전)에 판단 행이 이미 있는가(닫힌 SUPERSEDED 행은 빼고). */
-    private static boolean fixedServed(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, List<Instant> times, int index) {
+    private static boolean inFixedSlot(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, List<Instant> times, int index) {
         Instant from = times.get(index).minus(FIXED_LEAD);
         Instant until = index + 1 < times.size() ? times.get(index + 1).minus(FIXED_LEAD) : null;
         return rows.stream().filter(p -> !PaperBooks.INTRADAY_SUPERSEDED.equals(p.status()))
@@ -411,8 +437,8 @@ final class IntradayScheduler {
     }
 
     /**
-     * 아직 남은 고정 판단 수 — 사건이 그 몫의 순번을 쓰지 않게 남겨 둘 수입니다. {@link #FIXED_GRACE}를 넘겨 놓친 시각과 그 시각대에 판단 행이 이미
-     * 있는 시각은 세지 않습니다.
+     * 아직 남은 고정 판단 수 — 사건이 그 몫의 순번을 쓰지 않게 남겨 둘 수입니다. {@link #FIXED_GRACE}를 넘겨 놓친 시각과 이미 채운 시각
+     * ({@link #fixedServed})은 세지 않습니다.
      */
     static int fixedPending(List<IntradayPlan> rows, LocalDate session, TradingCalendar calendar, boolean korea, Instant now) {
         return fixedPending(rows, session, calendar, korea, now, false);
@@ -427,7 +453,7 @@ final class IntradayScheduler {
             if (now.isAfter(times.get(i).plus(FIXED_GRACE))) {
                 continue;
             }
-            if (!fixedServed(rows, session, calendar, times, i)) {
+            if (!fixedServed(rows, session, calendar, korea, times, i)) {
                 pending++;
             }
         }
@@ -555,12 +581,13 @@ final class IntradayScheduler {
 
     /**
      * 보장 한 번(클래스 설명) — 그 시장 Claude 계좌마다 조건을 보고 맞으면 보장 행을 넣습니다. 보장 시각 전·받는 범위 뒤·거래일이 아닌 날(달력이 그 해를
-     * 모르는 날 포함)에는 계획 행도 읽지 않습니다. 쓰기는 장부 잠금 안 한 트랜잭션이고 그 안에서 계좌 상태·행을 다시 읽어 판정합니다(운영자 당김·결정과
+     * 모르는 날 포함)에는 계획 행도 읽지 않습니다(고정 일정 판의 까닭 남기기 — {@link #noteCloseTaken} — 만 받는 범위 뒤에도 잠깐 읽음). 쓰기는 장부 잠금 안 한 트랜잭션이고 그 안에서 계좌 상태·행을 다시 읽어 판정합니다(운영자 당김·결정과
      * 겹쳐도 한 번).
      *
      * @param row  그 실행의 설정 행(없으면 아무것도 하지 않음)
      * @param gate 부를 때 막힐 까닭을 보는 문(작업이 줌)
-     * @return 넣은 행 '계좌 세션 #순번' → 'PLANNED GUARANTEE HH:MM ET|KST'
+     * @return 넣은 행 '계좌 세션 #순번' → 'PLANNED GUARANTEE HH:MM ET|KST', 앞 판단 때문에 마감 전 고정 판단을 넣지 못한 계좌 '계좌 세션 마감 전' →
+     *         'SUPPRESSED 마감 전 판단 — …'
      */
     Map<String, String> guarantee(List<String> books, SettingsRow row, TradingCalendar calendar, boolean korea, Instant now, Gate gate) {
         Map<String, String> out = new LinkedHashMap<>();
@@ -570,7 +597,7 @@ final class IntradayScheduler {
         LocalDate session = now.atZone(calendar.zone()).toLocalDate();
         Instant g;
         Instant last;
-        Instant firstFixed;
+        List<Instant> times;
         // 고정 시각 고르기(ADR 0039 덧붙임 — 시장마다 하나의 설정): 마감 전 한 시각만이면 그 시각이 첫 고정 시각.
         boolean closeOnly = IntradayFixedTimes.closeOnly(row.body(), korea);
         try {
@@ -579,15 +606,18 @@ final class IntradayScheduler {
             }
             g = guaranteeAt(session, calendar, korea);
             last = IntradayRequest.window(session, calendar, korea).last();
-            firstFixed = fixedTimes(session, calendar, korea, closeOnly).get(0).minus(FIXED_LEAD);
+            times = fixedTimes(session, calendar, korea, closeOnly);
         } catch (CalendarUnavailableException e) {
             return out;   // 그 해 공휴일을 모름 — 장중 판단 작업·결정도 그 세션을 부르지 않음
         }
+        IntradayPolicy policy = IntradayPolicy.from(row.body());
+        FreeTimingSettings free = FreeTimingSettings.from(row.body());
+        List<String> fixedBooks = books.stream().filter(code -> policy.fixed(code) && free.on(code) && free.intradayMax(code) >= 1).toList();
+        noteCloseTaken(out, fixedBooks, session, calendar, korea, times, last, now);
         if (now.isAfter(last)) {
             return out;
         }
-        IntradayPolicy policy = IntradayPolicy.from(row.body());
-        FreeTimingSettings free = FreeTimingSettings.from(row.body());
+        Instant firstFixed = times.get(0).minus(FIXED_LEAD);
         String zone = korea ? " KST" : " ET";
         for (String code : books) {
             // 고정 일정 판(ADR 0039)의 계좌는 보장 1회 대신 고정 두 시각을 같은 길로 넣습니다(끈 계좌는 아래 보장 규칙 그대로).
@@ -634,6 +664,37 @@ final class IntradayScheduler {
             }
         }
         return out;
+    }
+
+    /**
+     * 끝난 앞 판단 때문에 마감 전 고정 판단을 넣지 못한 계좌의 까닭 한 줄({@link #closeBlocker} — QA-1133). 넣지 않는 것은 전과 같고, 작업 기록에 아무것도
+     * 남지 않던 것을 남깁니다. 그 판단의 호출이 길어져 받는 범위가 끝난 뒤에야 다음 주기가 도는 날이 있어 마감 전 시각 + {@link #FIXED_GRACE}까지 봅니다.
+     */
+    private void noteCloseTaken(Map<String, String> out, List<String> books, LocalDate session, TradingCalendar calendar, boolean korea,
+                                List<Instant> times, Instant last, Instant now) {
+        int index = times.size() - 1;
+        Instant close = times.get(index);
+        if (now.isBefore(last.minus(IntradayRequest.MIN_GAP)) || now.isAfter(close.plus(FIXED_GRACE))) {
+            return;
+        }
+        if (!session.equals(closeNoteSession)) {
+            closeNoteSession = session;
+            closeNoted.clear();
+        }
+        String zone = korea ? " KST" : " ET";
+        for (String code : books) {
+            if (closeNoted.contains(code)) {
+                continue;
+            }
+            List<IntradayPlan> rows = store.intradayPlans(code, session);
+            IntradayPlan taken = inFixedSlot(rows, session, calendar, times, index) ? null : closeBlocker(rows, session, calendar, korea, close);
+            if (taken != null) {
+                closeNoted.add(code);
+                out.put(code + " " + session + " 마감 전", "SUPPRESSED 마감 전 판단 — " + FreeTiming.label(taken.atLocal()) + zone + " 판단(#" + taken.slot()
+                        + " " + taken.status() + ")과 " + IntradayRequest.MIN_GAP.toMinutes() + "분 간격을 두면 받는 끝 "
+                        + FreeTiming.label(last.atZone(calendar.zone()).toLocalTime()) + zone + "를 넘음");
+            }
+        }
     }
 
     // ------------------------------------------------------------------ 사건(ADR 0031 결정 7 — 단순판, 통합 검토 R10)
