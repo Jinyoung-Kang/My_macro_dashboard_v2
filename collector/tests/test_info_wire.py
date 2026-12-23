@@ -4,7 +4,7 @@ tests/test_info_wire.py
 
 고정하는 규칙
   1. 제목 앞의 출처 꼬리표("FinancialJuice:")를 떼고, 제목·링크·시각만 넣습니다(kind headline, 본문 없음 — 없는 본문을 만들지 않음).
-  2. 이미 받은 줄은 다시 넣지 않고, 이틀보다 오래된 줄은 넣지 않습니다.
+  2. 이미 받은 줄은 다시 넣지 않고(링크 끝의 xy 값만 바뀐 줄도 같은 줄 — QA-1111), 이틀보다 오래된 줄은 넣지 않습니다.
   3. 피드에서 줄을 읽지 못하면 '형식 바뀜'입니다.
   4. 전에 받은 적이 있는데 겹치는 줄이 하나도 없으면 '누락 가능'을 실행 기록에 적습니다(첫 수집은 아님).
   5. 호스트가 정책 표에 있고 계층 1만 씁니다(XML 피드 — 실제 브라우저로 올리지 않음). 태스크는 polite입니다.
@@ -88,7 +88,6 @@ def test_겹치는_줄이_없으면_누락_가능을_적는다(store):
 
 
 @pytest.mark.parametrize("tail", ["", "?xy=1", "?xy=z"])
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1111 — 링크 꼬리가 바뀌면 같은 속보를 새 줄로 저장함")
 def test_QA_1111_링크의_꼬리만_바뀐_같은_속보는_다시_넣지_않는다(store, tail):
     """피드는 같은 속보의 링크 끝 xy 값을 실행마다 다르게 붙여 보냅니다(운영 13,659행 가운데 3,928행이 그 중복 — 2026-12-23)."""
     info_wire.collect(fetch=FakeFetch(_feed(_item(1), _item(2))), now=NOW)
@@ -96,6 +95,25 @@ def test_QA_1111_링크의_꼬리만_바뀐_같은_속보는_다시_넣지_않�
     detail = info_wire.collect(fetch=FakeFetch(_feed(_item(1, tail=tail), _item(2, tail=tail))), now=NOW)
 
     assert "새로 넣음 0" in detail and "누락 가능" not in detail
+
+
+def test_QA_1111_꼬리가_다른_줄도_맞춘_주소와_그_id로_저장한다(store):
+    info_wire.collect(fetch=FakeFetch(_feed(_item(1, tail="?xy=1"))), now=NOW)
+
+    row = store.info_item(info_text.item_id(_link(1)))
+    assert row is not None and row["url"] == _link(1), "쌓인 행(?xy=rss)과 같은 id·주소여야 다음 수집과 이어집니다"
+
+
+@pytest.mark.parametrize("url", [
+    _link(1),                                                                     # 쌓인 행의 꼴 — 그대로여야 id가 이어짐
+    _link(1, "?xy=1&id=7"),                                                       # 모르는 인자가 섞임
+    _link(1, "?id=7"),
+    "https://www.financialjuice.com/home?xy=1",                                   # 속보 한 줄의 주소가 아님
+    "https://www.financialjuice.com/News/live.aspx?xy=1",
+    "https://example.com/News/9000001/Sample.aspx?xy=1",                          # 다른 출처
+])
+def test_QA_1111_본_적_없는_꼴의_주소는_받은_그대로_둔다(url):
+    assert info_wire.canonical_link(url) == url
 
 
 def test_피드가_아니거나_제목이_꼬리표뿐이면_형식_바뀜이다(store):

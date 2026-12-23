@@ -8,7 +8,8 @@ app/services/info_wire.py
 
 [받는 순서]
   1. 피드 하나(최근 100건 — 한산한 시간대에 약 11시간 분량). 차단 통과 계층(app/fetch)의 지연·하루 예산·물러남을 그대로 탑니다.
-  2. 제목 앞의 "FinancialJuice:" 꼬리표를 떼고, 정규화한 주소의 id로 이미 받은 줄은 건너뜁니다. 이틀보다 오래된 줄은 넣지 않습니다.
+  2. 제목 앞의 "FinancialJuice:" 꼬리표를 떼고, 링크 끝의 ``xy`` 값을 하나로 맞춘 뒤(:func:`canonical_link` — 피드가 실행마다 다르게 붙임,
+     QA-1111) 정규화한 주소의 id로 이미 받은 줄은 건너뜁니다. 이틀보다 오래된 줄은 넣지 않습니다.
   3. info_items에 kind 'headline'·본문 없음(body_status 'none')으로 넣습니다. 피드에 설명 글이 있으면 요약 칸에 둡니다(지금은 비어 옴).
 
 [실패 규칙]
@@ -17,8 +18,10 @@ app/services/info_wire.py
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Callable
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from .. import store
 from ..fetch import ladder
@@ -34,6 +37,9 @@ FEED_URL = "https://www.financialjuice.com/feed.ashx?xy=rss"
 MAX_AGE_HOURS = 48
 # 제목 앞에 붙어 오는 꼬리표(출처 이름은 따로 저장하므로 뗍니다).
 TITLE_PREFIX = "FinancialJuice:"
+# 속보 한 줄의 주소(/News/<번호>/<제목>.aspx)와, 그 끝에 맞춰 붙이는 꼬리. 쌓인 행의 대부분이 이 꼬리라 id가 그대로 이어집니다.
+_NEWS_PATH = re.compile(r"^/News/\d+(?:/|$)")
+_LINK_QUERY = "xy=rss"
 
 Fetch = Callable[..., ladder.Fetched]
 
@@ -44,6 +50,22 @@ def clean_title(title: str) -> str:
     if text.lower().startswith(TITLE_PREFIX.lower()):
         text = text[len(TITLE_PREFIX):].strip()
     return text
+
+
+def canonical_link(url: str) -> str:
+    """
+    같은 속보의 링크를 하나로 — 끝의 ``xy`` 값(없음·1·z·rss)이 실행마다 달라져 같은 줄이 새 글로 저장되던 것(QA-1111)을 막습니다.
+
+    본 꼴(이 출처의 ``/News/<번호>`` 주소에 쿼리가 없거나 ``xy`` 하나뿐)만 맞추고, 그 밖의 주소는 받은 그대로 둡니다. 공용 정규화
+    (:func:`info_text.normalize_url`)에 넣지 않는 것은 다른 출처의 글 id까지 바뀌기 때문입니다.
+    """
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if host != "financialjuice.com" or not _NEWS_PATH.match(parts.path):
+        return url
+    if parts.query and [name for name, _ in parse_qsl(parts.query, keep_blank_values=True)] != ["xy"]:
+        return url
+    return urlunsplit(parts._replace(query=_LINK_QUERY))
 
 
 def collect(*, fetch: Fetch = ladder.fetch, now: datetime | None = None) -> str:
@@ -57,7 +79,8 @@ def collect(*, fetch: Fetch = ladder.fetch, now: datetime | None = None) -> str:
     """
     now = now or datetime.now(timezone.utc)
     fetched = fetch(FEED_URL)
-    entries = [dict(entry, title=clean_title(entry["title"])) for entry in info_blogs.parse_feed(fetched.body)]
+    entries = [dict(entry, title=clean_title(entry["title"]), url=canonical_link(entry["url"]))
+               for entry in info_blogs.parse_feed(fetched.body)]
     entries = [entry for entry in entries if entry["title"]]
     if not entries:
         raise info_text.ShapeError("속보 피드의 제목이 모두 비어 있음(형식이 다름)")
