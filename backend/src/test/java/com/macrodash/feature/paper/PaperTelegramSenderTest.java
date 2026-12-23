@@ -32,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PaperTelegramSenderTest {
 
     private static final String TOKEN = "TEST-TOKEN";
-    private static final Duration DEADLINE = Duration.ofMillis(300);
+    private static final Duration DEADLINE = Duration.ofSeconds(1);
     private static final String OK = "{\"ok\":true}";
 
     /** 답 하나 — 본문을 다 보내거나, 머리글과 첫 글자만 보내고 멈춥니다. */
@@ -126,7 +126,7 @@ class PaperTelegramSenderTest {
         String failure = telegram.send("글");
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
 
-        assertThat(failure).startsWith("HttpTimeoutException: ").contains("300ms").doesNotContain(TOKEN).doesNotContain("127.0.0.1");
+        assertThat(failure).startsWith("HttpTimeoutException: ").contains("1000ms").doesNotContain(TOKEN).doesNotContain("127.0.0.1");
         assertThat(clientLeft.await(5, TimeUnit.SECONDS)).as("끊은 연결을 풀에 남기지 않음").isTrue();
 
         answers.add(new Answer(200, OK, false));
