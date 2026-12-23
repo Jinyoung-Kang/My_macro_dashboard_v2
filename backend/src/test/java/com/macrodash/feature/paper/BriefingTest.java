@@ -214,7 +214,6 @@ class BriefingTest {
                 .contains("us10y > 5.1 — 충족(이전 값 5.125)").contains("[AAA] AAA < 100 — 미충족(지금 110)");
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1123 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1123 조건은 싣는 목록 밖의 값으로도 매긴다 — 평가액 9번째부터의 보유 종목과 싣지 않는 매크로 카드. 싣는 보유·카드는 그대로")
     void conditionsSeeEveryHoldingAndCard() {
