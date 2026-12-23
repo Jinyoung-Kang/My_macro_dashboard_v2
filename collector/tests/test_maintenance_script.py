@@ -432,6 +432,20 @@ def test_ADR0053_복구_한_번_뒤에도_어긋나면_재부팅하지_않고_�
     _no_versions_or_secrets(maint)
 
 
+@pytest.mark.xfail(strict=True, reason="QA-1139 재현 — Tailscale 올림이 실패해도 '올림'이라고 알리고 재부팅까지 감")
+@pytest.mark.parametrize("extra", [{}, {"FAKE_KSTA": "3"}], ids=["재부팅 필요 없음", "새 커널 대기"])
+def test_QA_1139_Tailscale_올림이_실패하면_확인_넷이_맞아도_멈추고_재부팅하지_않는다(maint, extra):
+    """apt-get이 실패하면 옛 프로그램이 계속 돌아 확인 넷은 통과합니다 — 접속 통로가 올라간 줄 알면 안 됩니다(ADR 0053 결정 5)."""
+    maint.upgradable("tailscale")
+    result = maint.run(FAKE_APT_FAIL="tailscale", **extra)
+    assert result.returncode == 1, result.stdout
+    assert not [c for c in maint.calls() if c.startswith("systemctl reboot")], "올리다 만 채로 재부팅하지 않음"
+    [msg] = maint.messages()
+    assert "✗ 4 Tailscale: 올림 실패" in msg and "✓ 4 Tailscale" not in msg and "에서 멈춤" in msg
+    assert "sudo dpkg --configure -a" in msg
+    _no_versions_or_secrets(maint)
+
+
 # --------------------------------------------------------------------------- 재부팅(결정 4)과 이어 하기
 @pytest.mark.parametrize("why,expect", [
     ({"FAKE_SET_REBOOT": "1"}, "재부팅 표시(패키지 1개)"),
