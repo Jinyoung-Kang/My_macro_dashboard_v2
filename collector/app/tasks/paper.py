@@ -18,7 +18,7 @@ import math
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from .. import catalog, paper_universe, store
+from .. import catalog, paper_universe, store, uscalendar
 from ..services import sector as sector_service
 
 from .base import EmptyResult, _parse_time, _reason_suffix, carried_suffix, carry_over_missing
@@ -37,7 +37,9 @@ HISTORY_CHUNK = 120
 
 # 끝 봉 잇기(QA-1054) — 새 응답의 끝 봉 날짜가 직전 저장본보다 앞일 때 직전 저장본의 확정 봉을 이어 붙이는 상한과 표시 칸.
 # 야후는 뉴욕 20시(시간외 거래 끝) 뒤 한두 시간, 길게는 다음 날 개장 전까지 가장 최근 세션의 일봉을 빼고 답합니다(2026-12-16에 열세 번).
-# 상한은 이어받기(CARRY_OVER_MAX_AGE)와 같은 3일 — 끝내 오지 않는 봉(야후가 지운 봉)을 계속 잇지 않게 합니다.
+# 상한은 이어받기(CARRY_OVER_MAX_AGE)와 같은 3일 — 끝내 오지 않는 봉(야후가 지운 봉)을 계속 잇지 않게 합니다. 이을 끝 봉이 마지막으로 끝난
+# 세션의 봉이면 상한을 보지 않습니다(QA-1135) — 연휴(목요일 밤 ~ 월요일 저녁은 약 90시간)에도 그 봉이 가장 최근 확정 종가이고, 다음 세션이
+# 끝나면 저절로 상한으로 돌아갑니다.
 TAIL_CARRY_MAX_AGE = timedelta(days=3)
 TAIL_KEY = "carriedTail"
 # 겹치는 날짜의 종가가 이만큼 안에서 같아야 잇습니다. 배당·분할로 수정주가가 다시 매겨진 종목은 옛 기준의 봉을 붙이면 값이 섞입니다.
@@ -97,7 +99,8 @@ def carry_final_tail(frames: dict, previous: dict | None, previous_collected_at:
       - 이을 봉이 직전 저장본을 **받은 시각에 이미 확정 종가**였음(그 시각 기준 ``latest_final_date`` 이하). 장중에 받은 봉을 이으면
         백엔드가 새 수집 시각을 보고 그 장중 값을 확정 종가로 읽습니다 — 그래서 그런 봉은 잇지 않습니다.
       - 겹치는 날짜의 종가가 같음(수정주가가 다시 매겨지지 않았음).
-      - 처음 이은 지 ``TAIL_CARRY_MAX_AGE`` 안.
+      - 처음 이은 지 ``TAIL_CARRY_MAX_AGE`` 안. 이을 봉의 끝 날짜가 마지막으로 끝난 세션(``uscalendar.last_finished_session``)과 같으면 이
+        조건은 보지 않습니다(QA-1135 — '이상'이 아니라 '같음': 휴장일 날짜의 헛봉은 면하지 않음).
     이은 항목에는 ``isStale``을 붙이지 않습니다 — 값이 실제 확정 종가라 장부가 체결·평가·세션 판정에서 빼면 안 됩니다.
     대신 장부·패킷은 읽지 않고 자료 날짜 점검(ADR 0061)만 읽는 칸 ``carriedTail``(이은 날짜·처음 이은 시각)을 둡니다. 새 응답에 그 날짜 이상의 봉이 오면 이 함수가
     손대지 않으므로 칸도 사라집니다. 끝 봉만 다룹니다(가운데 날짜가 빈 응답은 범위 밖).
@@ -109,6 +112,7 @@ def carry_final_tail(frames: dict, previous: dict | None, previous_collected_at:
     if not previous or previous_collected_at is None or previous_collected_at.tzinfo is None:
         return {}
     final_through = latest_final_date(previous_collected_at)
+    last_session = uscalendar.last_finished_session(now).isoformat()
     carried: dict[str, list[str]] = {}
     for ticker, frame in list(frames.items()):
         before = previous.get(ticker)
@@ -126,7 +130,7 @@ def carry_final_tail(frames: dict, previous: dict | None, previous_collected_at:
             continue
         mark = before.get(TAIL_KEY)
         since = (_parse_time(mark.get("since")) if isinstance(mark, dict) else None) or now
-        if now - since > TAIL_CARRY_MAX_AGE:
+        if now - since > TAIL_CARRY_MAX_AGE and _day(tail[-1][0]) != last_session:
             continue
         days = [day for day, _ in tail]
         frames[ticker] = {**frame, "dates": list(dates) + days, "close": list(closes) + [close for _, close in tail],
