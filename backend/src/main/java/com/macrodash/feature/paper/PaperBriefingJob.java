@@ -198,8 +198,9 @@ public class PaperBriefingJob {
             return new Result(DORMANT, session, null);
         }
         Instant started = now;
-        Map<String, Object> facts = Briefing.facts(market.code(), session, previous, close, now, macro(), bookData(books, session, previous),
-                korea);
+        MacroCards macro = macro();
+        Map<String, Object> facts = Briefing.facts(market.code(), session, previous, close, now, macro.items(), macro.collectedAt(),
+                bookData(books, session, previous), korea);
         JsonNode factsNode = mapper.valueToTree(facts);
         String factsText = mapper.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(factsNode);
         Opinion opinion = opinion(market, factsText);
@@ -288,14 +289,19 @@ public class PaperBriefingJob {
         return new Opinion(parsed, null, claude.model(), usageNode, system);
     }
 
-    /** 매크로 카드 저장본의 항목 전부(없으면 빈 목록) — 저장본만 읽습니다(수집을 깨우지 않음). */
-    private List<JsonNode> macro() {
+    /** 매크로 카드 저장본의 항목과 수집 시각. */
+    private record MacroCards(List<JsonNode> items, Instant collectedAt) {
+    }
+
+    /** 매크로 카드 저장본의 항목 전부(없으면 빈 목록·null 시각) — 저장본만 읽습니다(수집을 깨우지 않음). */
+    private MacroCards macro() {
         List<JsonNode> out = new ArrayList<>();
-        JsonNode payload = reader.readStored(Datasets.SNAP_MACRO_COLLECTED).map(Snapshot::payload).orElse(null);
+        Optional<Snapshot> stored = reader.readStored(Datasets.SNAP_MACRO_COLLECTED);
+        JsonNode payload = stored.map(Snapshot::payload).orElse(null);
         for (JsonNode category : Json.array(payload, "categories")) {
             out.addAll(Json.array(category, "items"));
         }
-        return out;
+        return new MacroCards(out, stored.map(Snapshot::collectedAt).orElse(null));
     }
 
     /** 계좌마다의 재료 — 장부를 읽기만 합니다. */

@@ -268,7 +268,6 @@ class PaperBriefingJobTest {
         assertThat(aiCalls()).isEqualTo(1);
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1121 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1121 시장 값 저장본이 세션 마감 전에 받은 것이면 참고에 수집 시각을 한 줄 적는다 — 마감 뒤 저장본이면 붙지 않음")
     void saysWhenTheMarketValuesPredateTheClose() {

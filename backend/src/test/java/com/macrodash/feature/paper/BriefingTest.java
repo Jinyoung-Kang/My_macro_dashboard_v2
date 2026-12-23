@@ -189,7 +189,6 @@ class BriefingTest {
         assertThat(Briefing.userMessage("{\"a\":1}")).contains(Briefing.INPUT_START + "\n{\"a\":1}\n" + Briefing.INPUT_END);
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1121 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1121 수집에 실패해 이어받은 카드는 이전 값으로 적는다 — 그 카드와 그 값에 걸린 조건에만 표시·시각이 붙고, 나머지 글은 그대로")
     void carriedOverCardsAreMarked() {

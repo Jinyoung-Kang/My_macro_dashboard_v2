@@ -592,7 +592,8 @@ public class PaperAskReader {
         body.put("세션", text(Json.asText(facts, "session")));
         body.put("마감 시각", text(Json.asText(facts, "closeKst")));
         List<String> macro = Json.array(facts, "macro").stream().map(card -> text(Json.asText(card, "name")) + " " + number(Json.asDouble(card, "price"), 4)
-                + (Json.asDouble(card, "pct") == null ? "" : " (전일 대비 " + signed(Json.asDouble(card, "pct")) + ")")).toList();
+                + (Json.asBoolean(card, Briefing.STALE) ? Briefing.carriedOver(card)
+                        : Json.asDouble(card, "pct") == null ? "" : " (전일 대비 " + signed(Json.asDouble(card, "pct")) + ")")).toList();
         body.put("시장 값", orNone(macro));
         List<Map<String, Object>> books = new ArrayList<>();
         for (JsonNode b : Json.array(facts, "books")) {

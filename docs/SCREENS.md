@@ -20,6 +20,7 @@
 프레임 그래프([ADR 0057](adr/0057-frame-graph.md))는 투자 OS 본문 옆에 분류·링크·주제 요약을 따로 판으로 쌓는 문서이고(펼치기를 켜기 전에는 어떤 결정에도 닿지 않음), 스위치 `kr.frameRefs`(기본 꺼짐)를 켜면 한국 결정이 근거로 쓴 원칙·규칙 번호를 응답에 적어 프레임 탭의 '규칙 인용' 카드에 쌓입니다. 프레임 탭의 '프레임 그래프' 카드는 그래프를 엔진·주제별로 묶어 링크와 함께 보이고, 그래프 판 이력과 수동 편집(JSON)을 둡니다(저장해도 프레임 판과 Claude가 읽는 글은 그대로). 조건부 펼치기 스위치 `frameActivation`·`kr.frameActivation`(OFF·SHADOW·ON, 기본 OFF)은 SHADOW면 '켰다면 무엇을 실었을지'만 기록하고, ON이면 그 시장에서 지정한 Claude 계좌 하나만 그래프의 지도와 범위에 맞는 규칙으로 줄인 글을 받습니다(같은 카드의 '조건부 펼치기'가 미리보기와 기록을 보임).
 [ADR 0039](adr/0039-fixed-intraday-preopen-briefing.md)의 세 스위치(모두 기본 꺼짐)로 장중 판단을 고정 두 시각(개장 1시간 뒤·마감 40분 전 — `intradayFixed`, `intradayFixedTimes`가 `CLOSE_ONLY`면 마감 40분 전만)에 부르고, 정기 결정을 다음 개장 N분 전(`decisionBeforeOpenMinutes`)에 내고,
 정규장 마감 뒤 그날의 사실과 Claude의 의견을 텔레그램 브리핑(`briefing.enabled` — 모의 매매의 입력으로 쓰지 않음)으로 받을 수 있습니다.
+수집에 실패해 이어받은 시장 값은 등락률 대신 '이전 값'과 그 값의 시각으로 적고, 시장 값 전체가 세션 마감 전에 받은 것이면 '참고'에 수집 시각을 적습니다(QA-1121).
 브리핑의 의견에 보낸 자료에서 찾지 못한 숫자가 있으면 글 맨 끝에 '숫자 대조' 구역이 붙습니다([ADR 0058](adr/0058-figure-check.md)).
 [ADR 0031](adr/0031-open-offset-window-intraday-budget.md)부터 장중 체결 창은 모든 계좌가 정규장 개장 10분 뒤 ~ 마감 전(미국 09:40~15:54 ET, 한국 09:10~15:19)이고, 켠 판 메뉴에는 시가가 없으며,
 장중 판단은 세션마다 계좌별 최대 3번(세션 중간 보장 1번·급변 사건이 앞당김 — 설정)입니다. 장중 스탑 감시([ADR 0032](adr/0032-paper-intraday-stop-watch.md) — `stopWatch.mode`·`kr.stopWatch.mode`, 기본 꺼짐)를 켜면

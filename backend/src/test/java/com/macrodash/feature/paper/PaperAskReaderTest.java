@@ -410,7 +410,6 @@ class PaperAskReaderTest {
         assertThat(ask.briefingMessage("US")).contains("<b>보낸 글</b>");
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1121 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1121 브리핑의 이어받은 시장 값은 문답 자료에서도 이전 값으로 적는다(등락률을 오늘 것처럼 적지 않음)")
     void carriedOverMarketValuesAreMarked() {
