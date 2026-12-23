@@ -495,7 +495,12 @@ final class PaperSettingKeys {
             choice(FrameActivation.KR_BOOK_KEY, FrameActivation.KR_BOOKS, false,
                     "kr.frameActivation이 ON일 때 지도 모드로 보내는 한국 Claude 계좌(기본 NONE — 없음). 다른 계좌는 지금 그대로 보내고 기록만 남김"),
             of("kr.info.packet", Type.BOOLEAN, false,
-                    "한국 Claude 패킷에 수집 글 섹션 11c_reading을 넣음(ADR 0036 — 기본 켬, waedge 국내 시장 글의 제목과 앞부분) — 꺼도 수집은 계속"),
+                    "한국 Claude 패킷에 수집 글 섹션 11c_reading을 넣음(ADR 0036 — 기본 켬, waedge 시장 글의 제목과 앞부분) — 꺼도 수집은 계속. "
+                            + "kr.info.latest가 꺼져 있으면 국내 분류의 글만 고르는데, 저장된 분류에 국내 표시가 없어 실리는 글이 없음(QA-1113)"),
+            of(ReadingSection.KR_LATEST_KEY, Type.BOOLEAN, false,
+                    "한국 Claude 두 계좌의 결정 패킷에 waedge 시장 글을 분류와 상관없이 " + ReadingSection.MAX_PER_SOURCE + "편 넣음(ADR 0036 결정 7의 2026-12-23 "
+                            + "개정, 기본 꺼짐 — kr.info.packet도 켜져 있어야 함) — 결정 창에 받은 글 가운데 본문을 다 받은 글 먼저, 그 안에서 최신순. 해외 소식·"
+                            + "미국 시황도 실릴 수 있음. 켜면 다음 한국 결정부터, 끄면 다음 결정부터 지금 판. 미국 계좌·규칙 계좌는 그대로"),
             integer("kr.news.maxPerDay", 0, NewsEvents.MAX_PER_DAY_LIMIT, false, "한국 패킷에 싣는 사건 헤드라인 상한"),
             of("kr.news.keywords", Type.PHRASES, false,
                     "한국 매크로 키워드(쉼표·줄바꿈으로 나눔) — 한글 맞춤 규칙은 E1. 보유·후보 종목 이름은 따로 잡음"),

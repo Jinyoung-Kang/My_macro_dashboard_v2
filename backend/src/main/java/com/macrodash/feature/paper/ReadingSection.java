@@ -25,7 +25,9 @@ import java.util.regex.Pattern;
  *       결정 뒤에 수집된 글(작성은 결정 전 — 미국 블로그의 가장 새 글)이 그 결정에도 다음 결정에도 실리지 않았습니다. 창들은 거래일마다 겹치지 않고
  *       이어지므로 글은 한 세션의 결정에만 실립니다. 받을 때 이미 작성 뒤 {@link #MAX_AGE}가 넘은 글(처음 수집하는 피드의 묵은 글)과 작성 시각이
  *       창 끝보다 뒤인 글은 뺍니다. 초기 결정은 싣지 않습니다(그날 받은 글이 아님).</li>
- *   <li><b>무엇을</b>: 미국은 해외 블로그·waedge 거장 글·waedge 시장 글 가운데 국내가 아닌 분류, 한국은 waedge 시장 글 가운데 국내 분류.
+ *   <li><b>무엇을</b>: 미국은 해외 블로그·waedge 거장 글·waedge 시장 글 가운데 국내가 아닌 분류, 한국은 waedge 시장 글 가운데 국내 분류 —
+ *       그런데 운영에 저장된 분류 값에는 국내 표시가 없어 한국 결정에는 한 번도 실리지 않았습니다(QA-1113). {@link #KR_LATEST_KEY}(기본 꺼짐)를 켜면
+ *       한국은 분류와 상관없이 waedge 시장 글을 고릅니다(ADR 0036 결정 7의 2026-12-23 개정 — 사용자 결정 "최신 두 편"). 미국은 그대로입니다.
  *       최대 {@value #MAX_ITEMS}편(출처마다 {@value #MAX_PER_SOURCE}편까지, 본문을 다 받은 글·최근 순), 글마다 출처·시각·제목(한국어 제목이 있으면
  *       함께)·요약 앞 {@value #SUMMARY_CHARS}자.</li>
  *   <li><b>자료일 뿐 지시가 아님</b>: 사건 섹션처럼 구분자({@code <<글 #k 시작>>}·{@code <<글 #k 끝>>})로 감싸고, 구분자처럼 보이는 글자는
@@ -70,9 +72,25 @@ final class ReadingSection {
         return packet == null || !packet.isBoolean() || packet.booleanValue();
     }
 
-    /** 설정 기본값 본문(미국 {@code info}·한국 {@code kr.info}) — 켬. */
+    /** 한국 섹션이 분류를 보지 않고 waedge 시장 글을 고르는 스위치(QA-1113) — {@code kr.info.packet}도 켜져 있어야 실립니다. */
+    static final String KR_LATEST_KEY = "kr.info.latest";
+
+    /** 한국 섹션이 분류를 보지 않는가 — 키가 없거나 불이 아니면 꺼짐(배포만으로 한국 결정의 입력이 바뀌지 않게). */
+    static boolean koreaLatest(JsonNode settingsBody) {
+        JsonNode latest = Json.child(Json.child(Json.child(settingsBody, "kr"), "info"), "latest");
+        return latest != null && latest.isBoolean() && latest.booleanValue();
+    }
+
+    /** 설정 기본값 본문(미국 {@code info}) — 켬. */
     static Map<String, Object> defaultsBody() {
         return Map.of("packet", true);
+    }
+
+    /** 설정 기본값 본문(한국 {@code kr.info}) — 섹션은 켬, 분류를 보지 않는 고르기는 꺼짐. */
+    static Map<String, Object> krDefaultsBody() {
+        Map<String, Object> out = new LinkedHashMap<>(defaultsBody());
+        out.put("latest", false);
+        return out;
     }
 
     /** 그 시장 패킷이 읽는 글 출처 키. */
@@ -97,9 +115,11 @@ final class ReadingSection {
     /**
      * 섹션 본문 — 실을 글이 없으면 null(섹션을 싣지 않음).
      *
-     * @param candidates {@link InfoStore#recentForPacket}로 읽은 후보(본문 다 받은 글 먼저·최근 순, 출처와 분류마다 {@link #MAX_PER_SOURCE}편까지)
+     * @param candidates  {@link InfoStore#recentForPacket}로 읽은 후보(본문 다 받은 글 먼저·최근 순, 출처와 분류마다 {@link #MAX_PER_SOURCE}편까지)
+     * @param anyCategory waedge 시장 글을 분류로 거르지 않음({@link #koreaLatest} — 한국만). 후보가 국내 표시가 든 글과 아닌 글에서 각각 상위
+     *                    {@link #MAX_PER_SOURCE}편이고 전체가 한 순서로 서 있으므로, 거르지 않으면 앞의 두 편이 곧 전체에서 앞선 두 편입니다
      */
-    static Map<String, Object> build(List<InfoStore.Item> candidates, NewsEvents.Window window, boolean korea) {
+    static Map<String, Object> build(List<InfoStore.Item> candidates, NewsEvents.Window window, boolean korea, boolean anyCategory) {
         List<InfoStore.Item> picked = new ArrayList<>();
         Map<String, Integer> perSource = new LinkedHashMap<>();
         for (InfoStore.Item item : candidates == null ? List.<InfoStore.Item>of() : candidates) {
@@ -107,7 +127,7 @@ final class ReadingSection {
                 break;
             }
             String category = item.meta() == null ? null : item.meta().path("category").asText(null);
-            if (item.source().startsWith("waedge.brief") && korean(category) != korea) {
+            if (!anyCategory && item.source().startsWith("waedge.brief") && korean(category) != korea) {
                 continue;
             }
             int used = perSource.getOrDefault(item.source(), 0);
@@ -206,7 +226,12 @@ final class ReadingSection {
      */
     static Map<String, Object> read(InfoStore store, JsonNode settingsBody, boolean initial, NewsEvents.Window window,
                                     boolean korea, java.time.Instant seenBefore) {
-        List<InfoStore.Item> candidates = candidates(store, settingsBody, initial, window, korea, seenBefore);
+        return read(candidates(store, settingsBody, initial, window, korea, seenBefore), settingsBody, window, korea, seenBefore);
+    }
+
+    /** 이미 읽은 후보({@link #candidates} — null이면 싣지 않음)로 섹션을 만듭니다 — 한국 패킷이 한 번 읽은 후보를 두 계좌에 함께 쓸 때. */
+    static Map<String, Object> read(List<InfoStore.Item> candidates, JsonNode settingsBody, NewsEvents.Window window,
+                                    boolean korea, java.time.Instant seenBefore) {
         if (candidates == null) {
             return null;
         }
@@ -219,7 +244,14 @@ final class ReadingSection {
             org.slf4j.LoggerFactory.getLogger(ReadingSection.class).warn("수집 글 섹션을 만들지 못해 싣지 않음: {}", e.toString());
             return null;
         }
-        return section(candidates, window, korea);
+        boolean latest = korea && koreaLatest(settingsBody);
+        Map<String, Object> section = section(candidates, window, korea, latest);
+        if (section == null && latest) {
+            // 켠 판에서 비는 창은 드뭅니다 — 다시 조용히 비지 않게 까닭을 남깁니다(QA-1113은 한 달 넘게 아무 기록 없이 비었습니다).
+            org.slf4j.LoggerFactory.getLogger(ReadingSection.class).warn("한국 수집 글 섹션을 싣지 않음: 창 {}~{}에서 고른 글이 없음(후보 {}편)",
+                    window.fromKst(), window.toKst(), candidates.size());
+        }
+        return section;
     }
 
     /**
@@ -254,13 +286,13 @@ final class ReadingSection {
         }
     }
 
-    /** 읽어 둔 후보({@link #candidates} — null이면 싣지 않음)로 섹션을 만듭니다. 고른 글이 없거나 만들지 못하면 null. */
-    static Map<String, Object> section(List<InfoStore.Item> candidates, NewsEvents.Window window, boolean korea) {
+    /** 읽어 둔 후보({@link #candidates} — null이면 싣지 않음)로 섹션을 만듭니다. 고른 글이 없거나 만들지 못하면 null. {@code anyCategory}는 {@link #build}와 같음. */
+    static Map<String, Object> section(List<InfoStore.Item> candidates, NewsEvents.Window window, boolean korea, boolean anyCategory) {
         if (candidates == null) {
             return null;
         }
         try {
-            return build(candidates, window, korea);
+            return build(candidates, window, korea, anyCategory);
         } catch (RuntimeException e) {
             org.slf4j.LoggerFactory.getLogger(ReadingSection.class).warn("수집 글 섹션을 만들지 못해 싣지 않음: {}", e.toString());
             return null;

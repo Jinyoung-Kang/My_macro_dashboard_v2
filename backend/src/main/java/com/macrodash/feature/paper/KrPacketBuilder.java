@@ -61,6 +61,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -189,6 +190,12 @@ final class KrPacketBuilder {
     private final boolean free;
     /** 수집 글 섹션 11c_reading의 저장소(ADR 0036) — 없으면(시험) 섹션을 싣지 않습니다. */
     private InfoStore infoStore;
+    /** 그 실행에서 한 번 읽은 수집 글 후보 — 같은 빌더에서 나온 계좌별 빌더가 함께 씁니다({@link #readingCandidates}). */
+    private AtomicReference<FrozenReading> frozenReading = new AtomicReference<>();
+
+    /** 한 번 읽은 수집 글 후보와 그때의 창·읽은 순간(QA-1113). */
+    private record FrozenReading(NewsEvents.Window window, Instant readAt, List<InfoStore.Item> candidates) {
+    }
 
     KrPacketBuilder(PaperStore store, StoreReader reader, StoreRepository repository, RegimeLogStore regimeLog,
                     PaperMarketData marketData, NoteService notes, KrRuleBookService rules, PaperConfig config,
@@ -227,13 +234,39 @@ final class KrPacketBuilder {
      */
     KrPacketBuilder forBook(String code) {
         return new KrPacketBuilder(store, reader, repository, regimeLog, marketData, notes, rules, config, mapper,
-                targetTokens, code, false).withInfo(infoStore);
+                targetTokens, code, false).sharing(this);
     }
 
     /** 수집 글 섹션의 저장소를 넣습니다(운영 빌더 — {@link ClaudeBookService}). 같은 빌더를 돌려줍니다. */
     KrPacketBuilder withInfo(InfoStore infoStore) {
         this.infoStore = infoStore;
+        this.frozenReading = new AtomicReference<>();
         return this;
+    }
+
+    /** 다른 계좌의 빌더와 수집 글 저장소·읽어 둔 후보를 함께 씁니다. */
+    private KrPacketBuilder sharing(KrPacketBuilder other) {
+        this.infoStore = other.infoStore;
+        this.frozenReading = other.frozenReading;
+        return this;
+    }
+
+    /**
+     * 수집 글 후보 — 한 실행(같은 결정 창·같은 읽은 순간)에서는 한 번만 읽어 두 Claude 계좌가 같은 글을 봅니다(QA-1113, 미국의 QA-401과 같은 까닭).
+     * 계좌마다 읽으면 계좌1의 모델 호출이 도는 사이 수집기가 이미 받은 글의 본문 상태를 올렸을 때 순서가 바뀌어 계좌2에 다른 글이 실립니다 — 읽은 순간은
+     * 처음 받은 시각만 묶고 그 갱신은 막지 못합니다. 싣지 않을 때(null — 꺼짐·초기 결정·읽지 못함)는 얼리지 않습니다.
+     */
+    private List<InfoStore.Item> readingCandidates(JsonNode body, boolean initial, NewsEvents.Window window, Instant readAt) {
+        FrozenReading frozen = frozenReading.get();
+        if (frozen != null && !initial && ReadingSection.enabled(body, true) && frozen.window().equals(window)
+                && frozen.readAt().equals(readAt)) {
+            return frozen.candidates();
+        }
+        List<InfoStore.Item> read = ReadingSection.candidates(infoStore, body, initial, window, true, readAt);
+        if (read != null && readAt != null) {
+            frozenReading.set(new FrozenReading(window, readAt, List.copyOf(read)));
+        }
+        return read;
     }
 
     /**
@@ -243,7 +276,7 @@ final class KrPacketBuilder {
      */
     KrPacketBuilder forFree(String code) {
         return new KrPacketBuilder(store, reader, repository, regimeLog, marketData, notes, rules, config, mapper,
-                targetTokens, code, true).withInfo(infoStore);
+                targetTokens, code, true).sharing(this);
     }
 
     /**
@@ -395,10 +428,11 @@ final class KrPacketBuilder {
         fixed.put(DECISIONS, decisions);
         fixed.put(NOTES, notesSection);
         fixed.put(EVENTS, events.section());
-        // 수집 글(ADR 0036) — 스위치가 켜져 있고 창에 국내 시장 글이 있을 때만(읽은 순간 뒤에 받은 글은 빼고). 없으면 예전 패킷과 바이트까지 같음.
+        // 수집 글(ADR 0036) — 스위치가 켜져 있고 창에 고를 waedge 시장 글이 있을 때만(국내 분류, kr.info.latest를 켜면 분류와 상관없이 — 읽은 순간 뒤에 받은 글은 빼고). 없으면 예전 패킷과 바이트까지 같음.
         LocalTime decisionTime = PaperDecisionJob.decisionTime(run, body);
-        Map<String, Object> reading = ReadingSection.read(infoStore, body, initial,
-                NewsEvents.window(calendar, asOf, d -> run.decisionInstant(d, decisionTime)), true, readAt);
+        NewsEvents.Window readingWindow = NewsEvents.window(calendar, asOf, d -> run.decisionInstant(d, decisionTime));
+        Map<String, Object> reading = ReadingSection.read(readingCandidates(body, initial, readingWindow, readAt), body,
+                readingWindow, true, readAt);
         if (reading != null) {
             fixed.put(ReadingSection.KEY, reading);
         }

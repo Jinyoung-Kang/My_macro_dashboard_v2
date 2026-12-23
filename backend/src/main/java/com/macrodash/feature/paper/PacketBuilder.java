@@ -704,7 +704,7 @@ public class PacketBuilder {
         root.put(NOTES, in.marketSections().get(NOTES));
         root.put(EVENTS, events.section());
         // 수집 글(ADR 0036) — 스위치가 켜져 있고 창에 글이 있을 때만. 없으면 이 키가 없어 예전 패킷과 바이트까지 같습니다.
-        Map<String, Object> reading = ReadingSection.section(in.reading(), in.newsWindow(), false);
+        Map<String, Object> reading = ReadingSection.section(in.reading(), in.newsWindow(), false, false);
         if (reading != null) {
             root.put(ReadingSection.KEY, reading);
         }

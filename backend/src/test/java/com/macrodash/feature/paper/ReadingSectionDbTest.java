@@ -5,7 +5,6 @@ import com.macrodash.store.InfoStore;
 import com.macrodash.store.SchemaCheck;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -75,7 +74,6 @@ class ReadingSectionDbTest {
     }
 
     @Test
-    @Disabled("QA-1113 — 운영의 waedge 분류 값에는 국내 표시가 없어 한국 섹션이 늘 비어 있음(다음 커밋에서 고침)")
     @DisplayName("QA-1113 운영에 있는 분류 값만으로도 한국 결정에 waedge 시장 글이 실린다 — kr.info.latest를 켜면 분류와 상관없이 최신 두 편")
     void QA_1113_koreaGetsTheLatestTwoBriefs() {
         brief("a", "마켓 브리핑", "시장 · 마켓 브리핑", 1, true);
@@ -84,5 +82,44 @@ class ReadingSectionDbTest {
         brief("d", "해외 소식", "시장 · 해외 소식", 4, true);
 
         assertThat(titles(settings(Map.of("latest", true)), true)).containsExactly("마켓 브리핑", "분류를 읽지 못한 글");
+    }
+
+    @Test
+    @DisplayName("QA-1113 켠 판의 두 편은 전체에서 앞선 두 편 — 본문을 다 받은 글 먼저, 그 안에서 최신순. 국내 표시가 든 글과 아닌 글이 섞여도 한 줄로 세운다")
+    void QA_1113_latestTwoAcrossCategories() {
+        brief("a", "본문을 못 받은 가장 새 글", "시장 · 해외 소식", 1, false);
+        brief("b", "국내 하나", "시장 · 국내", 3, true);
+        brief("c", "해외 하나", "시장 · 마켓 브리핑", 2, true);
+        brief("d", "국내 둘", "시장 · 국내", 4, true);
+        brief("e", "해외 둘", "▲", 5, true);
+        assertThat(titles(settings(Map.of("latest", true)), true)).containsExactly("해외 하나", "국내 하나");
+
+        brief("f", "국내 셋", "시장 · 국내", 1, true);
+        brief("g", "국내 넷", "시장 · 국내", 1, true);
+        assertThat(titles(settings(Map.of("latest", true)), true)).as("앞선 둘이 모두 한 무리여도").containsExactly("국내 셋", "국내 넷");
+    }
+
+    @Test
+    @DisplayName("QA-1113 끈 판(키 없음·false·불이 아닌 값)은 예전 그대로 국내 분류만, kr.info.packet을 끄면 켠 판도 싣지 않고, 창에 글이 없으면 싣지 않는다")
+    void QA_1113_offKeepsTheOldFilter() {
+        assertThat(titles(settings(Map.of("latest", true)), true)).as("창에 글이 없음").isNull();
+        brief("a", "마켓 브리핑", "시장 · 마켓 브리핑", 1, true);
+        for (JsonNode off : List.of(settings(null), settings(Map.of("latest", false)), settings(Map.of("latest", "true")), settings(Map.of("packet", true)))) {
+            assertThat(titles(off, true)).as(off.toString()).isNull();
+        }
+        brief("b", "국내 글", "시장 · 국내", 2, true);
+        assertThat(titles(settings(null), true)).containsExactly("국내 글");
+        assertThat(titles(settings(Map.of("latest", true, "packet", false)), true)).isNull();
+    }
+
+    @Test
+    @DisplayName("QA-1113 한국 스위치는 미국 섹션을 바꾸지 않는다 — 제목에 코스피가 있어도 분류가 국내가 아니면 지금처럼 실리고, 켜기 전후의 섹션이 같다")
+    void QA_1113_usSectionIsUntouched() {
+        brief("a", "국내 분류", "시장 · 국내", 1, true);
+        brief("b", "코스피를 언급한 세계 시황", "시장 · 마켓 브리핑", 2, true);
+        brief("c", "분류 없는 글", null, 3, true);
+        assertThat(titles(settings(null), false)).containsExactly("코스피를 언급한 세계 시황", "분류 없는 글");
+        assertThat(ReadingSection.read(info, settings(Map.of("latest", true)), false, WINDOW, false, null))
+                .isEqualTo(ReadingSection.read(info, settings(null), false, WINDOW, false, null));
     }
 }

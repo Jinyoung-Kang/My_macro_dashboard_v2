@@ -42,7 +42,7 @@ const TITLES: Record<InfoTab, { title: string; description: string; more?: strin
 /** 모든 탭의 '자세히' 끝 문단(예전에는 화면 바닥의 12px 문단). */
 const COLLECTION_NOTE =
   "차단 통과 수집(블로그·waedge·네이버·KRX·TradingView 캘린더)은 운영 서버에서만 출처마다 불규칙한 간격으로 돌고, 이 PC의 IP로는 받지 않습니다. " +
-  "수집 글은 설정(info.packet·kr.info.packet, 기본 켬)에 따라 Claude 모의매매 판단에 참고 자료로 들어갑니다.";
+  "수집 글은 설정(info.packet·kr.info.packet, 기본 켬)에 따라 Claude 모의매매 판단에 참고 자료로 들어갑니다. 한국은 kr.info.latest(기본 꺼짐)도 켜야 실립니다.";
 
 /**
  * 정보 수집 화면(메뉴 더보기 › '정보 수집' 묶음, 운영자 전용 — ADR 0035·0036). 백엔드는 저장본과 수집기 상태 응답만 읽어 화면을 열어도 수집이 일어나지

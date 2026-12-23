@@ -27,6 +27,7 @@ import com.macrodash.store.Snapshot;
 import com.macrodash.store.StoreRepository;
 import com.macrodash.store.StoreRepository.HoldingRow;
 import com.macrodash.store.StoreRepository.TimeseriesColumns;
+import com.macrodash.support.Json;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -3187,6 +3188,15 @@ class PacketBuilderTest {
         String text = section.get("text").asString();
         assertThat(text).startsWith("<<글 #1 시작>>\n[출처] Wolf Street · ").contains("[제목] Rates  spike", "[앞부분] Yields rose.");
         assertThat(text).contains("대만 증시").doesNotContain("코스피 마감", "Third from same blog");
+        // QA-1113: 한국 스위치(kr.info.latest)를 켜도 미국 패킷은 그대로 — 국내 분류를 여전히 뺍니다.
+        JsonNode krBefore = Json.child(store.settings.body(), "kr");
+        ((tools.jackson.databind.node.ObjectNode) store.settings.body()).set("kr", MAPPER.valueToTree(Map.of("info", Map.of("latest", true))));
+        assertThat(builder.build(MON, RuleBookService.SCHEDULED, false).body().get(ReadingSection.KEY)).as("한국 스위치를 켠 미국 섹션").isEqualTo(body.get(ReadingSection.KEY));
+        if (krBefore == null) {
+            ((tools.jackson.databind.node.ObjectNode) store.settings.body()).remove("kr");
+        } else {
+            ((tools.jackson.databind.node.ObjectNode) store.settings.body()).set("kr", krBefore);
+        }
         assertThat(text.split("<<글 #1 끝>>", -1)).as("가짜 구분자는 지움").hasSize(2);
         assertThat(section.get("items")).hasSize(3);
         assertThat(section.get("window").toString())

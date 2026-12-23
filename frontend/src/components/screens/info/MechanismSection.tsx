@@ -225,14 +225,15 @@ function PacketCard() {
       <ul className="max-w-[72ch] list-disc space-y-2 break-keep pl-5 text-running text-text-2">
         <li>
           <b className="text-text">패킷 섹션 11c_reading</b> — 결정 창(직전 결정 이후)에 수집기가 처음 받은 글 최대 8편(출처마다 2편, 본문을 다 받은 글 먼저 — 받을 때 작성 72시간이 넘은 글은 뺌)의 출처·시각·제목·앞부분
-          240자. 미국은 해외 블로그·waedge 거장·waedge 해외 시장 글, 한국은 waedge 국내 시장 글. 첫 결정과 글이 없는 창에는 싣지 않습니다.
+          240자. 미국은 해외 블로그·waedge 거장·waedge 시장 글(국내 분류는 뺌 — 지금은 그런 분류가 없어 빠지는 글도 없음), 한국은 waedge 시장 글. 첫 결정과 글이 없는 창에는 싣지 않습니다.
         </li>
         <li>
           <b className="text-text">스위치</b> — 미국 <code>info.packet</code>, 한국 <code>kr.info.packet</code>(기본 켬). 모의매매{" "}
           <Link href="/paper/us/settings" className="font-semibold text-accent underline-offset-2 hover:underline">
             설정 탭
           </Link>
-          에서 시장별로 끄고 켭니다. 끄면 패킷은 이 섹션이 생기기 전과 바이트까지 같습니다.
+          에서 시장별로 끄고 켭니다. 끄면 패킷은 이 섹션이 생기기 전과 바이트까지 같습니다. 한국은 <code>kr.info.latest</code>(기본 꺼짐)도 켜야 최신 두 편이
+          실립니다 — 꺼져 있으면 국내 분류의 글만 고르는데, 저장된 분류에 국내 표시가 없어 한국 결정에는 실리지 않습니다.
         </li>
         <li>
           <b className="text-text">KRX 확정 순위</b> — 수급 레이더가 과거 날짜·여섯 투자주체 순위를 이 저장본에서 읽습니다(KIS → Daum → 네이버 → KRX 저장본 → 토스 순).

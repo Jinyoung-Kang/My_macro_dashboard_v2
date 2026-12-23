@@ -766,6 +766,75 @@ class KrPacketBuilderTest {
                 .isEqualTo(before.text());
     }
 
+    @Test
+    @DisplayName("QA-1113 kr.info.latest를 켜면 한국 패킷에 waedge 시장 글이 분류와 상관없이 앞선 두 편 — 저장소에 묻는 말은 그대로, 읽은 순간 뒤에 받은 글은 빼고, "
+            + "섹션 밖은 저장소가 없을 때와 같음. 끄면(false) 키가 없는 판과 바이트까지 같음")
+    void QA_1113_krReadingLatest() {
+        Packet noStore = scheduled();
+        ObjectNode before = (ObjectNode) noStore.body();
+        com.macrodash.store.InfoStore info = org.mockito.Mockito.mock(com.macrodash.store.InfoStore.class);
+        org.mockito.Mockito.when(info.ready()).thenReturn(true);
+        org.mockito.Mockito.when(info.recentForPacket(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(List.of(
+                        krReading("k0", "늦게 받은 글", "시장 · 마켓 브리핑", kst("2026-11-03T22:00"), kst("2026-11-03T22:40")),
+                        krReading("k1", "마켓 브리핑", "시장 · 마켓 브리핑", kst("2026-11-03T16:00"), kst("2026-11-03T16:30")),
+                        krReading("k2", "분류를 읽지 못한 글", null, kst("2026-11-03T15:00"), kst("2026-11-03T15:30")),
+                        krReading("k3", "셋째 글", "시장 · 해외 소식", kst("2026-11-03T14:00"), kst("2026-11-03T14:30"))));
+        KrPacketBuilder withInfo = builder.withInfo(info);
+        ObjectNode kr = (ObjectNode) store.settings.body().get("kr");
+        kr.remove("info");   // 지금 운영 설정 행처럼 kr.info가 아예 없는 판
+        assertThat(withInfo.build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D).text()).as("키가 없는 판 — 실을 국내 분류가 없음")
+                .isEqualTo(noStore.text());
+        for (Map<String, Boolean> off : List.of(Map.of("packet", true), Map.of("latest", false))) {
+            kr.set("info", MAPPER.valueToTree(off));
+            assertThat(withInfo.build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D).text()).as("끈 판 " + off)
+                    .isEqualTo(noStore.text());
+        }
+
+        kr.set("info", MAPPER.valueToTree(Map.of("latest", true)));
+        ObjectNode with = (ObjectNode) withInfo.build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D).body();
+        assertThat(with.get(ReadingSection.KEY).get("text").asString()).contains("[제목] 마켓 브리핑", "[제목] 분류를 읽지 못한 글")
+                .doesNotContain("늦게 받은 글", "셋째 글");
+        assertThat(with.get(ReadingSection.KEY).get("items")).hasSize(2);
+        org.mockito.Mockito.verify(info).recentForPacket(List.of("waedge.brief"), kst("2026-11-02T22:30"),
+                kst("2026-11-03T22:30"), java.time.Duration.ofHours(72), 2, List.of("국내", "한국", "코스피", "코스닥"));
+        with.remove(ReadingSection.KEY);
+        List<String> changed = new ArrayList<>();
+        with.propertyNames().forEach(key -> {
+            if (!with.get(key).equals(before.get(key))) {
+                changed.add(key);
+            }
+        });
+        assertThat(changed).as("섹션 밖에서 달라진 칸").isEmpty();
+    }
+
+    @Test
+    @DisplayName("QA-1113 한 실행의 두 한국 Claude 계좌는 같은 글을 본다 — 계좌1 호출 사이에 수집기가 글의 본문 상태를 올려 순서가 바뀌어도. 읽은 순간이 다른 "
+            + "다음 실행은 다시 읽고, 읽지 못한 것은 얼리지 않는다")
+    void QA_1113_bothKrBooksSeeTheSameReading() {
+        com.macrodash.store.InfoStore info = org.mockito.Mockito.mock(com.macrodash.store.InfoStore.class);
+        org.mockito.Mockito.when(info.ready()).thenReturn(true);
+        var a = krReading("k1", "먼저 읽은 글", "시장 · 마켓 브리핑", kst("2026-11-03T16:00"), kst("2026-11-03T16:30"));
+        var b = krReading("k2", "본문이 뒤늦게 온 글", "시장 · 마켓 브리핑", kst("2026-11-03T17:00"), kst("2026-11-03T17:30"));
+        org.mockito.Mockito.when(info.recentForPacket(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.anyList()))
+                .thenThrow(new IllegalStateException("읽기 실패")).thenReturn(List.of(a)).thenReturn(List.of(b, a));
+        ((ObjectNode) store.settings.body().get("kr")).set("info", MAPPER.valueToTree(Map.of("latest", true)));
+        KrPacketBuilder base = builder.withInfo(info);
+        List<JsonNode> sections = new ArrayList<>();
+        for (KrPacketBuilder book : List.of(base, base.forFree(PaperBooks.KR_CLAUDE), base.forFree(PaperBooks.KR_CLAUDE2), base.forBook(PaperBooks.KR_CLAUDE2))) {
+            sections.add(book.build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D).body().path(ReadingSection.KEY));
+        }
+        assertThat(sections.get(0).isMissingNode()).as("첫 읽기 실패 — 싣지 않고 얼리지도 않음").isTrue();
+        assertThat(sections.get(1).get("text").asString()).contains("먼저 읽은 글");
+        assertThat(sections.get(2)).as("계좌2(자유 시점 판)").isEqualTo(sections.get(1));
+        assertThat(sections.get(3)).as("계좌2(끈 판)").isEqualTo(sections.get(1));
+
+        assertThat(base.build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D.plusSeconds(60)).body().path(ReadingSection.KEY)
+                .get("text").asString()).as("다음 실행은 다시 읽음").contains("본문이 뒤늦게 온 글");
+    }
+
     private static com.macrodash.store.InfoStore.Item krReading(String id, String title, String category, Instant published, Instant seen) {
         ObjectNode meta = MAPPER.createObjectNode();
         if (category != null) {

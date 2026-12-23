@@ -677,7 +677,8 @@ public class PaperSettingsService {
         news.put("aliases", Map.of());
         kr.put("news", news);
         // 수집 글(ADR 0036, 한국 패킷 11c_reading) — 켬. 이 키가 없는 지금 행도 켬으로 읽힙니다(ReadingSection.enabled).
-        kr.put("info", ReadingSection.defaultsBody());
+        // 분류를 보지 않는 고르기(kr.info.latest, QA-1113)는 꺼짐 — 키가 없는 지금 행도 꺼짐(ReadingSection.koreaLatest — 배포만으로 바뀌지 않음).
+        kr.put("info", ReadingSection.krDefaultsBody());
         // 판단 이어받기(ADR 0038) — 한국도 꺼짐.
         kr.put("continuity", Continuity.DEFAULT);
         // 복기의 반복 오류(ADR 0051) — 한국도 꺼짐.
