@@ -455,6 +455,21 @@ def test_QA_1139_Tailscale_올림이_실패하면_확인_넷이_맞아도_멈추
     _no_versions_or_secrets(maint)
 
 
+@pytest.mark.parametrize("recovers", [True, False], ids=["복구됨", "복구 안 됨"])
+def test_QA_1139_올림이_실패해도_확인과_복구_한_번은_하고_나서_멈춘다(maint, recovers):
+    """접속 통로라서 바로 멈추지 않습니다 — 올리다 만 채로 화면 프록시 줄이 빠졌으면 복구해 접속을 되살린 뒤 멈춥니다."""
+    maint.upgradable("tailscale")
+    Path(f"{maint.log}.ts-serve-missing").touch()
+    result = maint.run(FAKE_APT_FAIL="tailscale", FAKE_KSTA="3", **({} if recovers else {"FAKE_TS_RECOVERY_FAILS": "1"}))
+    assert result.returncode == 1, result.stdout
+    calls = maint.calls()
+    assert len([c for c in calls if c.startswith("compose restart")]) == 1, "복구는 한 번"
+    assert not [c for c in calls if c.startswith("systemctl reboot")]
+    [msg] = maint.messages()
+    assert ("올림 실패, 확인 넷은 통과(복구 한 번 씀)" if recovers else "올림 실패, 복구 한 번 뒤에도 어긋남") in msg and "재부팅하지 않음" in msg
+    _no_versions_or_secrets(maint)
+
+
 # --------------------------------------------------------------------------- 재부팅(결정 4)과 이어 하기
 @pytest.mark.parametrize("why,expect", [
     ({"FAKE_SET_REBOOT": "1"}, "재부팅 표시(패키지 1개)"),

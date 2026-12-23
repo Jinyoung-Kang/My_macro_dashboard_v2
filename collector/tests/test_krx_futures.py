@@ -105,6 +105,15 @@ def test_QA_1119_COT_OI_Index는_같은_월물의_값만으로_매기고_10거�
     assert rows[14]["cotOiIndex"] == pytest.approx(100.0)      # 만기 전날까지는 앞 월물의 범위
 
 
+def test_QA_1119_COT_OI_Index는_같은_월물이라도_최근_20거래일의_범위로만_매긴다():
+    rows = _rows(*[1000.0] * 25, open_interest=[500_000.0] * 4 + [100_000.0 + 1_000 * day for day in range(21)])
+
+    krx._derive_series(rows)
+
+    assert rows[22]["cotOiIndex"] == pytest.approx(4.5)        # 창에 500,000이 하나 남음(18,000 ÷ 400,000)
+    assert rows[23]["cotOiIndex"] == pytest.approx(100.0)      # 500,000이 창에서 빠짐 — 오르는 값의 맨 위
+
+
 def test_parse_day_returns_none_when_change_field_absent():
     """FLUC_RT가 없으면 None으로 둡니다. 0.0으로 메우지 않습니다."""
     parsed = krx._parse_futures_day("20260911", [
