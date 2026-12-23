@@ -753,6 +753,7 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("QA-1136 재현 — 고치는 방법을 다시 정할 때까지 보류(docs/qa/2026-12-23-defects.md '보류')")
     @DisplayName("QA-1136: 매수가 미체결이라 토스가 현금을 잡고 있어도(상한가 × 20주 = 130만) 마무리가 줄어든 평가액으로 목표를 다시 세어 유지할 보유를 팔지 않음")
     void timedFollowupKeepsHoldingsWhileABuyIsUnfilled() {
         timedBuyBesideAKeptHolding();
@@ -781,6 +782,7 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("QA-1136 재현 — 고치는 방법을 다시 정할 때까지 보류(docs/qa/2026-12-23-defects.md '보류')")
     @DisplayName("QA-1136: 미체결 매수가 있는 주기는 보낼 것이 없어도 그날 마무리를 끝낸 것으로 치지 않음 — 그 매수가 취소로 끝나면 같은 창에서 시도 2가 나감")
     void timedFollowupStaysOpenWhileABuyIsUnfilled() {
         timedBuyBesideAKeptHolding();

@@ -1558,9 +1558,7 @@ class RealTradeJob {
      * <p>범위는 묶음의 종목(목표 종목 ∪ 묶음을 만들 때의 전량 매도 대상 — {@link #batchTargets}, QA-376 ∪ 그 묶음이 주문한 종목)뿐이고, 그날 장중 따라
      * 하기가 손댄 종목(오늘 MIRROR 행이 있거나 흡수되지 않은 장중 대기 주문의
      * 따라 할 시각이 지난 종목)은 뺍니다 — 같은 시간대의 장중 따라 하기 결과를 묶음 목표로 되돌리지 않게(장중에 산 종목을 '책에 없는 보유'로 팔거나, 장중에
-     * 판 종목을 다시 사지 않음). E는 전체 계좌로 셉니다({@link #followupEquity} — 미체결 매수가 잡은 현금은 되돌림). 현금은 이번에 보낼 수 있는 종목(그
-     * 종목의 마무리 시도가 남은 것)에만 배정합니다. 보낼 것이 없는 주기가 오면 그날 마무리를 닫지만, 이 묶음에 미종료 주문이 있으면 닫지 않습니다(QA-1136 —
-     * 취소로 끝나면 시도 2).
+     * 판 종목을 다시 사지 않음). E는 전체 계좌로 셉니다. 현금은 이번에 보낼 수 있는 종목(그 종목의 마무리 시도가 남은 것)에만 배정합니다.
      *
      * <p>현금이 모자라 줄여야 하는 매수(QA-1018 — ADR 0028 덧붙임): 이 묶음에 진행 중인 매도가 있거나 이번 계획이 매도를 보내면 줄여 보내지 않고
      * {@code deferred-cash}로 미룹니다({@link RealTradePlanner.CashCut}) — 줄인 주문이 전량 체결되면 그 종목의 마무리 시도가 닫혀 나머지를 그날 사지
@@ -1601,8 +1599,8 @@ class RealTradeJob {
         boolean selling = rows.stream().anyMatch(row -> RealTradePlanner.SELL.equals(row.side()) && !row.terminal());
         RealTradePlanner.CashCut cut = selling ? RealTradePlanner.CashCut.DEFER : RealTradePlanner.CashCut.DEFER_WITH_SELLS;
         Planned planned = planSync(c, scope, RealTradeStore.PURPOSE_SYNC_FOLLOWUP,
-                (f, r) -> RealTradePlanner.sync(weights, followupEquity(batch, f), f.account(), f.blocked(), f.reserved(), r.withCashCut(cut), true,
-                        scope, sendable));
+                (f, r) -> RealTradePlanner.sync(weights, f.equity(), f.account(), f.blocked(), f.reserved(), r.withCashCut(cut), true, scope,
+                        sendable));
         if (planned == null) {
             return;
         }
@@ -1610,21 +1608,10 @@ class RealTradeJob {
         recordSkips(c, RealTradePlanner.WINDOW_FOLLOWUP, plan.skipped(), null);
         int sent = sendBatchOrders(c, plan.orders(), batch, RealTradeStore.PURPOSE_SYNC_FOLLOWUP, "DAY");
         boolean waiting = plan.skipped().stream().anyMatch(s -> TRANSIENT_SKIPS.contains(s.reason()));
-        boolean unfinished = rows.stream().anyMatch(row -> !row.terminal());
-        if (sent == 0 && plan.orders().isEmpty() && !waiting && !unfinished) {
+        if (sent == 0 && plan.orders().isEmpty() && !waiting) {
             c.day.followupDone = true;
         }
         noteReduced(c, plan, batch, RealTradeStore.PURPOSE_SYNC_FOLLOWUP);
-    }
-
-    /**
-     * 묶음이 이미 있는 마무리의 목표 수량을 세는 평가액(QA-1136). 토스는 미체결 매수에 현금을 상한가로 잡으므로 새로 읽은 E가 그만큼 낮게 나와, 그대로 쓰면
-     * 유지할 보유의 목표까지 줄어 팔게 됩니다. 그래서 잡힌 금액을 되돌린 평가액({@link Fresh#lossEquity} — 손실 판정과 같은 값)을 쓰되, 묶음을 만들 때의
-     * E를 넘지 않게 합니다(토스가 현금을 잡지 않았거나 되돌린 금액이 커도 그 묶음의 목표보다 더 사지 않음). 미체결 매수가 없으면 새로 읽은 E 그대로입니다.
-     * 매수의 현금 배정은 바뀌지 않습니다 — 여전히 지금 매수 가능 금액 안에서만 냅니다.
-     */
-    private static BigDecimal followupEquity(Batch batch, Fresh f) {
-        return batch.equity() == null ? f.equity() : f.equity().max(f.lossEquity().min(batch.equity()));
     }
 
     /**
