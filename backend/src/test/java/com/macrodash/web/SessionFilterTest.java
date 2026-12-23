@@ -903,4 +903,87 @@ class SessionFilterTest {
             assertThat(passed.getHeader("Access-Control-Allow-Origin")).isNull();
         }
     }
+
+    /**
+     * QA-1117 — 세션을 DB에서 읽으므로 DB가 끊기면 필터가 먼저 예외를 만납니다. 필터는 예외 처리기({@link ApiExceptionHandler}) 밖이라
+     * 그 예외가 그대로 나가면 503 안내 대신 500이 되고 CORS 머리글도 없습니다. 인증하지 못한 요청은 컨트롤러로 가지 않아야 합니다.
+     */
+    @Nested
+    @DisplayName("인증하는 동안 DB가 끊김(QA-1117)")
+    class DatabaseDown {
+
+        static final String ALLOWED = "https://my-macro-app.example.ts.net";
+        static final String DEMO_TOKEN = "test-demo-viewer-token-0123456789abcdef";
+
+        private WebConfig.SessionFilter filter(RuntimeException failure) {
+            AppProperties properties = new AppProperties();
+            properties.setDemoViewerToken(DEMO_TOKEN);
+            properties.setFrontendOrigin(ALLOWED);
+            properties.setFrontendPort(8201);
+            properties.setCookieSecure(true);
+            properties.setTailnetOwnerLogin("owner@example.test");
+            UserStore users = mock(UserStore.class);
+            when(users.ready()).thenReturn(true);
+            when(users.firstOwner()).thenThrow(failure);
+            SessionStore sessions = mock(SessionStore.class);
+            when(sessions.findActive(any())).thenThrow(failure);
+            AuthService auth = new AuthService(properties, users, sessions, mock(AuditLogStore.class), new PasswordHasher());
+            return new WebConfig.SessionFilter(auth, WebConfig.allowedOriginPatterns(properties), false,
+                    new com.macrodash.feature.auth.TailnetLogin(properties));
+        }
+
+        private MockHttpServletRequest make(String method, String path, String cookie, String... headers) {
+            MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+            request.setServerName("my-macro-app.example.ts.net");
+            request.setServletPath(path);
+            for (int i = 0; i < headers.length; i += 2) {
+                request.addHeader(headers[i], headers[i + 1]);
+            }
+            if (cookie != null) {
+                request.setCookies(new Cookie(AuthService.COOKIE_NAME, cookie));
+            }
+            return request;
+        }
+
+        private void assertGuided(RuntimeException failure, MockHttpServletRequest request) throws Exception {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            boolean[] reached = {false};
+            filter(failure).doFilter(request, response, (req, res) -> reached[0] = true);
+            assertThat(reached[0]).as("인증하지 못한 요청은 컨트롤러로 가지 않음").isFalse();
+            assertThat(response.getStatus()).isEqualTo(503);
+            assertThat(response.getContentType()).startsWith("application/json");
+            assertThat(response.getContentAsString(StandardCharsets.UTF_8))
+                    .contains("\"error\":\"service_unavailable\"").contains("데이터베이스").doesNotContain("JDBC");
+            assertThat(response.getHeaders("Access-Control-Allow-Origin"))
+                    .isEqualTo(request.getHeader("Origin") == null ? List.of() : List.of(ALLOWED));
+        }
+
+        @org.junit.jupiter.api.Disabled("QA-1117 재현 — 다음 커밋에서 고침")
+        @Test
+        @DisplayName("QA-1117 쿠키가 있는 요청·쿠키 없는 Tailscale 운영자·데모 헤더가 붙은 쓰기는 503과 DB 안내를 받는다(허용한 출처면 CORS 머리글도)")
+        void authenticationFailureIs503WithGuidance() throws Exception {
+            for (RuntimeException failure : List.of(
+                    new org.springframework.jdbc.CannotGetJdbcConnectionException("Failed to obtain JDBC Connection",
+                            new java.sql.SQLException("Connection refused")),
+                    new org.springframework.transaction.CannotCreateTransactionException("Could not open JDBC Connection for transaction",
+                            new java.sql.SQLException("Connection refused")))) {
+                assertGuided(failure, make("GET", "/api/macro/overview", "owner-cookie", "Origin", ALLOWED));
+                assertGuided(failure, make("GET", "/api/macro/overview", "owner-cookie"));
+                assertGuided(failure, make("GET", "/api/paper/overview", null,
+                        com.macrodash.feature.auth.TailnetLogin.HEADER, "owner@example.test"));
+                assertGuided(failure, make("POST", "/api/alerts/rules", "owner-cookie", "Origin", ALLOWED,
+                        DemoViewer.HEADER, DEMO_TOKEN));
+            }
+        }
+
+        @Test
+        @DisplayName("컨트롤러가 던진 예외는 필터가 삼키지 않는다 — 예외 처리기의 몫")
+        void failuresAfterAuthenticationPassThrough() {
+            var failure = new org.springframework.jdbc.CannotGetJdbcConnectionException("down");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> filter(failure).doFilter(
+                    make("GET", "/api/health", null), new MockHttpServletResponse(), (req, res) -> {
+                        throw failure;
+                    })).isSameAs(failure);
+        }
+    }
 }

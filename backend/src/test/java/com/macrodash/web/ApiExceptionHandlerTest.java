@@ -11,6 +11,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.ResponseBody;
@@ -79,6 +80,20 @@ class ApiExceptionHandlerTest {
                 .andExpect(jsonPath("$.message", not(containsString("JDBC"))));
     }
 
+    @org.junit.jupiter.api.Disabled("QA-1117 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1117 트랜잭션을 열다 DB가 끊긴 경우도 503과 DB 안내를 돌려준다")
+    void databaseOutageWhileOpeningTransactionIs503() throws Exception {
+        var mvc = MockMvcBuilders.standaloneSetup(new DatabaseDownEndpoint())
+                .setControllerAdvice(handler).build();
+
+        mvc.perform(get("/boom-tx"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("service_unavailable"))
+                .andExpect(jsonPath("$.message", containsString("데이터베이스")))
+                .andExpect(jsonPath("$.message", not(containsString("JDBC"))));
+    }
+
     // @RestController가 아니라 @Controller + @ResponseBody — RouteInventoryTest가 클래스패스의 @RestController를
     // 전부 세므로, 테스트용 컨트롤러가 실제 경로 목록에 섞이지 않게 합니다.
     @Controller
@@ -87,6 +102,13 @@ class ApiExceptionHandlerTest {
         @ResponseBody
         String boom() {
             throw new CannotGetJdbcConnectionException("Failed to obtain JDBC Connection",
+                    new java.sql.SQLException("Connection refused"));
+        }
+
+        @GetMapping("/boom-tx")
+        @ResponseBody
+        String boomTransaction() {
+            throw new CannotCreateTransactionException("Could not open JDBC Connection for transaction",
                     new java.sql.SQLException("Connection refused"));
         }
     }
