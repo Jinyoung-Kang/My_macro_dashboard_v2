@@ -157,11 +157,13 @@ public class CollectorClient {
         return get(controlClient, builder -> builder.path("/tasks").build(), "/tasks");
     }
 
+    /** 태스크 실행 기록 — {@code task}가 null이면 인자를 보내지 않습니다(전체). */
     public Optional<JsonNode> taskHistory(String task, int limit) {
+        Map<String, Object> variables = new HashMap<>();
         return get(controlClient, uri -> uri.path("/task-history")
                 .queryParam("limit", limit)
-                .queryParamIfPresent("task", Optional.ofNullable(task))
-                .build(), "/task-history");
+                .queryParamIfPresent("task", variable(variables, "task", task))
+                .build(variables), "/task-history");
     }
 
     public Optional<JsonNode> diagnostics() {
@@ -184,15 +186,15 @@ public class CollectorClient {
 
     public Optional<JsonNode> tossExchangeRate(String base, String quote) {
         return get(uri -> uri.path("/toss/exchange-rate")
-                .queryParam("base", base)
-                .queryParam("quote", quote)
-                .build(), "/toss/exchange-rate");
+                .queryParam("base", "{base}")
+                .queryParam("quote", "{quote}")
+                .build(base, quote), "/toss/exchange-rate");
     }
 
     public Optional<JsonNode> tossIndices(String symbols) {
         return get(uri -> uri.path("/toss/indices")
-                .queryParam("symbols", symbols)
-                .build(), "/toss/indices");
+                .queryParam("symbols", "{symbols}")
+                .build(symbols), "/toss/indices");
     }
 
     /**
@@ -224,14 +226,19 @@ public class CollectorClient {
 
     public Optional<JsonNode> liveRadar(String market, String investor, String tradeType,
                                         int topN, String intervalType, String targetDate) {
+        Map<String, Object> variables = new HashMap<>();
+        variables.put("market", market);
+        variables.put("investor", investor);
+        variables.put("tradeType", tradeType);
+        variables.put("intervalType", intervalType);
         return get(uri -> uri.path("/live/radar")
-                .queryParam("market", market)
-                .queryParam("investor", investor)
-                .queryParam("tradeType", tradeType)
+                .queryParam("market", "{market}")
+                .queryParam("investor", "{investor}")
+                .queryParam("tradeType", "{tradeType}")
                 .queryParam("topN", topN)
-                .queryParam("intervalType", intervalType)
-                .queryParamIfPresent("targetDate", Optional.ofNullable(targetDate))
-                .build(), "/live/radar");
+                .queryParam("intervalType", "{intervalType}")
+                .queryParamIfPresent("targetDate", variable(variables, "targetDate", targetDate))
+                .build(variables), "/live/radar");
     }
 
     /**
@@ -242,8 +249,8 @@ public class CollectorClient {
         // 티커는 경로에 들어가고 '^VIX'처럼 그냥 쓸 수 없는 글자가 섞입니다.
         // 문자열로 이어 붙이지 않고 템플릿 변수로 넘겨 한 번만 인코딩되게 합니다.
         return get(liveFetchClient, uri -> uri.path("/live/ticker/{symbol}")
-                .queryParam("period", period)
-                .build(symbol), "/live/ticker");
+                .queryParam("period", "{period}")
+                .build(symbol, period), "/live/ticker");
     }
 
     /** 검색 상세 화면의 시세·핵심 지표·개요(수집기 /live/quote — 미국·해외 Yahoo, 국내 네이버, 5분 캐시). 읽기 한도 {@link #LIVE_FETCH_READ_TIMEOUT}. */
@@ -259,11 +266,24 @@ public class CollectorClient {
      * 읽기 한도 {@link #LIVE_FETCH_READ_TIMEOUT}.
      */
     public Optional<JsonNode> liveNews(String market, String code, String q) {
+        Map<String, Object> variables = new HashMap<>();
         return get(liveFetchClient, uri -> uri.path("/live/news")
-                .queryParamIfPresent("market", Optional.ofNullable(market))
-                .queryParamIfPresent("code", Optional.ofNullable(code))
-                .queryParamIfPresent("q", Optional.ofNullable(q))
-                .build(), "/live/news");
+                .queryParamIfPresent("market", variable(variables, "market", market))
+                .queryParamIfPresent("code", variable(variables, "code", code))
+                .queryParamIfPresent("q", variable(variables, "q", q))
+                .build(variables), "/live/news");
+    }
+
+    /**
+     * 있을 때만 보내는 인자의 자리({@code {name}})와 값을 함께 넣습니다(null이면 둘 다 없음). 값을 자리 대신 그대로 넣으면 '+'가 빈칸으로
+     * 풀리고, 중괄호가 든 값은 주소 틀로 읽혀 요청이 나가지 않습니다(QA-1033·QA-1125).
+     */
+    private static Optional<String> variable(Map<String, Object> variables, String name, String value) {
+        if (value == null) {
+            return Optional.empty();
+        }
+        variables.put(name, value);
+        return Optional.of("{" + name + "}");
     }
 
     /**

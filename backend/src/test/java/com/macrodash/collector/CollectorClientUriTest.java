@@ -302,7 +302,6 @@ class CollectorClientUriTest {
         assertThat(decodedParam("cik")).isEqualTo("{cik}");
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1125 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1125: 뉴스 검색어 — '+'가 빈칸으로 바뀌지 않고 중괄호가 있어도 그대로 도착한다")
     void newsQueryArrivesIntact() {
@@ -315,7 +314,6 @@ class CollectorClientUriTest {
         assertThat(decodedParam("q")).isEqualTo("C++ & {AT&T}");
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1125 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1125: 값을 주소 틀로 읽지 않는다 — 나머지 다섯 조회도 중괄호가 든 값이 그대로 도착한다")
     void bracesInOtherParametersArriveIntact() {
