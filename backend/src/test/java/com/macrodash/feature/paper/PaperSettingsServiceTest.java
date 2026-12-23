@@ -320,6 +320,16 @@ class PaperSettingsServiceTest {
     }
 
     @Test
+    @DisplayName("QA-1132: 자유 시점 판 네 스위치의 설명 — 받는 시점은 지정 시각 하나이고 범위는 Claude 계좌의 것(미국 09:40~15:54, 한국 09:10~15:14 — ADR 0050)")
+    void freeTimingDescriptionsNameTheCurrentMenu() {
+        for (String key : List.of("claude.freeTiming", "claude2.freeTiming", "kr.claude.freeTiming", "kr.claude2.freeTiming")) {
+            assertThat(PaperSettingKeys.find(key).orElseThrow().description()).as(key)
+                    .contains(key.startsWith("kr.") ? "09:10~15:14 KST" : "09:40~15:54 ET").contains("하나만 받는 판").contains("종가는 받지 않음")
+                    .doesNotContain("종가를 받는", "15:19");
+        }
+    }
+
+    @Test
     @DisplayName("자유 시점 판 스위치(ADR 0027 결정 2): 계좌별 넷 모두 기본 꺼짐·규칙 계좌 영향 없음, 키가 없는 옛 행은 꺼짐으로 읽고 판 그대로, 켜는 저장 한 번이 "
             + "판 +1, 계좌1 장중 확인(claude.checkpoint)과 함께 켜는 저장은 거절 — 같은 저장에서 장중 확인을 끄면 받음")
     void freeTimingSwitches() {

@@ -67,7 +67,7 @@ final class CheckpointPacket {
     static final int CHECKPOINT_VERSION = 1;
     /** 장중 확인 응답 스키마(API용과 검사용이 같은 파일 — D26). */
     static final String SCHEMA_RESOURCE = "paper/claude2-checkpoint.schema.json";
-    /** 자유 시점 판의 장중 판단 응답 스키마(ADR 0027 결정 3 — 시점 셋·{@code atLocal}·{@code nextCheckpoint}). */
+    /** 자유 시점 판의 장중 판단 응답 스키마(ADR 0027 결정 3·0050 — 시점 둘 MARKET·AT_MINUTE, {@code atLocal}·{@code nextCheckpoint}). */
     static final String FREE_SCHEMA_RESOURCE = "paper/us-intraday-ft.schema.json";
     /** 결정 종류(paper_decisions.kind — V18). */
     static final String KIND = RuleBookService.CHECKPOINT;

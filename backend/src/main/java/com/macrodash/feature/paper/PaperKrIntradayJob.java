@@ -46,7 +46,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * 감시 저장본({@code paper.watch.kr} — 신원 목록에 자기 행이 있는 것)이 있을 때 <b>한 번</b> Claude를 부릅니다(재시도 없음). 끈 판의 한국 장중 확인
  * 작업({@link PaperKrCheckpointJob} — {@code paper_checkpoints}, 계좌2만)과 같은 규칙이고, 다른 것은 미국 장중 판단 작업({@link PaperIntradayJob})과
  * 같습니다 — 계좌·순번마다 한 행, 응답 결정 종류 {@code INTRADAY_<순번>}, 그 계좌의 자유 시점 판 파이프라인, 예약 행은 정기 문턱·당긴 행은 수동 문턱,
- * 응답 시점 셋({@link FreeTiming#INTRADAY_TIMINGS})과 다음 판단 예약({@code nextCheckpoint}). 한국에는 결정 주기 소상한이 없습니다(하루 상한만).
+ * 응답 시점 둘({@link FreeTiming#INTRADAY_TIMINGS})과 다음 판단 예약({@code nextCheckpoint}). 한국에는 결정 주기 소상한이 없습니다(하루 상한만).
  *
  * <p>보장 1회(ADR 0031 결정 4 — 설정 {@value IntradayPolicy#KR_MIN} ≥ 1일 때만)는 미국과 같은 규칙({@link IntradayScheduler#guarantee})이고 보장 시각은
  * 개장 + 150분(보통 날 11:30 KST, 수능일 12:30 KST), 피드는 감시 1분봉입니다.

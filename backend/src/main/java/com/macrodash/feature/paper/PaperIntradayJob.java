@@ -56,7 +56,7 @@ import java.util.concurrent.locks.ReentrantLock;
  *   <li><b>문턱</b>: 예약 행은 정기 문턱(하루 상한까지), 운영자가 당긴 행({@code manual})은 수동 문턱(상한 − 정기 작업 몫 예약). 계좌2는 결정 주기
  *       소상한({@code claude2.maxCallsPerCycle} — 결정·재시도·장중 판단 합)도 봅니다. 계좌1은 소상한이 없습니다.</li>
  *   <li><b>응답</b>: KEEP·REPLACE는 장중 확인과 같습니다(예상 상태로 검증, 기준 시각이 남은 대기 주문만 대신함). 주문 시점은
- *       {@link FreeTiming#INTRADAY_TIMINGS}(장중 시장가·그날 남은 지정 시각·그날 종가). 응답의 {@code nextCheckpoint}는 다음 순번의 계획 행을 넣거나
+ *       {@link FreeTiming#INTRADAY_TIMINGS}(장중 시장가·그날 남은 지정 시각 — 그날 종가 없음, ADR 0050). 응답의 {@code nextCheckpoint}는 다음 순번의 계획 행을 넣거나
  *       바꿉니다({@link IntradayPlanner#next} — 순번을 다 썼거나 규칙에 맞지 않으면 버리고 사유를 남김, 계좌가 운용 중이 아니면 쓰지 않음).</li>
      <li><b>보장</b>(ADR 0031 결정 4 — 설정 {@value IntradayPolicy#US_MIN} ≥ 1일 때만, 기본 0): 주기마다 먼저 {@link IntradayScheduler#guarantee}가
  *       세션 중간(개장 + 180분, 보통 날 12:30 ET)까지 남은 예약·부른 판단이 없는 계좌에 보장 행(출처 GUARANTEE, 시간별 관측치)을 넣고, 그 행은 예약 행처럼

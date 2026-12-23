@@ -226,7 +226,7 @@ final class ClaudeDecisionPipeline {
     /**
      * 장중 확인 응답 스키마 — 한국 Claude 계좌2는 {@value KrCheckpointPacket#SCHEMA_RESOURCE}(단계 2b), 그 밖(미국 계좌2)은
      * {@value CheckpointPacket#SCHEMA_RESOURCE}. 자유 시점 판(ADR 0027 결정 3)은 그 시장의 장중 판단 응답 스키마
-     * ({@value CheckpointPacket#FREE_SCHEMA_RESOURCE}·{@value KrCheckpointPacket#FREE_SCHEMA_RESOURCE} — 시점 셋·{@code atLocal}·{@code nextCheckpoint}).
+     * ({@value CheckpointPacket#FREE_SCHEMA_RESOURCE}·{@value KrCheckpointPacket#FREE_SCHEMA_RESOURCE} — 시점 둘·{@code atLocal}·{@code nextCheckpoint}).
      */
     static String checkpointSchemaResource(ClaudeBookProfile profile) {
         if (profile.freeTiming()) {
@@ -279,8 +279,8 @@ final class ClaudeDecisionPipeline {
      * {@link ClaudeBookProfile#US_CLAUDE2_CHECKPOINT}(한국 Claude 계좌2는 {@link ClaudeBookProfile#KR_CLAUDE2_CHECKPOINT} — 단계 2b)(받는 시점 MARKET·AT_*·
      * NEXT_CLOSE, 순위 MARKET 0 &lt; … &lt; NEXT_CLOSE 7). 확인 호출은 이 사본이
      * 아니라 원래 파이프라인({@link #attemptCheckpoint})이 합니다 — 이 사본은 {@link #plan}·{@link #insertOrders}·{@link #supersedePendingAfter}만.
-     * 자유 시점 판의 파이프라인이면 그 계좌의 장중 판단 응답 프로필({@link ClaudeBookProfile#intradayReplies} — 장중 시장가·그날 남은 지정 시각·그날
-     * 종가)입니다.
+     * 자유 시점 판의 파이프라인이면 그 계좌의 장중 판단 응답 프로필({@link ClaudeBookProfile#intradayReplies} — 장중 시장가·그날 남은 지정 시각,
+     * 그날 종가 없음 — ADR 0050)입니다.
      *
      * @throws IllegalStateException 장중 확인 판이 아닌 파이프라인
      */
@@ -835,7 +835,7 @@ final class ClaudeDecisionPipeline {
             }
         }
         if (profile.freeTiming()) {
-            // 받는 시점 이름(시가·종가)의 닫힘은 위에서 정해졌고, 여기서 응답에 나온 지정 시각마다 열쇠를 더합니다 — 순위는 기준 시각 순,
+            // 받는 시점 이름(장중 판단의 장중 시장가)의 닫힘은 위에서 정해졌고, 여기서 응답에 나온 지정 시각마다 열쇠를 더합니다 — 순위는 기준 시각 순,
             // 범위 밖·지난 시각·시각 없는 AT_MINUTE는 닫힘.
             timingRules = FreeTiming.validation(timingRules, minutes, market.calendar().nextTradingDay(asOf), clock.instant(),
                     market.calendar(), market.definition() == KrPaperMarket.INSTANCE, profile.timings().contains(PaperBooks.MARKET));
