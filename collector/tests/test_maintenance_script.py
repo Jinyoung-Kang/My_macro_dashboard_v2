@@ -308,6 +308,17 @@ def test_ADR0053_서버_폴더의_판이_끝까지_배포한_판과_다르면_�
     assert "건너뜀" in msg and "기록 없음" in msg and "deploy.sh" in msg
 
 
+@pytest.mark.xfail(strict=True, reason="QA-1140 재현 — 앞 8자 뒤에 40자 전체가 이어 붙음")
+def test_QA_1140_건너뜀_알림은_마지막_배포_판을_앞_여덟_자로만_적는다(maint):
+    other = "0123456789abcdef0123456789abcdef01234567"
+    (maint.here / "backups/.last-deploy-ok").write_text(f"{int(time.time())} 2026-12-01T00:00:00Z {other}\n", encoding="utf-8")
+    result = maint.run()
+    assert result.returncode == 0
+    _nothing_changed(maint)
+    [msg] = maint.messages()
+    assert "판(main@01234567)과 다름" in msg and other not in msg
+
+
 def test_ADR0053_배포가_잠금을_쥐고_있으면_건너뛴다(maint):
     with (maint.here / "backups/.deploy.lock").open("a") as held:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
