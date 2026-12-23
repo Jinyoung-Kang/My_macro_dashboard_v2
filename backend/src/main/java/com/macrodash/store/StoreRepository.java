@@ -58,7 +58,7 @@ public class StoreRepository {
      *
      * <p>예전에는 DataAccessException을 삼키고 "없음"으로 답했습니다. 그러면 auto 모드의
      * StoreReader가 "저장본이 없다"고 보고 수집기를 90초씩 기다렸고, 화면은 "수집기를
-     * 실행하세요"라는 틀린 안내를 냈습니다. 500이 나와야 원인(DB)이 보입니다.
+     * 실행하세요"라는 틀린 안내를 냈습니다. 그대로 올려야 503 안내(QA-009·1117)로 원인(DB)이 보입니다.
      */
     public Optional<Snapshot> readSnapshot(String name) {
         Snapshot cached = parsed.get(name);

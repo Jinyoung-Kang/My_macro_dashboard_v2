@@ -995,7 +995,7 @@ public class ClaudeBookService {
         ClaudeSettings claude = ClaudeSettings.from(row.body());
         Claude2Settings book2 = Claude2Settings.from(row.body());
         // 장중 확인(단계 2)을 켠 실행 설정이면 c2 판(스키마 checkpoint 칸·고정 문단 c2-2·패킷 판 2), 끄면 단계 1 판 그대로(바이트까지 — §16-3).
-        // 자유 시점 판(ADR 0027 — claude2.freeTiming)을 켠 실행 설정이면 그 둘 대신 켠 판(시가·분 단위 지정 시각·종가).
+        // 자유 시점 판(ADR 0027 — claude2.freeTiming)을 켠 실행 설정이면 그 둘 대신 켠 판(정기 결정의 시점은 분 단위 지정 시각 하나).
         ClaudeDecisionPipeline off = book2.checkpoints() ? claude2Checkpoints : pipelines.get(PaperBooks.CLAUDE2);
         if (off == null) {
             throw new IllegalArgumentException("계좌2 결정 문맥이 없습니다");
