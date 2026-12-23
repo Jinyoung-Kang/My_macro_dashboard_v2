@@ -764,3 +764,25 @@ def test_긴_요약은_상한에서_자른다():
     summary = svc.parse_feed(rss).items[0]["summary"]
 
     assert svc.MAX_SUMMARY_CHARS - 5 <= len(summary) <= svc.MAX_SUMMARY_CHARS + 1 and summary.endswith("…")
+
+
+def _one_item(description: str, title: str = "Banks lead gains") -> bytes:
+    return ('<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>'
+            f'<item><title>{title}</title><link>https://example.com/a</link>'
+            f'<pubDate>Wed, 11 Nov 2026 03:00:00 GMT</pubDate><description>{description}</description></item>'
+            '</channel></rss>').encode("utf-8")
+
+
+ENTITY_SUMMARIES = [
+    ("S&amp;P 500 rose", "S&P 500 rose"),
+    ("<![CDATA[S&P 500 rose]]>", "S&P 500 rose"),
+    ("S&amp;amp;P 500 rose", "S&P 500 rose"),
+    ("It&amp;#8217;s up&amp;nbsp; again", "It’s up again"),
+]
+
+
+@pytest.mark.parametrize("description, expected", ENTITY_SUMMARIES)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1112 — 태그가 없는 요약의 엔티티를 풀지 않음")
+def test_QA_1112_태그가_없는_요약도_특수문자를_푼다(description, expected):
+    """feedparser는 태그가 없는 설명 글도 HTML로 돌려줍니다('S&P' → 'S&amp;P'). 그대로 저장하면 화면과 검색에 '&amp;'가 남습니다."""
+    assert svc.parse_feed(_one_item(description)).items[0]["summary"] == expected
