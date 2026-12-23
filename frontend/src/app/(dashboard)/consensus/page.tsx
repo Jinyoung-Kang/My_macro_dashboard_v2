@@ -443,7 +443,7 @@ function NewBuysCard({ reportDate }: { reportDate: string }) {
         <>
           <NewBuysTable rows={data.rows} krw={usdKrw} />
           <p className="mt-2 text-xs text-text-3">
-            기준 분기 {data.rows[0]?.reportDate ?? EMPTY} · {data.note}
+            기준 분기 {data.baseReportDate ?? EMPTY} · {data.note}
           </p>
         </>
       )}

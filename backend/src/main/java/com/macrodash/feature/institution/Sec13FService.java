@@ -21,8 +21,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -574,6 +576,11 @@ public class Sec13FService {
      * 직전 분기와 비교할 수 없는 경우(주식 수 누락 등)는 <b>세지 않습니다</b> —
      * 모르는 것을 신규 매수로 올리면 없던 테마가 생깁니다.
      *
+     * <p>모든 기관을 <b>한 분기</b>로 셉니다(QA-1120) — 기관마다 자기 최신 분기를 쓰면 1년 전에 담은 곳이나 공시 기간에 먼저 낸 곳이
+     * '이번 분기'에 섞입니다. 분기를 고르지 않으면 {@link #commonLatestQuarter}가 정한 분기이고, 쓴 분기는 {@code baseReportDate}로
+     * 내려보냅니다({@code reportDate}는 요청 그대로).
+     *
+     * @param reportDate 볼 분기(비어 있으면 가장 많은 기관이 낸 최신 분기)
      * @param minHolders 최소 몇 곳이 새로 담았을 때 목록에 올릴지
      */
     public Map<String, Object> newBuys(List<String> ciks, String reportDate, int minHolders) {
@@ -583,49 +590,35 @@ public class Sec13FService {
         List<String> participants = new ArrayList<>();
         Set<String> availableDates = new LinkedHashSet<>();
 
+        String requested = reportDate == null || reportDate.isBlank() ? null : reportDate;
+        Map<String, QuarterBuys> buysByCik = new LinkedHashMap<>();
         for (String cik : ciks) {
-            Optional<Snapshot> snapshot = history.read(cik);
-            if (snapshot.isEmpty() || snapshot.get().payload() == null) {
-                continue;
-            }
-            List<JsonNode> quarters = dedupeByReportDate(
-                    Json.array(snapshot.get().payload(), "quarters"));
+            List<JsonNode> quarters = storedQuarters(cik);
             if (quarters.size() < 2) {
                 // 비교할 직전 분기가 없으면 신규 매수를 판정할 수 없습니다.
                 continue;
             }
             quarters.forEach(q -> availableDates.add(Json.asText(q, "reportDate")));
+            buysByCik.put(cik, quarterBuys(quarters,
+                    requested != null ? requested : Json.asText(quarters.getFirst(), "reportDate")));
+        }
+        String baseReportDate = requested != null ? requested : commonLatestQuarter(buysByCik.values());
 
-            int index = 0;
-            if (reportDate != null && !reportDate.isBlank()) {
-                index = -1;
-                for (int i = 0; i < quarters.size() - 1; i++) {
-                    if (reportDate.equals(Json.asText(quarters.get(i), "reportDate"))) {
-                        index = i;
-                        break;
-                    }
-                }
-                if (index < 0) {
-                    continue;
-                }
+        for (Map.Entry<String, QuarterBuys> entry : buysByCik.entrySet()) {
+            String cik = entry.getKey();
+            QuarterBuys buys = entry.getValue();
+            if (baseReportDate != null && !baseReportDate.equals(buys.reportDate())) {
+                // 최신 분기가 기준과 다른 기관만 다시 읽습니다 — 분기 이력(기관 하나에 수 MB)을 한꺼번에 들고 있지 않으려는 것입니다.
+                buys = quarterBuys(storedQuarters(cik), baseReportDate);
             }
-
-            JsonNode current = quarters.get(index);
-            JsonNode previous = HoldingsJson.previousQuarter(quarters, current);
-            if (previous == null) {
-                // 바로 앞 분기가 저장돼 있지 않으면(분기가 빠진 기관) 신규 매수를 판정할 수 없습니다(QA-085).
+            if (buys.holdings() == null) {
                 continue;
             }
             String institution = history.name(cik);
             participants.add(institution);
-
-            for (Map<String, Object> holding : compareQuarters(current, previous, 200)) {
-                String action = String.valueOf(holding.get("action"));
-                if (!action.contains("신규 매수")) {
-                    continue;
-                }
+            for (Map<String, Object> holding : buys.holdings()) {
                 aggregate.computeIfAbsent(securityKey(holding),
-                                key -> new Tally(key, holding.get("cusip"), Json.asText(current, "reportDate")))
+                                key -> new Tally(key, holding.get("cusip"), baseReportDate))
                         .add(institution, holding);
             }
         }
@@ -656,12 +649,63 @@ public class Sec13FService {
         out.put("participantCount", participants.size());
         out.put("availableDates", availableDates.stream().sorted(Comparator.reverseOrder()).toList());
         out.put("reportDate", reportDate);
+        out.put("baseReportDate", baseReportDate);
         out.put("minHolders", minHolders);
         out.put("rows", rows);
         out.put("available", !rows.isEmpty());
         out.put("note", "직전 분기와 비교할 수 없는 항목(주식 수 누락 등)은 세지 않습니다. "
                 + "13F는 분기 공시이며 45일 지연입니다.");
         return out;
+    }
+
+    /** 그 기관의 저장된 분기들(같은 보고일은 하나, 최신이 앞). 저장본이 없으면 빈 목록. */
+    private List<JsonNode> storedQuarters(String cik) {
+        return history.read(cik)
+                .map(Snapshot::payload)
+                .map(payload -> dedupeByReportDate(Json.array(payload, "quarters")))
+                .orElse(List.of());
+    }
+
+    /**
+     * 한 기관이 한 분기에 새로 담은 종목. {@code holdings}가 {@code null}이면 판정할 수 없음 — 그 분기나 바로 앞 분기가 저장돼 있지
+     * 않습니다(분기가 빠진 기관 — QA-085).
+     */
+    private record QuarterBuys(String reportDate, List<Map<String, Object>> holdings) {
+    }
+
+    private QuarterBuys quarterBuys(List<JsonNode> quarters, String reportDate) {
+        JsonNode current = quarters.stream()
+                .filter(quarter -> Objects.equals(reportDate, Json.asText(quarter, "reportDate")))
+                .findFirst().orElse(null);
+        JsonNode previous = current == null ? null : HoldingsJson.previousQuarter(quarters, current);
+        if (previous == null) {
+            return new QuarterBuys(reportDate, null);
+        }
+        return new QuarterBuys(reportDate, compareQuarters(current, previous, 200).stream()
+                .filter(holding -> String.valueOf(holding.get("action")).contains("신규 매수"))
+                .toList());
+    }
+
+    /**
+     * 공통 신규 매수의 기준 분기 — 최신 분기의 신규 매수를 판정할 수 있는(바로 앞 분기도 저장된) 기관들의 최신 분기 가운데 가장 많은 것,
+     * 수가 같으면 더 새 것(QA-1120). 가장 새 분기를 쓰지 않는 까닭: 공시 기간 초에는 먼저 낸 한두 곳뿐이라 목록이 몇 주 비어 버립니다.
+     * 판정할 수 있는 기관이 없으면 {@code null}.
+     */
+    private static String commonLatestQuarter(Collection<QuarterBuys> latest) {
+        Map<String, Integer> filers = new TreeMap<>();
+        for (QuarterBuys buys : latest) {
+            if (buys.holdings() != null) {
+                filers.merge(buys.reportDate(), 1, Integer::sum);
+            }
+        }
+        // 날짜 차례로 훑으며 같거나 많으면 바꿉니다 — 수가 같으면 뒤(더 새 분기)가 남습니다.
+        String base = null;
+        for (String date : filers.keySet()) {
+            if (base == null || filers.get(date) >= filers.get(base)) {
+                base = date;
+            }
+        }
+        return base;
     }
 
     /**

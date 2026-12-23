@@ -192,7 +192,10 @@ export interface NewBuysResponse {
   participants: string[];
   participantCount: number;
   availableDates: string[];
+  /** 요청한 분기 그대로(고르지 않았으면 null) */
   reportDate?: string | null;
+  /** 실제로 센 분기 하나 — 고르지 않았으면 가장 많은 기관이 낸 최신 분기, 셀 수 있는 기관이 없으면 null */
+  baseReportDate?: string | null;
   minHolders: number;
   note?: string;
   rows: {

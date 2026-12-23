@@ -103,7 +103,6 @@ class Sec13FQuarterGapTest {
                 """.formatted(latest, previous);
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1120 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1120 공통 신규 매수 — 분기를 고르지 않으면 가장 많은 기관이 낸 최신 분기 하나로만 센다(1년 전 매수를 '이번 분기'에 섞지 않음)")
     void newBuysCountOneQuarterOnly() {
@@ -125,7 +124,6 @@ class Sec13FQuarterGapTest {
         assertThat(service.newBuys(ciks, "2025-09-30", 1).get("baseReportDate")).as("고르면 그 분기").isEqualTo("2025-09-30");
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1120 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1120 공시 기간 — 한 곳만 새 분기를 냈으면 아직 많은 쪽이 기준이고, 수가 같으면 새 분기가 기준이다")
     void newBuysBaseQuarterDuringFilingSeason() {
