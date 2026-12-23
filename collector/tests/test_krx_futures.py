@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from app import krcalendar
 from app.services import krx
 
 
@@ -30,6 +31,14 @@ def _rows(*closes, open_interest=None):
             "marketPhase": krx.PHASE_UNKNOWN,
             "cotOiIndex": None,
         })
+    return rows
+
+
+def _dated(*days):
+    """(날짜, 종가, 미결제약정)마다 한 행 — 날짜 사이가 비는 시계열."""
+    rows = _rows(*[close for _, close, _ in days], open_interest=[oi for _, _, oi in days])
+    for row, (day, _, _) in zip(rows, days):
+        row["date"] = day
     return rows
 
 
@@ -112,6 +121,46 @@ def test_QA_1119_COT_OI_Index는_같은_월물이라도_최근_20거래일의_�
 
     assert rows[22]["cotOiIndex"] == pytest.approx(4.5)        # 창에 500,000이 하나 남음(18,000 ÷ 400,000)
     assert rows[23]["cotOiIndex"] == pytest.approx(100.0)      # 500,000이 창에서 빠짐 — 오르는 값의 맨 위
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1118 재현 — 빠진 거래일을 건너뛰고 이틀 치를 하루 변화로 계산")
+def test_QA_1118_거래일_하루를_못_받은_다음_행은_이틀_치를_하루_변화로_내지_않는다():
+    """
+    날짜별 요청 하나가 실패하면 휴장일과 똑같이 빈 응답이라 그 날이 소리 없이 빠집니다. 그다음 행을 두 거래일 앞과 견주면 이틀 치
+    변화가 하루 변화로 나가고 국면도 뒤집힙니다(11-25를 못 받으면 11-26이 +0.28%·신규 롱이 아니라 -6.60%·신규 숏).
+    """
+    rows = _dated(("2026-11-23", 1000.0, 300_000.0), ("2026-11-24", 1010.0, 301_000.0), ("2026-11-26", 943.35, 306_690.0))
+    rows[2]["changePctReported"] = 0.28
+
+    krx._derive_series(rows)
+
+    assert rows[1]["changePct"] == pytest.approx(1.0) and rows[1]["oiChange"] == 1_000.0
+    assert rows[2]["changePct"] == pytest.approx(0.28)         # KRX가 그날 하루 변화로 보고한 값
+    assert rows[2]["oiChange"] is None
+    assert rows[2]["marketPhase"] == krx.PHASE_UNKNOWN
+
+    rows = _dated(("2026-11-24", 1010.0, 301_000.0), ("2026-11-26", 943.35, 306_690.0))
+    krx._derive_series(rows)
+    assert rows[1]["changePct"] is None                        # 보고값도 없으면 모름
+
+
+def test_QA_1118_주말과_휴장일을_건넌_행은_지금처럼_계산한다():
+    """금요일 → 월요일, 공휴일(2026-12-25), 연말 휴장일(2026-12-31)과 새해 첫날은 빠진 거래일이 아닙니다."""
+    before = krcalendar.holidays()
+    krcalendar.set_holidays({"2026-12-25", "2027-01-01"})
+    try:
+        rows = _dated(("2026-12-18", 1000.0, 300_000.0), ("2026-12-21", 1010.0, 301_000.0),      # 금 → 월
+                      ("2026-12-22", 1010.0, 301_000.0), ("2026-12-23", 1010.0, 301_000.0),
+                      ("2026-12-24", 1010.0, 301_000.0), ("2026-12-28", 1020.1, 299_000.0),      # 성탄절 + 주말
+                      ("2026-12-29", 1020.1, 299_000.0), ("2026-12-30", 1020.1, 299_000.0),
+                      ("2027-01-04", 1009.899, 300_000.0))                                       # 연말 휴장 + 새해 + 주말
+        krx._derive_series(rows)
+    finally:
+        krcalendar.set_holidays(before)
+
+    assert [rows[i]["changePct"] for i in (1, 5, 8)] == [pytest.approx(1.0), pytest.approx(1.0), pytest.approx(-1.0)]
+    assert [rows[i]["oiChange"] for i in (1, 5, 8)] == [1_000.0, -2_000.0, 1_000.0]
+    assert all(row["marketPhase"] != krx.PHASE_UNKNOWN for row in rows[1:])
 
 
 def test_parse_day_returns_none_when_change_field_absent():
