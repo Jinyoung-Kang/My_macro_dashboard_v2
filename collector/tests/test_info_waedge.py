@@ -23,9 +23,34 @@ def _list_item(n: int, title: str) -> str:
             f'<div class="text-base font-bold leading-snug line-clamp-2 sm:line-clamp-1">{title}</div>'
             f'<div class="mt-1 text-[13.5px] line-clamp-1">요약 {n}</div>'
             f'<div class="mt-1.5"><div class="flex items-center gap-1.5 min-w-0 text-xs whitespace-nowrap">'
-            f'<span class="shrink-0 font-bold">시장 · 국내</span><span class="min-w-0 truncate">데스크 · AI 작성</span>'
+            f'<span class="shrink-0 font-bold">시장 · 마켓 브리핑</span><span class="min-w-0 truncate">데스크 · AI 작성</span>'
             f'<span class="shrink-0 tabular-nums">· <time dateTime="2026-11-11T05:30:00.000Z">14:30</time></span>'
             f'</div></div></div></a></li>')
+
+
+# 2026-11-26부터 목록의 글 앞에 붙은 작은 그림 칸 — 앞의 셋은 2026-12-23에 실제 화면에서 본 구조이고, 나머지는 조금 다른 모양입니다.
+_THUMB = '<div class="shrink-0 rounded-sm overflow-hidden" data-testid="waisod-news-thumb"><div class="w-full">{}</div></div>'
+_ARTS = {
+    "등락률": _THUMB.format('<span class="font-black tabular-nums whitespace-nowrap"><span class="font-bold">▲</span>1.08%</span>'
+                         '<span class="mt-[2%] font-bold">상승</span>'),
+    "큰 숫자": _THUMB.format('<span class="font-black tabular-nums whitespace-nowrap">5,200선</span>'),
+    "이름표와 값": _THUMB.format('<span class="leading-tight line-clamp-2">코스피</span><span class="font-bold whitespace-nowrap">5,261.84</span>'),
+    "글자가 든 값": _THUMB.format('<span class="line-clamp-2">심리</span><span class="font-bold whitespace-nowrap">72점</span>'),
+    "이름표만": _THUMB.format('<span class="line-clamp-2">좋아요</span>'),
+    "시각이 든 그림": _THUMB.format('<span class="line-clamp-2">코스닥</span><span>709.44</span><span>▼</span>'
+                             '<time dateTime="2026-11-11T06:30:00.000Z">15:30</time>'),
+}
+_PLACES = {
+    "글 칸 옆": 'class="block group">',
+    "글 칸 안의 제목 앞": 'class="min-w-0 flex-1">',
+    "제목과 요약 사이": '</div><div class="mt-1 text-[13.5px] line-clamp-1">',
+}
+
+
+def _with_art(n: int, title: str, art: str, place: str) -> str:
+    item, mark = _list_item(n, title), _PLACES[place]
+    assert item.count(mark) == 1
+    return item.replace(mark, f'</div>{art}{mark[6:]}' if mark.startswith("</div>") else mark + art)
 
 
 def _list_page() -> str:
@@ -95,8 +120,43 @@ def test_글_목록은_밝은_어두운_판을_하나로_줄이고_칸을_읽는
     assert [e["url"] for e in entries] == ["https://news.waedge.ai/a/11.html", "https://news.waedge.ai/a/12.html"]
     first = entries[0]
     assert first["title"] == "첫 글" and first["summary"] == "요약 11"
-    assert first["category"] == "시장 · 국내" and first["author"] == "데스크 · AI 작성"
+    assert first["category"] == "시장 · 마켓 브리핑" and first["author"] == "데스크 · AI 작성"
     assert first["published_at"] == datetime(2026, 11, 11, 5, 30, tzinfo=timezone.utc)
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1114 — 그림 칸을 제목·요약·분류로 읽음")
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize("art", _ARTS)
+def test_QA1114_글에_붙은_그림_칸을_제목_요약_분류로_읽지_않는다(art, place):
+    page = f"<html><body><ul>{_with_art(11, '첫 글', _ARTS[art], place)}{_list_item(12, '둘째 글')}</ul></body></html>"
+
+    first, second = info_waedge.parse_list(page)
+
+    assert (first["title"], first["summary"]) == ("첫 글", "요약 11")
+    assert (first["category"], first["author"]) == ("시장 · 마켓 브리핑", "데스크 · AI 작성")
+    assert first["published_at"] == datetime(2026, 11, 11, 5, 30, tzinfo=timezone.utc)
+    assert (second["title"], second["summary"], second["category"]) == ("둘째 글", "요약 12", "시장 · 마켓 브리핑")
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1114 — 같은 글로 가는 앞쪽 띠의 링크를 글로 읽음")
+def test_QA1114_목록_앞_띠의_링크가_아니라_글_줄을_읽는다():
+    strip = f'<div><a href="a/11.html">{_ARTS["등락률"]}</a></div>'
+    page = f"<html><body>{strip}<ul>{_list_item(11, '첫 글')}{_list_item(12, '둘째 글')}</ul></body></html>"
+
+    entries = info_waedge.parse_list(page)
+
+    assert [(e["title"], e["summary"], e["category"]) for e in entries] == [
+        ("첫 글", "요약 11", "시장 · 마켓 브리핑"), ("둘째 글", "요약 12", "시장 · 마켓 브리핑")]
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1114 — 옆의 최신 기사 상자를 시장 글로 읽음")
+def test_QA1114_옆의_최신_기사_상자와_사이트_안내의_링크는_시장_글이_아니다():
+    side = ('<aside><ol><li><a href="a/90.html"><div><div class="font-bold line-clamp-2">거장 글</div><div>'
+            f'<time dateTime="2026-11-11T05:50:00.000Z">14:50</time></div></div>{_ARTS["이름표와 값"]}</a></li></ol></aside>')
+    sitemap = '<footer><nav><ul><li><a href="a/91.html">연재</a></li></ul></nav></footer>'
+    page = f"<html><body><main><ul>{_list_item(11, '첫 글')}</ul>{side}</main>{sitemap}</body></html>"
+
+    assert [e["title"] for e in info_waedge.parse_list(page)] == ["첫 글"]
 
 
 def test_글_목록이_비면_형식_바뀜():
@@ -127,7 +187,7 @@ def test_새_글만_상세_페이지를_열고_실행당_상한을_지킨다(sto
     assert again[1] == 1
     assert fetch.calls.count("https://news.waedge.ai/a/11.html") == 1, "본문을 받은 글은 다시 열지 않습니다"
     row = store.info_item(info_text.item_id("https://news.waedge.ai/a/12.html"))
-    assert row["body_status"] == "full" and row["kind"] == "brief" and row["meta"]["category"] == "시장 · 국내"
+    assert row["body_status"] == "full" and row["kind"] == "brief" and row["meta"]["category"] == "시장 · 마켓 브리핑"
 
 
 def test_QA393_상세_페이지를_보내지_못하면_시도_횟수를_세지_않는다(store):
