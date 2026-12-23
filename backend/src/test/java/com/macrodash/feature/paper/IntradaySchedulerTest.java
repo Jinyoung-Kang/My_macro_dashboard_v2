@@ -20,7 +20,10 @@ import java.util.Map;
 
 import static com.macrodash.feature.paper.PaperFixtures.MAPPER;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 /**
  * 장중 판단 보장 1회({@link IntradayScheduler} — ADR 0031 결정 4) — 순수 판정(보장 시각·넣을 시각·순번)과 FakePaperStore 위의 넣기(스위치·계좌·
@@ -523,5 +526,33 @@ class IntradaySchedulerTest {
         assertThat(krGuarantee(kst(KR_DAY, 14, 48, 30))).containsExactly(Map.entry("kr_claude 2026-12-02 #2", "PLANNED GUARANTEE 14:50 KST"));
         assertThat(store.intradayPlans(PaperBooks.KR_CLAUDE, KR_DAY).get(1).sourceDecisionId()).isEqualTo(source);
         assertThat(krGuarantee(kst(KR_DAY, 14, 52, 0))).isEmpty();
+
+        // 14:40 판단이 막는 앞 판단이어도, 까닭을 적기 전에 손으로 당긴 14:49 판단이 있으면 마감 전 판단이 있는 날입니다.
+        LocalDate next = KR_DAY.plusDays(1);
+        long again = settled(PaperBooks.KR_CLAUDE, next, LocalTime.of(14, 40), PaperBooks.CHECKPOINT_DONE);
+        store.upsertPlannedIntradayPlan(IntradayPlan.planned(PaperBooks.KR_CLAUDE, next, 2, LocalTime.of(14, 49), "HOURLY", List.of(), "q", "ft-3", true, again, null));
+        assertThat(krGuarantee(kst(next, 14, 48, 30))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("QA-1133: 다른 계좌의 넣기가 예외로 끝난 주기에는 결과가 버려지므로, 까닭은 다음 주기에 다시 남긴다. 까닭을 읽지 못한 주기에도 예외로 끝내지 않는다")
+    void closeReasonSurvivesAFailedCycle() {
+        krCloseOnly();
+        ((ObjectNode) body().get("kr").get("claude2")).put("freeTiming", true);
+        store.books.put(PaperBooks.KR_CLAUDE2, new Book(PaperBooks.KR_CLAUDE2, PaperBooks.KIND_CLAUDE, "kr2", 100_000, FRI, PaperBooks.ACTIVE, store.dbNow));
+        settled(PaperBooks.KR_CLAUDE, KR_DAY, LocalTime.of(14, 40), PaperBooks.CHECKPOINT_DONE);
+        freeDecision(PaperBooks.KR_CLAUDE2, KR_DAY.minusDays(1), PacketBuilder.VARIANT_FREE);
+        String key = "kr_claude 2026-12-02 마감 전";
+        assertThatThrownBy(() -> scheduler.guarantee(PaperKrIntradayJob.BOOKS, store.settings, KR, true, kst(KR_DAY, 14, 48, 10), (code, source) -> {
+            throw new IllegalStateException("문을 읽지 못함");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(krGuarantee(kst(KR_DAY, 14, 49, 10))).containsOnlyKeys("kr_claude2 2026-12-02 #1", key);
+
+        // 까닭을 보는 읽기만 한 번 실패(14:41 — 넣을 때가 아니라 이 읽기가 그 주기의 첫 읽기): 예외로 끝내지 않고 다음 주기에 남깁니다.
+        FakePaperStore flaky = spy(store);
+        doThrow(new IllegalStateException("읽지 못함")).doCallRealMethod().when(flaky).intradayPlans(PaperBooks.KR_CLAUDE, KR_DAY);
+        scheduler = new IntradayScheduler(flaky, new PaperLedgerService(flaky, mock(PaperMarketData.class), MAPPER), MAPPER);
+        assertThat(krGuarantee(kst(KR_DAY, 14, 41, 10))).isEmpty();
+        assertThat(krGuarantee(kst(KR_DAY, 14, 42, 10))).containsOnlyKeys(key);
     }
 }

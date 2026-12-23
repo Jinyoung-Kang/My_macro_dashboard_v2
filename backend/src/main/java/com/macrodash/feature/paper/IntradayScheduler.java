@@ -13,6 +13,8 @@ import com.macrodash.store.PaperStore.Position;
 import com.macrodash.store.PaperStore.SettingsRow;
 import com.macrodash.store.Snapshot;
 import com.macrodash.support.Json;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -67,6 +69,8 @@ import java.util.function.ToDoubleFunction;
  * {@link Gate})은 버리고(SUPPRESSED) 작업 기록에만 남깁니다. 당김이 막히면({@link Gate}) 사건만 붙입니다.
  */
 final class IntradayScheduler {
+
+    private static final Logger log = LoggerFactory.getLogger(IntradayScheduler.class);
 
     /** 운영자가 넣은 새 행의 질문. */
     static final String MANUAL_QUESTION = "운영자가 요청한 장중 판단 — 지금 대기 주문과 보유를 그대로 둘지 본다";
@@ -612,14 +616,9 @@ final class IntradayScheduler {
         }
         IntradayPolicy policy = IntradayPolicy.from(row.body());
         FreeTimingSettings free = FreeTimingSettings.from(row.body());
-        List<String> fixedBooks = books.stream().filter(code -> policy.fixed(code) && free.on(code) && free.intradayMax(code) >= 1).toList();
-        noteCloseTaken(out, fixedBooks, session, calendar, korea, times, last, now);
-        if (now.isAfter(last)) {
-            return out;
-        }
         Instant firstFixed = times.get(0).minus(FIXED_LEAD);
         String zone = korea ? " KST" : " ET";
-        for (String code : books) {
+        for (String code : now.isAfter(last) ? List.<String>of() : books) {
             // 고정 일정 판(ADR 0039)의 계좌는 보장 1회 대신 고정 두 시각을 같은 길로 넣습니다(끈 계좌는 아래 보장 규칙 그대로).
             boolean fixed = policy.fixed(code);
             int min = policy.minPerSession(code);
@@ -663,12 +662,16 @@ final class IntradayScheduler {
                         + FreeTiming.label(created.atLocal()) + zone);
             }
         }
+        List<String> fixedBooks = books.stream().filter(code -> policy.fixed(code) && free.on(code) && free.intradayMax(code) >= 1).toList();
+        noteCloseTaken(out, fixedBooks, session, calendar, korea, times, last, now);
         return out;
     }
 
     /**
      * 끝난 앞 판단 때문에 마감 전 고정 판단을 넣지 못한 계좌의 까닭 한 줄({@link #closeBlocker} — QA-1133). 넣지 않는 것은 전과 같고, 작업 기록에 아무것도
      * 남지 않던 것을 남깁니다. 그 판단의 호출이 길어져 받는 범위가 끝난 뒤에야 다음 주기가 도는 날이 있어 마감 전 시각 + {@link #FIXED_GRACE}까지 봅니다.
+     * 넣기를 모두 마친 뒤에 봅니다 — 넣기가 예외로 끝난 주기에는 결과가 버려지므로 적었다고 표시하지 않고 다음 주기에 다시 봅니다. 여기서 읽지 못하면 넣은 행의
+     * 기록을 잃지 않게 삼키고 다음 주기에 다시 봅니다.
      */
     private void noteCloseTaken(Map<String, String> out, List<String> books, LocalDate session, TradingCalendar calendar, boolean korea,
                                 List<Instant> times, Instant last, Instant now) {
@@ -686,7 +689,13 @@ final class IntradayScheduler {
             if (closeNoted.contains(code)) {
                 continue;
             }
-            List<IntradayPlan> rows = store.intradayPlans(code, session);
+            List<IntradayPlan> rows;
+            try {
+                rows = store.intradayPlans(code, session);
+            } catch (RuntimeException e) {
+                log.warn("장중 판단: {} {} 마감 전 판단의 까닭을 읽지 못함 — 다음 주기에 다시 봅니다: {}", code, session, e.toString());
+                continue;
+            }
             IntradayPlan taken = inFixedSlot(rows, session, calendar, times, index) ? null : closeBlocker(rows, session, calendar, korea, close);
             if (taken != null) {
                 closeNoted.add(code);
