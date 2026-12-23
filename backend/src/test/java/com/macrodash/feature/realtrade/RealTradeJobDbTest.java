@@ -771,13 +771,42 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @DisplayName("QA-1136: 토스가 미체결 매수에 현금을 잡지 않아도(매수 가능 금액 그대로) 되돌린 금액만큼 목표를 키워 더 사지 않음 — 묶음을 만들 때의 평가액이 상한")
+    @DisplayName("QA-1136: 토스가 미체결 매수에 현금을 잡지 않아도(매수 가능 금액 그대로) 되돌린 금액만큼 목표를 키워 더 사지 않음")
     void timedFollowupDoesNotGrowTargetsWhenCashIsNotHeld() {
         timedBuyBesideAKeptHolding();
 
         tossOrderOfA("PENDING", null);
         run("09:10:40");
         run("09:11:15");
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
+    @DisplayName("QA-1136: 현금이 잡히지 않은 채 다른 보유(47%)가 5% 내린 주기 — 매수는 새로 읽은 평가액 976.5만으로 센 13주(묶음 평가액까지 되돌리면 24주)")
+    void timedFollowupBuysFromTheFreshEquityWhileABuyIsUnfilled() {
+        RealTradeFixtures.live(store, true, d("10000000"));
+        timedTargets(Map.of(A, 10.0, C, 47.0), List.of(), List.of());
+        preflight("5300000", Map.of(C, new String[]{"470", "10000"}), Map.of(A, "50000"));
+        run("09:10:05");
+
+        tossOrderOfA("PENDING", null);
+        preflight("5300000", Map.of(C, new String[]{"470", "9500"}), Map.of(A, "50000"));
+        run("09:10:40");
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20", "BUY " + C + " DAY 13");
+    }
+
+    @Test
+    @DisplayName("QA-1136: 매수가 미체결인 동안 다른 보유(20%)의 값이 8% 움직여도 그 종목의 첫 주문을 새로 내지 않음 — 보낼 것이 없던 주기에 그날 마무리가 끝남")
+    void timedFollowupSendsNoNewSymbolWhileABuyIsUnfilled() {
+        RealTradeFixtures.live(store, true, d("10000000"));
+        timedTargets(Map.of(A, 10.0, C, 20.0), List.of(), List.of());
+        preflight("8000000", Map.of(C, new String[]{"200", "10000"}), Map.of(A, "50000"));
+        run("09:10:05");
+
+        tossOrderOfA("PENDING", null);
+        run("09:10:40");
+        preflight("8000000", Map.of(C, new String[]{"200", "9200"}), Map.of(A, "50000"));
+        run("09:12:30");
         assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
     }
 
