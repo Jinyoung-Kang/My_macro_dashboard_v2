@@ -415,6 +415,40 @@ describe("종목 상세 — 미국", () => {
     expect(within(card).getByText("claude-haiku-5-5 · 2026-11-01 23:30 KST · 오늘 1/20건")).toBeTruthy();
   });
 
+  it.fails("QA-1129: 시세를 읽는 동안에는 AI 요약을 부르지 않는다 — 회사 이름 없는 유료 요약이 나가지 않게", async () => {
+    // 시세 응답이 오지 않음(reads에 없음 — 끝나지 않는 요청)
+    api.apiPost.mockImplementation(() => new Promise(() => {}));
+    renderAs(PRO, <StockDetailScreen market="us" code="AAPL" />);
+    await act(async () => {});
+    const button = screen.getByRole("button", { name: "AI 요약 만들기" }) as HTMLButtonElement;
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(api.apiPost).not.toHaveBeenCalled();
+    expect(button.disabled).toBe(true);
+  });
+
+  it("QA-1129: 시세를 받지 못하면 코드만으로 AI 요약을 부를 수 있고, 시세를 다시 읽는 동안에도 단추가 잠기지 않는다", async () => {
+    reads = { [QUOTE]: new Error("수집기 응답 없음") };
+    api.apiPost.mockResolvedValue({ status: false, summary: null, model: null, generatedAtKst: null, cached: false, sources: [], quota: null, error: "가짜 오류" });
+    renderAs(PRO, <StockDetailScreen market="us" code="AAPL" />);
+    const retry = (await screen.findAllByRole("button", { name: "다시 시도" }))[0];
+    const button = screen.getByRole("button", { name: "AI 요약 만들기" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+
+    reads = {}; // 다시 읽기는 끝나지 않음
+    button.focus();
+    await act(async () => {
+      fireEvent.click(retry);
+    });
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(api.apiPost).toHaveBeenCalledWith("/api/detail/summary", { market: "us", code: "AAPL", q: undefined, label: "AAPL" });
+  });
+
   it("무료 회원에게는 요약 단추 대신 유료 등급 안내, 데모 열람은 쓰지 않는다는 안내", async () => {
     reads = appleReads();
     renderAs(FREE, <StockDetailScreen market="us" code="AAPL" />);
