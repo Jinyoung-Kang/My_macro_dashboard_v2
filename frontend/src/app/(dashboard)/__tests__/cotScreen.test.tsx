@@ -68,7 +68,7 @@ const BODIES: Record<string, unknown> = {
   "/api/cot/extremes": {
     available: true, asset: S_AND_P, percentile: 95, lookbackWeeks: 52, priceProxy: "SPY", priceProxyLabel: "SPDR S&P 500 ETF",
     proxyNotice: "대용 가격입니다.", priceFrom: "2024-11-04", priceTo: "2026-11-03",
-    sides: [{ side: "극단 롱", rule: "비상업 순포지션이 과거 52주 중 상위 95% 이상",
+    sides: [{ side: "극단 롱", rule: "비상업 순포지션이 과거 52주 중 상위 5% 이내",
       h4: sideSummary(-2.1, 30.77), h13: sideSummary(5.08, 90), baseline4: sideSummary(-1.21, 63.37, 101), baseline13: sideSummary(4.17, 78.26, 92) }],
     recentEvents: [
       { date: "2026-08-18", side: "극단 롱", net: -10560, percentile: 98.11, return4w: -1.53, return13w: null },

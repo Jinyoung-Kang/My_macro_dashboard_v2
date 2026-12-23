@@ -130,7 +130,7 @@ public class CotService {
      * 수익률을 세고, <b>아무 때나 들어갔을 때</b>와 나란히 놓습니다.
      *
      * @param assetName 자산 이름 ({@link #ASSETS}의 키)
-     * @param percentile 극단으로 볼 백분위 (예: 95 → 상위 95% 이상, 하위 5% 이하)
+     * @param percentile 극단으로 볼 백분위 (예: 95 → 상위 5% 이내와 하위 5% 이내)
      */
     /** 백분위 구간 상한(주). 10년이면 충분하고, 더 크면 lookback + 8이 int를 넘쳐 표본 검사가 무력화됩니다. */
     static final int MAX_LOOKBACK_WEEKS = 520;
@@ -214,10 +214,10 @@ public class CotService {
         out.put("priceFrom", prices.firstKey().toString());
         out.put("priceTo", prices.lastKey().toString());
         out.put("sides", List.of(
-                sideSummary("극단 롱", "비상업 순포지션이 과거 %d주 중 상위 %.0f%% 이상"
-                        .formatted(lookback, upper), events, dates, prices),
-                sideSummary("극단 숏", "비상업 순포지션이 과거 %d주 중 하위 %.0f%% 이하"
-                        .formatted(lookback, lower), events, dates, prices)));
+                sideSummary("극단 롱", "비상업 순포지션이 과거 %d주 중 상위 %s%% 이내"
+                        .formatted(lookback, tail(lower)), events, dates, prices),
+                sideSummary("극단 숏", "비상업 순포지션이 과거 %d주 중 하위 %s%% 이내"
+                        .formatted(lookback, tail(lower)), events, dates, prices)));
 
         // 최근 신호 12건만 목록으로 (전체를 내려보내면 화면이 읽히지 않습니다).
         List<Map<String, Object>> recent = new ArrayList<>();
@@ -234,6 +234,11 @@ public class CotService {
         }
         out.put("recentEvents", recent);
         return out;
+    }
+
+    /** 양쪽 끝의 폭(100 - 백분위)을 소수 첫째 자리까지 — '5.0'은 '5'로. */
+    private static String tail(double percent) {
+        return java.math.BigDecimal.valueOf(percent).setScale(1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
     }
 
     /** 한쪽(극단 롱/숏)의 성적과 비교 기준. */
