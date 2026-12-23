@@ -216,6 +216,36 @@ def test_fallback_marks_estimate_and_refuses_to_invent_open_interest(monkeypatch
         assert "추정" in row["contractName"]
 
 
+@pytest.mark.xfail(strict=True, reason="QA-1131 재현 — 값이 1,000을 넘으면 받은 종목과 상관없이 100으로 나눔")
+def test_QA_1131_추정치의_배율은_값의_크기가_아니라_받은_종목으로_정한다(monkeypatch):
+    """
+    KODEX 200(지수의 약 100배 가격)이 비면 코스피200 지수로 넘어갑니다. 지수는 배율이 필요 없는데, 1,000을 넘은 지수를 KODEX로 보면
+    선물 종가가 10.48로 나갑니다.
+    """
+    import pandas as pd
+
+    index_closes = [1091.5, 1080.0, 1071.25, 1060.5, 1052.0, 1048.25]
+    closes = {"069500.KS": [], "^KS200": index_closes}
+
+    class FakeTicker:
+        def __init__(self, symbol):
+            self.symbol = symbol
+
+        def history(self, period):
+            values = closes[self.symbol]
+            return pd.DataFrame({"Close": values}, index=pd.date_range("2026-10-05", periods=len(values), freq="B"))
+
+    monkeypatch.setattr(krx.yf, "Ticker", FakeTicker)
+
+    assert [row["futuresClose"] for row in krx._fallback_from_kodex(40)["rows"]] == index_closes
+
+    closes["069500.KS"] = [price * 100 for price in index_closes]
+    assert [row["futuresClose"] for row in krx._fallback_from_kodex(40)["rows"]] == index_closes     # KODEX 200이면 100으로 나눔
+
+    closes["069500.KS"] = [900.0] * 6
+    assert krx._fallback_from_kodex(40)["rows"][-1]["futuresClose"] == pytest.approx(9.0)            # 값이 작아도 KODEX의 배율
+
+
 def test_daum_trend_is_contract_based_only():
     """
     Daum은 금액(억원)을 제공하지 않습니다. 계약수 기준만 다루며 단위를
