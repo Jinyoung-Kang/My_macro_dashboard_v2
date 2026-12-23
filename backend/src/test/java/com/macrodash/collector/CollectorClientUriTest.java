@@ -301,4 +301,43 @@ class CollectorClientUriTest {
         assertThat(receivedPaths).containsExactly("/sec13f/filer");
         assertThat(decodedParam("cik")).isEqualTo("{cik}");
     }
+
+    @org.junit.jupiter.api.Disabled("QA-1125 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1125: 뉴스 검색어 — '+'가 빈칸으로 바뀌지 않고 중괄호가 있어도 그대로 도착한다")
+    void newsQueryArrivesIntact() {
+        client.liveNews("us", "DIS", "Disney+ TOP");
+        assertThat(decodedParam("q")).isEqualTo("Disney+ TOP");
+        assertThat(decodedParam("code")).isEqualTo("DIS");
+
+        receivedQueries.clear();
+        client.liveNews(null, null, "C++ & {AT&T}");
+        assertThat(decodedParam("q")).isEqualTo("C++ & {AT&T}");
+    }
+
+    @org.junit.jupiter.api.Disabled("QA-1125 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1125: 값을 주소 틀로 읽지 않는다 — 나머지 다섯 조회도 중괄호가 든 값이 그대로 도착한다")
+    void bracesInOtherParametersArriveIntact() {
+        client.taskHistory("{x}", 3);
+        client.tossExchangeRate("{x}", "K+W");
+        client.tossIndices("{x}");
+        client.liveRadar("{x}", "기관", "순매도", 30, "TODAY", "{d}");
+        client.liveTicker("^VIX", "{x}");
+
+        assertThat(receivedPaths).containsExactly("/task-history", "/toss/exchange-rate", "/toss/indices", "/live/radar", "/live/ticker/%5EVIX");
+        assertThat(receivedQueries).extracting(query -> URLDecoder.decode(query, StandardCharsets.UTF_8)).containsExactly(
+                "limit=3&task={x}", "base={x}&quote=K+W", "symbols={x}",
+                "market={x}&investor=기관&tradeType=순매도&topN=30&intervalType=TODAY&targetDate={d}", "period={x}");
+    }
+
+    @Test
+    @DisplayName("없는 인자는 보내지 않는다 — 태스크 이름·뉴스 검색어·수급 기준일이 null이어도 요청은 그대로 나간다")
+    void missingParametersAreLeftOut() {
+        client.taskHistory(null, 1);
+        client.liveNews("us", "NVDA", null);
+        client.liveRadar("KOSPI", "x", "y", 30, "TODAY", null);
+
+        assertThat(receivedQueries).containsExactly("limit=1", "market=us&code=NVDA", "market=KOSPI&investor=x&tradeType=y&topN=30&intervalType=TODAY");
+    }
 }
