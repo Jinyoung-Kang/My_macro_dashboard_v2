@@ -124,7 +124,6 @@ def test_글_목록은_밝은_어두운_판을_하나로_줄이고_칸을_읽는
     assert first["published_at"] == datetime(2026, 11, 11, 5, 30, tzinfo=timezone.utc)
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1114 — 그림 칸을 제목·요약·분류로 읽음")
 @pytest.mark.parametrize("place", _PLACES)
 @pytest.mark.parametrize("art", _ARTS)
 def test_QA1114_글에_붙은_그림_칸을_제목_요약_분류로_읽지_않는다(art, place):
@@ -138,7 +137,6 @@ def test_QA1114_글에_붙은_그림_칸을_제목_요약_분류로_읽지_않�
     assert (second["title"], second["summary"], second["category"]) == ("둘째 글", "요약 12", "시장 · 마켓 브리핑")
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1114 — 같은 글로 가는 앞쪽 띠의 링크를 글로 읽음")
 def test_QA1114_목록_앞_띠의_링크가_아니라_글_줄을_읽는다():
     strip = f'<div><a href="a/11.html">{_ARTS["등락률"]}</a></div>'
     page = f"<html><body>{strip}<ul>{_list_item(11, '첫 글')}{_list_item(12, '둘째 글')}</ul></body></html>"
@@ -149,7 +147,6 @@ def test_QA1114_목록_앞_띠의_링크가_아니라_글_줄을_읽는다():
         ("첫 글", "요약 11", "시장 · 마켓 브리핑"), ("둘째 글", "요약 12", "시장 · 마켓 브리핑")]
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1114 — 옆의 최신 기사 상자를 시장 글로 읽음")
 def test_QA1114_옆의_최신_기사_상자와_사이트_안내의_링크는_시장_글이_아니다():
     side = ('<aside><ol><li><a href="a/90.html"><div><div class="font-bold line-clamp-2">거장 글</div><div>'
             f'<time dateTime="2026-11-11T05:50:00.000Z">14:50</time></div></div>{_ARTS["이름표와 값"]}</a></li></ol></aside>')
@@ -157,6 +154,105 @@ def test_QA1114_옆의_최신_기사_상자와_사이트_안내의_링크는_시
     page = f"<html><body><main><ul>{_list_item(11, '첫 글')}</ul>{side}</main>{sitemap}</body></html>"
 
     assert [e["title"] for e in info_waedge.parse_list(page)] == ["첫 글"]
+
+
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize("art", _ARTS)
+def test_QA1114_그림_칸의_표지가_없어져도_제목_칸을_먼저_정해_읽는다(art, place):
+    plain = _ARTS[art].replace(' data-testid="waisod-news-thumb"', "")
+    entry = info_waedge.parse_list(f"<html><body><ul>{_with_art(11, '첫 글', plain, place)}</ul></body></html>")[0]
+
+    assert (entry["title"], entry["summary"], entry["category"]) == ("첫 글", "요약 11", "시장 · 마켓 브리핑")
+
+
+def test_QA1114_그림_칸의_이름표가_제목과_같은_모양이어도_제목이_아니다():
+    label = _THUMB.format('<span class="font-bold line-clamp-2">코스피</span>')
+    page = f"<html><body><ul>{_with_art(11, '첫 글', label, '글 칸 옆')}</ul></body></html>"
+
+    assert info_waedge.parse_list(page)[0]["title"] == "첫 글"
+
+
+def test_QA1114_옆_상자는_aside가_아니어도_시장_글이_아니다():
+    side = ('<div data-testid="waisod-news-side-rank"><ol><li><a href="a/90.html"><div class="font-bold line-clamp-2">거장 글</div>'
+            f'{_ARTS["이름표와 값"]}</a></li></ol></div>')
+
+    assert [e["title"] for e in info_waedge.parse_list(f"<html><body><ul>{_list_item(11, '첫 글')}</ul>{side}</body></html>")] == ["첫 글"]
+
+
+@pytest.mark.parametrize(("gone", "expected"), [
+    (None, ("시장 · 마켓 브리핑", "데스크 · AI 작성")),
+    ('<span class="shrink-0 font-bold">시장 · 마켓 브리핑</span>', (None, None)),
+    ('<span class="min-w-0 truncate">데스크 · AI 작성</span>', (None, None)),
+])
+def test_QA1114_새_글_배지는_분류도_글쓴이도_아니다(gone, expected):
+    item = _list_item(11, "첫 글").replace("</time></span>", '</time></span><span class="rounded-full font-bold">N</span>')
+    assert "N</span>" in item and (gone is None or gone in item)
+    entry = info_waedge.parse_list(f"<html><body><ul>{item.replace(gone, '') if gone else item}</ul></body></html>")[0]
+
+    assert (entry["category"], entry["author"]) == expected
+
+
+def test_QA1114_시각_칸_안에_칸이_더_있거나_옆에_굵은_글이_있어도_제목은_그대로다():
+    nested = _list_item(11, "첫 글").replace('· <time', '<span>입력</span><span><time').replace("</time></span>", "</time></span></span>")
+    liked = _list_item(12, "둘째 글").replace("</div></div></div></a>", '</div><span class="font-bold">좋아요 3</span></div></div></a>')
+    assert nested != _list_item(11, "첫 글") and liked != _list_item(12, "둘째 글")
+
+    entries = info_waedge.parse_list(f"<html><body><ul>{nested}{liked}</ul></body></html>")
+
+    assert [(e["title"], e["summary"], e["category"], e["author"]) for e in entries] == [
+        ("첫 글", "요약 11", "시장 · 마켓 브리핑", "데스크 · AI 작성"), ("둘째 글", "요약 12", "시장 · 마켓 브리핑", "데스크 · AI 작성")]
+
+
+def test_QA1114_분류와_글쓴이를_가를_수_없으면_둘_다_모르는_값이다():
+    only_writer = _list_item(11, "첫 글").replace('<span class="shrink-0 font-bold">시장 · 마켓 브리핑</span>', "")
+    arrow = _list_item(12, "둘째 글").replace("시장 · 마켓 브리핑", "▲")
+
+    entries = info_waedge.parse_list(f"<html><body><ul>{only_writer}{arrow}</ul></body></html>")
+
+    assert [(e["title"], e["category"], e["author"]) for e in entries] == [("첫 글", None, None), ("둘째 글", None, None)]
+    assert all(e["published_at"] == datetime(2026, 11, 11, 5, 30, tzinfo=timezone.utc) for e in entries), "시각은 읽힙니다"
+
+
+def _untitled(n: int) -> str:
+    """제목 칸이 없는 글(화면이 또 바뀐 경우)."""
+    return f'<li><a href="a/{n}.html"><div class="font-bold">72점</div><div class="line-clamp-1">코스피</div></a></li>'
+
+
+def test_QA1114_제목을_읽지_못한_글은_넣지_않고_목록_밖_링크는_세지_않는다():
+    aside = '<div><a href="a/77.html"><b>많이 본 글</b></a></div><footer><ul><li><a href="a/78.html">연재</a></li></ul></footer>'
+    page = f"<html><body><ul>{_list_item(11, '첫 글')}{_untitled(12)}</ul>{aside}</body></html>"
+
+    entries, dropped = info_waedge.read_list(page)
+
+    assert [e["title"] for e in entries] == ["첫 글"] and dropped == 1
+
+
+@pytest.mark.parametrize("total, untitled, unlabeled, reported", [
+    (8, 0, 0, False), (8, 0, 1, False), (8, 1, 1, True), (8, 0, 2, True), (2, 1, 0, False), (20, 4, 0, False), (20, 2, 3, True)])
+def test_QA1114_온전히_읽지_못한_글은_늘_적고_넷에_하나면_형식_바뀜으로_남긴다(store, monkeypatch, total, untitled, unlabeled, reported):
+    from app.tasks import info, polite
+
+    rows = [_untitled(n) if n < untitled else
+            _list_item(n, f"글 {n}").replace("시장 · 마켓 브리핑", "▲") if n < untitled + unlabeled else _list_item(n, f"글 {n}")
+            for n in range(total)]
+    page = ladder.Fetched(url=info_waedge.BRIEF_URL, status=200, content_type="text/html; charset=utf-8",
+                          body=f"<html><body><ul>{''.join(rows)}</ul></body></html>".encode(), tier="impersonate",
+                          final_url=info_waedge.BRIEF_URL)
+    real = info_waedge.collect_list
+    monkeypatch.setattr(info_waedge, "collect_list", lambda url, **kwargs: real(url, **kwargs, listed=page, fetch=FakeFetch({})))
+    monkeypatch.setattr(polite, "scheduled", lambda name, cadence, work: work())
+
+    result = info.task_info_waedge_brief()
+
+    detail = result.detail if reported else result
+    assert isinstance(result, polite.Partial) == reported
+    assert detail.startswith(f"waedge 시장 글 {total - untitled}건 · 본문 새로 받음 0")
+    assert (f"제목을 못 읽어 뺀 글 {untitled}" in detail) == bool(untitled)
+    assert (f"분류를 못 읽은 글 {unlabeled}" in detail) == bool(unlabeled)
+    if reported:
+        assert result.kind == polite.PARTIAL_FORMAT and f"{total}건 가운데 {untitled + unlabeled}건" in result.issue
+    last = info_text.item_id(f"https://news.waedge.ai/a/{total - 1}.html")
+    assert store.info_item(last)["title"] == f"글 {total - 1}", "읽은 글은 그대로 저장합니다"
 
 
 def test_글_목록이_비면_형식_바뀜():
@@ -179,12 +275,11 @@ def test_새_글만_상세_페이지를_열고_실행당_상한을_지킨다(sto
     fetch = FakeFetch({info_waedge.BRIEF_URL: _list_page(),
                        "https://news.waedge.ai/a/11.html": _article(11), "https://news.waedge.ai/a/12.html": _article(12)})
 
-    listed, bodies, blocked = info_waedge.collect_list(info_waedge.BRIEF_URL, source="waedge.brief", kind="brief",
-                                                       bodies_per_run=1, fetch=fetch)
-    assert (listed, bodies, blocked) == (2, 1, None)
+    run = info_waedge.collect_list(info_waedge.BRIEF_URL, source="waedge.brief", kind="brief", bodies_per_run=1, fetch=fetch)
+    assert (run.listed, run.bodies, run.blocked) == (2, 1, None)
     again = info_waedge.collect_list(info_waedge.BRIEF_URL, source="waedge.brief", kind="brief", bodies_per_run=1, fetch=fetch)
 
-    assert again[1] == 1
+    assert again.bodies == 1
     assert fetch.calls.count("https://news.waedge.ai/a/11.html") == 1, "본문을 받은 글은 다시 열지 않습니다"
     row = store.info_item(info_text.item_id("https://news.waedge.ai/a/12.html"))
     assert row["body_status"] == "full" and row["kind"] == "brief" and row["meta"]["category"] == "시장 · 마켓 브리핑"
@@ -220,10 +315,9 @@ def test_QA393_상세_페이지_하나의_처리_예외는_그_글만_요약으�
 
     monkeypatch.setattr(info_waedge, "parse_article", breaks_on_first)
 
-    listed, bodies, blocked = info_waedge.collect_list(info_waedge.BRIEF_URL, source="waedge.brief", kind="brief",
-                                                       bodies_per_run=4, fetch=fetch)
+    run = info_waedge.collect_list(info_waedge.BRIEF_URL, source="waedge.brief", kind="brief", bodies_per_run=4, fetch=fetch)
 
-    assert (listed, bodies, blocked) == (2, 1, None)
+    assert (run.listed, run.bodies, run.blocked) == (2, 1, None)
     assert store.info_item(info_text.item_id("https://news.waedge.ai/a/11.html"))["body_status"] == "partial"
     assert store.info_item(info_text.item_id("https://news.waedge.ai/a/12.html"))["body_status"] == "full"
 

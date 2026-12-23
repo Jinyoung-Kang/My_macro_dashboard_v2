@@ -2,7 +2,7 @@
 app/services/info_waedge.py
 정보 수집(ADR 0035) — waedge 뉴스(news.waedge.ai)의 세 화면. 서버가 완성한 HTML이라 화면을 그대로 읽습니다.
 
-[시장 /s/brief.html]  글 목록(``ul li a[href="a/<번호>.html"]`` — 제목·요약·분류·작성·시각) → 새 글은 상세 페이지 ``/a/<번호>.html``에서 본문
+[시장 /s/brief.html]  가운데 글 목록(``ul li a[href="a/<번호>.html"]`` — 제목·요약·분류·작성·시각. 옆의 '최신 기사' 상자는 뺌) → 새 글은 상세 페이지 ``/a/<번호>.html``에서 본문
                       (실행당 최대 BRIEF_BODIES_PER_RUN건). info_items source ``waedge.brief``, kind ``brief``.
 [거장 /s/people.html] 투자자별 시장 견해(강세·중립·약세 점수·요약) → 스냅샷 ``info.waedge.gurus``. 같은 화면의 글 목록은 시장과 같은 방식
                       (실행당 최대 PEOPLE_BODIES_PER_RUN건, source ``waedge.people``, kind ``guru``).
@@ -20,7 +20,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Callable
+from typing import Callable, NamedTuple
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
@@ -71,42 +71,118 @@ def _text(node) -> str:
 
 
 # ------------------------------------------------------------------ 글 목록(시장·거장 화면 공통)
-def parse_list(markup: str) -> list[dict]:
+# 목록의 글 가운데 이만큼(그리고 두 건 이상)을 온전히 읽지 못하면 '형식 바뀜'으로 봅니다(QA-1114 — 조용히 비워 두면 화면이 바뀐 것을 모름).
+UNREAD_SHARE = 0.25
+UNREAD_MIN = 2
+# 글 목록이 아닌 자리 — 옆의 '최신 기사' 상자(다른 분류의 글이 섞임)와 아래 사이트 안내. 여기의 링크는 읽지도 세지도 않습니다.
+_ELSEWHERE = ("aside", "nav", "footer")
+_SIDE_BOX = {"data-testid": "waisod-news-side-rank"}      # 옆 상자의 표지 — aside가 아닌 칸으로 바뀌어도 알아봅니다
+_THUMB = {"data-testid": "waisod-news-thumb"}             # 글 앞의 그림 칸 — 그 안의 글은 제목·요약·시각이 아닙니다
+
+
+def _classes(node) -> list[str]:
+    return node.get("class") or []
+
+
+def _clamped(node) -> bool:
+    return any("line-clamp" in name for name in _classes(node))
+
+
+def _inside(node, container) -> bool:
+    """``container``가 ``node``를 품는가 — 같은 모양의 밝은·어두운 판이 서로 같다고 나오지 않게 '바로 그 칸'인지만 봅니다."""
+    return any(parent is container for parent in node.parents)
+
+
+def _has_letter(text: str) -> bool:
+    """글자가 하나라도 있는가 — '▲'·'5,261.84'·'·'는 제목·분류·글쓴이가 아닙니다."""
+    return any(ch.isalpha() for ch in text)
+
+
+def _byline(stamp, title_node) -> tuple[str | None, str | None]:
+    """'분류 · 글쓴이 · 시각' 줄 → (분류, 글쓴이). 어느 칸이 무엇인지 확실하지 않으면 둘 다 None(짐작하지 않음)."""
+    if stamp is None:
+        return None, None
+    before = {id(node) for node in stamp.previous_elements}      # 시각 뒤의 칸(새 글 배지 'N')은 분류도 글쓴이도 아닙니다
+    row: list = []
+    for node in stamp.parents:
+        if _inside(title_node, node):
+            break
+        spans = node.find_all("span", recursive=False)
+        if len(spans) >= 2:
+            row = spans                  # 시각 칸 안에 다시 칸이 있을 수 있어, 제목을 품지 않는 가장 바깥 줄을 씁니다
+    texts = [_text(span) for span in row if id(span) in before and not _inside(stamp, span)]
+    texts = [text for text in texts if _has_letter(text)]
+    return (texts[0], texts[1]) if len(texts) >= 2 else (None, None)
+
+
+def _entry(anchor, url: str) -> dict | None:
     """
-    글 목록 → [{url, title, summary, category, author, published_at}] (주소로 하나씩, 화면 순서).
+    글로 가는 링크 하나 → 칸들. 제목 칸(굵은 글이면서 줄 자르기가 있는 칸)이 없으면 None.
+
+    목록에는 제목 앞에 작은 그림 칸(지수 값·등락 표시·심리 점수와 그 이름표)이 붙은 글이 있고, 그 칸도 굵은 글이나 줄 자르기를 따로 씁니다.
+    앞에서부터 처음 맞는 칸을 고르면 그 값을 제목·요약·분류로 읽습니다(QA-1114). 그래서 제목 칸을 먼저 정하고, 요약과 시각은 그 뒤에서만 찾습니다.
+    """
+    nodes = [node for node in anchor.find_all(True) if node.find_parent(attrs=_THUMB) is None]     # 화면 순서
+    at = next((i for i, node in enumerate(nodes)
+               if _clamped(node) and "font-bold" in _classes(node) and _has_letter(_text(node))), None)
+    if at is None:
+        return None
+    title_node = nodes[at]
+    after = [node for node in nodes[at + 1:] if not _inside(node, title_node)]
+    clamped = [node for node in after if _clamped(node) and "font-bold" not in _classes(node)]
+    beside = [node for node in clamped if node.parent is title_node.parent]
+    summary_node = (beside or clamped or [None])[0]
+    stamps = [node for node in after if node.name == "time"]
+    if summary_node is not None:             # 제목과 요약 사이의 그림에 시각이 있으면 그 뒤의 것(없으면 처음 것)
+        passed = next(i for i, node in enumerate(after) if node is summary_node)
+        stamps = [node for node in after[passed:] if node.name == "time"] or stamps
+    stamp = stamps[0] if stamps else None
+    category, author = _byline(stamp, title_node)
+    return {
+        "url": url,
+        "title": _text(title_node)[:500],
+        "summary": _text(summary_node) or None,
+        "category": category,
+        "author": author,
+        "published_at": _iso_time(stamp.get("datetime") or stamp.get("dateTime")) if stamp is not None else None,
+    }
+
+
+def read_list(markup: str) -> tuple[list[dict], int]:
+    """
+    글 목록 → ([{url, title, summary, category, author, published_at}] 주소로 하나씩·화면 순서, 제목을 읽지 못해 뺀 글 수).
+
+    제목을 읽지 못한 글은 넣지 않습니다 — 저장한 제목은 다시 고쳐지지 않으므로(store.upsert_info_items) 틀린 제목을 남기지 않고, 목록에 남아 있는
+    동안 다음 회차에 다시 봅니다. 목록 줄(li) 밖에서 제목 없이 글로 가는 링크는 세지 않습니다.
 
     :raises ShapeError: 글을 하나도 읽지 못함
     """
     soup = _soup(markup)
-    seen: dict[str, dict] = {}
+    found: dict[str, dict | None] = {}
     for anchor in soup.find_all("a", href=True):
         match = _ARTICLE_HREF.match(anchor["href"].strip())
-        if not match:
+        if not match or anchor.find_parent(_ELSEWHERE) is not None or anchor.find_parent(attrs=_SIDE_BOX) is not None:
             continue
         url = urljoin(BASE, f"a/{match.group(1)}.html")
-        if url in seen:
-            continue
-        title_node = anchor.find(class_=re.compile(r"font-bold"))
-        title = _text(title_node)
-        if not title:
-            continue
-        # 요약 칸 — 제목 칸도 좁은 화면용 'sm:line-clamp-1'을 가져서 굵은 글(제목)이 아닌 line-clamp 칸을 고릅니다.
-        summary_node = next((node for node in anchor.find_all(class_=re.compile(r"line-clamp"))
-                             if "font-bold" not in (node.get("class") or [])), None)
-        meta = anchor.find(class_=re.compile(r"whitespace-nowrap"))
-        spans = meta.find_all("span", recursive=False) if meta is not None else []
-        time_node = anchor.find("time")
-        seen[url] = {
-            "url": url,
-            "title": title[:500],
-            "summary": _text(summary_node) or None,
-            "category": _text(spans[0]) if spans else None,
-            "author": _text(spans[1]) if len(spans) > 1 else None,
-            "published_at": _iso_time(time_node.get("datetime") or time_node.get("dateTime")) if time_node else None,
-        }
-    if not seen:
-        raise ShapeError("waedge 글 목록에서 글을 읽지 못함(a/<번호>.html 링크·제목 없음 — 화면 형식이 바뀐 경우)")
-    return list(seen.values())
+        entry = _entry(anchor, url)
+        if entry is None:
+            if anchor.find_parent("li") is not None:
+                found.setdefault(url, None)
+        elif _filled(entry) > _filled(found.get(url)):       # 같은 글로 가는 링크가 여럿이면 가장 많이 읽힌 것(같으면 먼저 나온 것)
+            found[url] = entry
+    entries = [entry for entry in found.values() if entry is not None]
+    if not entries:
+        raise ShapeError("waedge 글 목록에서 글을 읽지 못함(a/<번호>.html 링크·제목 칸 없음 — 화면 형식이 바뀐 경우)")
+    return entries, len(found) - len(entries)
+
+
+def _filled(entry: dict | None) -> int:
+    return sum(value is not None for value in entry.values()) if entry else 0
+
+
+def parse_list(markup: str) -> list[dict]:
+    """글 목록의 글들(:func:`read_list` 참고)."""
+    return read_list(markup)[0]
 
 
 def parse_article(markup: str) -> dict:
@@ -133,16 +209,41 @@ def parse_article(markup: str) -> dict:
     return {"title": title, "lead": lead, "body": body, "published_at": published}
 
 
+class ListRun(NamedTuple):
+    """목록 화면 한 번의 결과."""
+
+    listed: int                             # 읽은 글 수
+    bodies: int                             # 본문을 새로 받은 글 수
+    blocked: ladder.FetchRejected | None    # 도중의 거부
+    dropped: int = 0                        # 제목을 읽지 못해 뺀 글 수
+    unlabeled: int = 0                      # 분류를 읽지 못한 글 수
+
+    @property
+    def note(self) -> str:
+        """실행 기록에 덧붙일 글 — 제목이나 분류를 읽지 못한 글이 하나라도 있으면 적습니다(도중에 거부된 실행은 거부 사유만 남음)."""
+        parts = [f" · 제목을 못 읽어 뺀 글 {self.dropped}" if self.dropped else "",
+                 f" · 분류를 못 읽은 글 {self.unlabeled}" if self.unlabeled else ""]
+        return "".join(parts)
+
+    @property
+    def issue(self) -> str | None:
+        """온전히 읽지 못한 글이 많으면 '형식 바뀜' 사유 한 줄."""
+        total, unread = self.listed + self.dropped, self.dropped + self.unlabeled
+        if unread < max(UNREAD_MIN, total * UNREAD_SHARE):
+            return None
+        return f"waedge 글 목록 {total}건 가운데 {unread}건의 제목·분류를 읽지 못함(화면 형식이 바뀐 경우)"
+
+
 def collect_list(page_url: str, *, source: str, kind: str, bodies_per_run: int, fetch: Fetch = ladder.fetch,
-                 listed: ladder.Fetched | None = None) -> tuple[int, int, ladder.FetchRejected | None]:
+                 listed: ladder.Fetched | None = None) -> ListRun:
     """
-    글 목록 화면 하나를 받아 새 글을 넣고 본문을 채웁니다 → (목록 글 수, 본문을 받은 글 수, 도중의 거부).
+    글 목록 화면 하나를 받아 새 글을 넣고 본문을 채웁니다.
 
     :param listed: 이미 받은 목록 화면(거장 화면처럼 같은 응답에서 다른 것도 읽을 때)
     :raises ShapeError: 목록에서 글을 읽지 못함
     """
     page = listed or fetch(page_url)
-    entries = parse_list(page.text())
+    entries, dropped = read_list(page.text())
     ids = {info_text.item_id(e["url"]): e for e in entries}
     known = store.info_known(list(ids))
     items: list[dict] = []
@@ -187,7 +288,7 @@ def collect_list(page_url: str, *, source: str, kind: str, bodies_per_run: int, 
             "fetch_tier": tier, "meta": meta,
         })
     store.upsert_info_items(items)
-    return len(entries), bodies, blocked
+    return ListRun(len(entries), bodies, blocked, dropped, sum(entry["category"] is None for entry in entries))
 
 
 # ------------------------------------------------------------------ 거장

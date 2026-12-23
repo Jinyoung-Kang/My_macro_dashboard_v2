@@ -82,12 +82,13 @@ def blog_task(blog: info_blogs.Blog) -> Callable[[], str]:
 # ------------------------------------------------------------------ waedge
 def task_info_waedge_brief() -> str:
     """waedge 시장 글 목록과 새 글 본문 → info_items."""
-    def work() -> str:
-        listed, bodies, blocked = info_waedge.collect_list(
+    def work() -> "str | polite.Partial":
+        run = info_waedge.collect_list(
             info_waedge.BRIEF_URL, source="waedge.brief", kind="brief", bodies_per_run=info_waedge.BRIEF_BODIES_PER_RUN)
-        if blocked is not None:
-            raise blocked
-        return f"waedge 시장 글 {listed}건 · 본문 새로 받음 {bodies}"
+        if run.blocked is not None:
+            raise run.blocked
+        detail = f"waedge 시장 글 {run.listed}건 · 본문 새로 받음 {run.bodies}{run.note}"
+        return polite.Partial(detail, run.issue) if run.issue else detail
     return polite.scheduled(WAEDGE_BRIEF_TASK, WAEDGE_BRIEF_CADENCE, _shape(work))
 
 
@@ -102,14 +103,15 @@ def task_info_waedge_people() -> str:
         store.put_snapshot(catalog.SNAP_INFO_WAEDGE_GURUS, info_waedge.guru_snapshot(parsed, fetch_tier=page.tier, now=now))
         detail = f"waedge 거장 견해 {len(parsed['gurus'])}명(기준일 {parsed['asOf'] or '모름'}) · 계층 {page.tier}"
         try:
-            listed, bodies, blocked = info_waedge.collect_list(
+            run = info_waedge.collect_list(
                 info_waedge.PEOPLE_URL, source="waedge.people", kind="guru",
                 bodies_per_run=info_waedge.PEOPLE_BODIES_PER_RUN, listed=page)
         except ShapeError as exc:
             return polite.Partial(detail, str(exc))
-        if blocked is not None:
-            raise blocked
-        return f"{detail} · 글 {listed}건 · 본문 새로 받음 {bodies}"
+        if run.blocked is not None:
+            raise run.blocked
+        detail = f"{detail} · 글 {run.listed}건 · 본문 새로 받음 {run.bodies}{run.note}"
+        return polite.Partial(detail, run.issue) if run.issue else detail
     return polite.scheduled(WAEDGE_PEOPLE_TASK, WAEDGE_PEOPLE_CADENCE, _shape(work))
 
 
