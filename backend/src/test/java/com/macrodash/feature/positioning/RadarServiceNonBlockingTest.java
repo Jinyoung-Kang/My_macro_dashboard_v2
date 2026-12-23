@@ -182,4 +182,31 @@ class RadarServiceNonBlockingTest {
         assertThat(out).containsEntry("available", true).containsEntry("sourceKind", "toss").containsEntry("stale", true);
         verify(collector, never()).liveRadar(anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyInt(), anyString(), org.mockito.ArgumentMatchers.any());
     }
+
+    @org.junit.jupiter.api.Disabled("QA-1126 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1126: KOSDAQ도 지금 받기가 비면 저장본으로 돌아가고, store_only 모드에서는 저장본을 읽는다")
+    void kosdaqFallsBackToItsSnapshot() throws Exception {
+        String name = Datasets.radarScanner("KOSDAQ", "외국인", "순매수", "TODAY");
+        Snapshot stored = new Snapshot(name, MAPPER.readTree("""
+                {"source":"Daum","sourceKind":"daum","isHistorical":false,"rows":[{"rank":1,"code":"247540","name":"가상종목"}]}
+                """), "json", "ok", null, Instant.now().minus(Duration.ofHours(2)));
+        StoreReader store = mock(StoreReader.class);
+        when(store.readMode()).thenReturn(AppProperties.ReadMode.AUTO);
+        when(store.readStored(eq(name))).thenReturn(Optional.of(stored));
+        CollectorClient collector = mock(CollectorClient.class);
+        when(collector.liveRadar(anyString(), anyString(), anyString(), org.mockito.ArgumentMatchers.anyInt(), anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Optional.empty());
+        RadarService radar = new RadarService(store, mock(StoreRepository.class), collector);
+
+        Map<String, Object> out = radar.ranking("KOSDAQ", "외국인", "순매수", 30, "TODAY", null);
+        assertThat(out).containsEntry("available", true).containsEntry("market", "KOSDAQ").containsEntry("stale", true);
+        assertThat(String.valueOf(out.get("warning"))).contains("저장본을 표시합니다");
+        verify(collector).liveRadar("KOSDAQ", "외국인", "순매수", 30, "TODAY", null);
+        assertThat(radar.ranking("KOSDAQ", "외국인", "순매수", 50, "TODAY", null)).as("종목 수가 다르면 저장본과 맞지 않아 쓰지 않음")
+                .containsEntry("available", false);
+
+        when(store.readMode()).thenReturn(AppProperties.ReadMode.STORE_ONLY);
+        assertThat(radar.ranking("KOSDAQ", "외국인", "순매수", 30, "TODAY", null)).containsEntry("available", true);
+    }
 }
