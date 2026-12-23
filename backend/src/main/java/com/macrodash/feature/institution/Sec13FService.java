@@ -487,6 +487,7 @@ public class Sec13FService {
         ciks.forEach(this::requireAggregateCik);   // 저장본을 찾기 전에 전부 확인합니다
         Map<String, Object> out = new LinkedHashMap<>();
         Map<String, Tally> aggregate = new LinkedHashMap<>();
+        Map<String, String> names = new LinkedHashMap<>();   // CIK → 보일 이름
         List<String> participants = new ArrayList<>();
         Set<String> availableDates = new LinkedHashSet<>();
 
@@ -520,12 +521,12 @@ public class Sec13FService {
             JsonNode current = quarters.get(index);
             // 바로 앞 분기가 빠진 기관은 6개월 변화를 이번 분기 매매로 세지 않습니다 — 액션은 '비교 데이터 없음'(QA-085).
             JsonNode previous = HoldingsJson.previousQuarter(quarters, current);
-            String institution = history.name(cik);
-            participants.add(institution);
+            names.put(cik, history.name(cik));
+            participants.add(names.get(cik));
 
             for (Map<String, Object> holding : consensusRows(current, previous, 100)) {
                 aggregate.computeIfAbsent(securityKey(holding), key -> new Tally(key, holding.get("cusip"), null))
-                        .add(institution, holding);
+                        .add(cik, holding);
             }
         }
 
@@ -539,7 +540,7 @@ public class Sec13FService {
             row.put("key", tally.key);
             row.put("name", tally.displayName());
             row.put("cusip", tally.cusip);
-            row.put("holders", new ArrayList<>(tally.holders));
+            row.put("holders", tally.holders.stream().map(names::get).toList());
             row.put("actions", tally.actions);
             row.put("totalValue", tally.totalValue);
             row.put("maxWeight", tally.maxWeight());
@@ -587,6 +588,7 @@ public class Sec13FService {
         ciks.forEach(this::requireAggregateCik);   // 저장본을 찾기 전에 전부 확인합니다
         Map<String, Object> out = new LinkedHashMap<>();
         Map<String, Tally> aggregate = new LinkedHashMap<>();
+        Map<String, String> names = new LinkedHashMap<>();   // CIK → 보일 이름
         List<String> participants = new ArrayList<>();
         Set<String> availableDates = new LinkedHashSet<>();
 
@@ -614,12 +616,12 @@ public class Sec13FService {
             if (buys.holdings() == null) {
                 continue;
             }
-            String institution = history.name(cik);
-            participants.add(institution);
+            names.put(cik, history.name(cik));
+            participants.add(names.get(cik));
             for (Map<String, Object> holding : buys.holdings()) {
                 aggregate.computeIfAbsent(securityKey(holding),
                                 key -> new Tally(key, holding.get("cusip"), baseReportDate))
-                        .add(institution, holding);
+                        .add(cik, holding);
             }
         }
 
@@ -632,7 +634,7 @@ public class Sec13FService {
             row.put("key", tally.key);
             row.put("name", tally.displayName());
             row.put("cusip", tally.cusip);
-            row.put("buyers", new ArrayList<>(tally.holders));
+            row.put("buyers", tally.holders.stream().map(names::get).toList());
             row.put("totalValue", tally.totalValue);
             row.put("reportDate", tally.reportDate);
             row.put("buyerCount", tally.holders.size());
@@ -823,6 +825,9 @@ public class Sec13FService {
      * 있지 않은 기관이 '보유 기관'으로 세어지고 평균 비중이 그만큼 낮아졌습니다. 한 기관이 A주는 들고 C주만 전량
      * 매도했다면 A주 행으로 보유 기관에 남습니다 — 보유 기관은 '전량 매도가 아닌 행이 하나라도 있는 기관'입니다.
      *
+     * <p>기관은 <b>CIK</b>로 가릅니다(QA-1124) — 즐겨찾기의 표시 이름은 사용자가 정해 겹칠 수 있고, 이름으로 묶으면 두 곳이 한 곳이 되고
+     * 비중이 더해집니다. 이름은 응답을 만들 때 붙입니다.
+     *
      * <p>기관 1곳의 비중 추이({@link #weightHistory})도 이 집계를 씁니다. 그때는 기관 자리에 <b>분기(reportDate)</b>가
      * 들어가, holders는 그 줄을 든 분기, weightByHolder는 분기마다의 비중 합입니다 — 묶는 규칙이 교집합과 하나입니다(QA-112).
      */
@@ -835,7 +840,7 @@ public class Sec13FService {
         /** 대표 CUSIP(처음 들어온 증권의 것). 모르면 null. */
         final Object cusip;
         final String reportDate;
-        /** 공시 이름 → 그 이름을 쓴 기관. 표시 이름은 가장 많은 기관이 쓴 이름입니다. */
+        /** 공시 이름 → 그 이름을 쓴 기관(CIK). 표시 이름은 가장 많은 기관이 쓴 이름입니다. */
         final Map<String, Set<String>> nameUsers = new LinkedHashMap<>();
         /** 기관들이 이 증권에 붙인 클래스 표기(대문자, 공백 정리). 합칠지 판단할 때만 씁니다. */
         final Set<String> classes = new LinkedHashSet<>();
@@ -843,7 +848,7 @@ public class Sec13FService {
         final List<String> actions = new ArrayList<>();
         final Set<String> buyers = new LinkedHashSet<>();
         final Set<String> sellers = new LinkedHashSet<>();
-        /** 기관 → 그 회사 비중의 합(아는 것만). */
+        /** 기관(CIK) → 그 회사 비중의 합(아는 것만). */
         final Map<String, Double> weightByHolder = new LinkedHashMap<>();
         Double totalValue;
 
@@ -853,6 +858,7 @@ public class Sec13FService {
             this.reportDate = reportDate;
         }
 
+        /** @param institution 기관의 CIK({@link #weightHistory}에서는 분기) */
         void add(String institution, Map<String, Object> holding) {
             if (holding.get("name") != null) {
                 nameUsers.computeIfAbsent(String.valueOf(holding.get("name")), name -> new LinkedHashSet<>())

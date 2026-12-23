@@ -176,10 +176,10 @@ public class InstitutionController {
         return cache.get("guru.risk:" + cik + ":" + benchmark + ":" + years, () -> guru.risk(cik, benchmark, years));
     }
 
-    /** 쉼표로 구분한 CIK 목록. 비어 있으면 기본 12곳입니다(즐겨찾기는 고른 것만 — ADR 0048 단계 3). */
+    /** 쉼표로 구분한 CIK 목록(같은 CIK는 한 번만). 비어 있으면 기본 12곳입니다(즐겨찾기는 고른 것만 — ADR 0048 단계 3). */
     private static List<String> selectedCiks(String ciks) {
         return (ciks == null || ciks.isBlank())
                 ? Institutions.ciks()
-                : Arrays.stream(ciks.split(",")).map(String::trim).filter(s -> !s.isBlank()).toList();
+                : Arrays.stream(ciks.split(",")).map(String::trim).filter(s -> !s.isBlank()).distinct().toList();
     }
 }

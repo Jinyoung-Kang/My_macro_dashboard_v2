@@ -129,9 +129,17 @@ export function newBuyRowItems(row: NewBuyRow, krw: KrwConversion): DetailProper
   ];
 }
 
-/** 기관 배지 — 국기를 뗀 전체 이름(검사 대화상자의 배지 글). 받은 차례 그대로, 키는 받은 이름. */
+/**
+ * 기관 배지 — 국기를 뗀 전체 이름(검사 대화상자의 배지 글). 받은 차례 그대로, 키는 받은 이름이고 되풀이된 이름에만 순번을 붙입니다
+ * (즐겨찾기 둘의 표시 이름이 같을 수 있음 — QA-1124).
+ */
 export function filerBadges(names: readonly string[]): { key: string; name: string }[] {
-  return names.map((name) => ({ key: name, name: filerName(name) ?? name }));
+  const seen = new Map<string, number>();
+  return names.map((name) => {
+    const count = (seen.get(name) ?? 0) + 1;
+    seen.set(name, count);
+    return { key: count === 1 ? name : `${name}#${count}`, name: filerName(name) ?? name };
+  });
 }
 
 /** 참여 기관 줄 — '참여 기관: A, B'(국기를 뗀 이름). 없으면 '참여 기관: —'. */

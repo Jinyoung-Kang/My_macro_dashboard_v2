@@ -92,7 +92,6 @@ class Sec13FFavoriteAnalysisTest {
         assertThat((List<String>) service.newBuys(List.of(FAV_Q8, FAV_Q30), null, 1).get("participants")).containsExactly("가짜 하나", "FAKE TWO LLC");
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1124 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1124 표시 이름이 같은 즐겨찾기 둘은 두 곳이다 — 보유 기관·비중·공통 신규 매수를 이름이 아니라 CIK로 센다")
     @SuppressWarnings("unchecked")
