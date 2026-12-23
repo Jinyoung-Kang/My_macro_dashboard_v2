@@ -9,7 +9,8 @@ KRX 파생(KOSPI200 선물) · Daum 선물 투자자별 수급 수집.
    코드가 0.0으로 메웠고, 화면이 매일 "+0.00%"를 보여줬습니다. 더 나쁜 것은
    4대 국면 판정이 `등락률 >= 0`을 쓰기 때문에 **하락한 날에도 '신규 롱'
    (강세)으로 뒤집혀** 표시된 점입니다(2026-09-11: 실제 -2.13%).
-   KRX가 준 값은 changePctReported로 남겨 대조에만 씁니다.
+   KRX가 준 값은 changePctReported로 남겨 대조에만 씁니다. 앞 행과 견줄 수
+   없는 날(첫 행·근월물이 바뀐 날·앞 거래일을 못 받은 날)만 그 값을 씁니다.
 
 2. **모르면 "판정 불가"입니다.** 등락률이나 미결제약정 증감이 없으면 국면을
    어느 쪽으로도 기울이지 않습니다.
@@ -27,14 +28,14 @@ from __future__ import annotations
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import yfinance as yf
 from yfinance.exceptions import YFRateLimitError
 
 from ..numbers import to_float
-from .. import yfcache
+from .. import krcalendar, yfcache
 
 from .. import settings
 from .. import http
@@ -286,6 +287,20 @@ def _contract_changed(previous: dict, row: dict) -> bool:
     return bool(before) and bool(now) and before != now
 
 
+def _session_missing(previous: dict, row: dict) -> bool:
+    """
+    두 행 사이에 받지 못한 거래일이 끼어 있는가(QA-1118). 요청 실패와 휴장일은 응답이 똑같이 비어 있어 거래소 달력으로 가릅니다.
+    주말·공휴일·연말 휴장만 끼었으면 이어진 거래일입니다.
+    """
+    cursor = date.fromisoformat(previous["date"]) + timedelta(days=1)
+    end = date.fromisoformat(row["date"])
+    while cursor < end:
+        if krcalendar.is_trading_day(cursor):
+            return True
+        cursor += timedelta(days=1)
+    return False
+
+
 # 한국판 COT OI Index가 보는 거래일 수와, 값을 내기 전에 쌓여야 하는 같은 월물의 거래일 수.
 COT_OI_WINDOW = 20
 COT_OI_MIN_DAYS = 10
@@ -298,9 +313,10 @@ def _derive_series(rows: list[dict]) -> None:
             # 첫 행은 직전 종가가 없으므로 KRX 보고값이 있으면 그것을 씁니다.
             row["changePct"] = row["changePctReported"]
             row["oiChange"] = None
-        elif _contract_changed(rows[index - 1], row):
-            # 근월물이 바뀐 날(만기 롤오버) — 다른 계약끼리의 종가·OI 차는 변화가 아닙니다(QA-035). 등락률은 KRX가 그
-            # 계약 기준으로 보고한 값, OI 변화는 모름입니다(국면도 판정하지 않음).
+        elif _contract_changed(rows[index - 1], row) or _session_missing(rows[index - 1], row):
+            # 근월물이 바뀐 날(만기 롤오버) — 다른 계약끼리의 종가·OI 차는 변화가 아닙니다(QA-035). 앞 거래일을 받지 못한 날
+            # — 두 거래일 앞과의 차는 하루 변화가 아닙니다(QA-1118). 등락률은 KRX가 그날 그 계약 기준으로 보고한 값, OI 변화는
+            # 모름입니다(국면도 판정하지 않음).
             row["changePct"] = row["changePctReported"]
             row["oiChange"] = None
         else:
