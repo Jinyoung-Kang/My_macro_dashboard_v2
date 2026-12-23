@@ -27,23 +27,28 @@ const MEMBER: SessionUser = { email: "m@test.local", role: "MEMBER", tier: "FREE
 const DAYS = 30;
 const PER_DAY = 10;
 const TOTAL = DAYS * PER_DAY;
-/** 2026-11-27(오늘)부터 하루에 열 줄씩 서른 날 — 짝수 번째는 뉴스, 홀수 번째는 헤드라인. 제목에 최근순 번호(0 = 가장 최근). */
-const ITEMS = Array.from({ length: TOTAL }, (_, index) => {
-  const day = Math.floor(index / PER_DAY);
-  const moment = new Date(Date.UTC(2026, 10, 27, 3, 0, 0) - day * 86_400_000 - (index % PER_DAY) * 60_000);
+/** 2026-11-27(오늘)부터 하루에 `perDay`줄씩 — 짝수 번째는 뉴스, 홀수 번째는 헤드라인. 제목에 최근순 번호(0 = 가장 최근). */
+const itemsOf = (total: number, perDay: number) => Array.from({ length: total }, (_, index) => {
+  const day = Math.floor(index / perDay);
+  const moment = new Date(Date.UTC(2026, 10, 27, 3, 0, 0) - day * 86_400_000 - (index % perDay) * 60_000);
   return {
     id: `row-${index}`, kind: index % 2 === 0 ? "news" : "headline", title: `가짜 기사 ${String(index).padStart(3, "0")}`, url: `https://example.invalid/${index}`,
     publisher: "가짜 매체", publisherDomain: "example.invalid", publishedAt: moment.toISOString(), timeBasis: "published", source: "watch", lang: "ko",
     summary: null, readerId: null, clusterId: null, cluster: null,
   };
 });
+/** 하루에 열 줄씩 서른 날(기본). */
+const ITEMS = itemsOf(TOTAL, PER_DAY);
+/** 하루에 열네 줄씩 열나흘(196줄) — 한 번 이어 그린 목표(70 + 120줄)가 마지막 묶음 안에서 끝남. */
+const FOURTEEN_A_DAY = itemsOf(14 * 14, 14);
+let rows = ITEMS;
 const FEED = {
-  available: true, entityKey: "us:NVDA", tab: "timeline", items: ITEMS, sources: [], window: { from: "2024-11-27", to: "2026-11-27" },
+  available: true, entityKey: "us:NVDA", tab: "timeline", sources: [], window: { from: "2024-11-27", to: "2026-11-27" },
   rangeCounts: { "7d": 70, "30d": TOTAL, "1y": TOTAL, "2y": TOTAL }, olderOnlyLatest: null, pending: false, watchAsOf: null, fetchedAt: "2026-11-27T03:30:00+00:00",
 };
 
 function serve(path: string): Promise<unknown> {
-  return path.startsWith(endpoints.search.feed("us:NVDA", "timeline")) ? Promise.resolve(FEED) : new Promise(() => {});
+  return path.startsWith(endpoints.search.feed("us:NVDA", "timeline")) ? Promise.resolve({ ...FEED, items: rows }) : new Promise(() => {});
 }
 
 async function open() {
@@ -62,6 +67,7 @@ const more = () => screen.queryByRole("button", { name: "이어서 보기" });
 
 let scroll: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  rows = ITEMS;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-27T04:00:00Z"));
   for (const fn of [api.apiGet, api.apiPost, api.apiDelete, api.apiGetShared]) fn.mockReset();
@@ -100,6 +106,55 @@ describe("정보 검색 결과 목록의 이어 그리기", () => {
     expect(titles(list)).toHaveLength(TOTAL);
     expect(more()).toBeNull();
     expect(document.activeElement).toBe(list);
+  });
+
+  it.fails("QA-1130: 날짜 묶음 단위로 올려 그려 남은 줄이 한 번에 끝나도, 단추가 사라지면 포커스가 결과 목록으로 간다", async () => {
+    rows = FOURTEEN_A_DAY;
+    const list = await open();
+    expect(titles(list)).toHaveLength(70); // 60줄을 넘기는 묶음까지(14줄 × 5일)
+    more()?.focus();
+    fireEvent.click(more() as HTMLElement); // 목표 190줄 — 줄 수(196)로는 끝이 아니지만 묶음은 끝까지
+    expect(titles(list)).toHaveLength(FOURTEEN_A_DAY.length);
+    expect(more()).toBeNull();
+    expect(document.activeElement).toBe(list);
+  });
+
+  describe("QA-1130: 스크롤로 이어 그리다 끝나면", () => {
+    let reach: (() => void) | null = null;
+    beforeEach(() => {
+      reach = null;
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+            reach = () => callback([{ isIntersecting: true }]);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.fails("사라지는 단추에 있던 포커스는 결과 목록으로 간다", async () => {
+      rows = FOURTEEN_A_DAY;
+      const list = await open();
+      more()?.focus();
+      await act(async () => reach?.());
+      expect(titles(list)).toHaveLength(FOURTEEN_A_DAY.length);
+      expect(more()).toBeNull();
+      expect(document.activeElement).toBe(list);
+    });
+
+    it("포커스가 다른 곳에 있으면 옮기지 않는다", async () => {
+      rows = FOURTEEN_A_DAY;
+      await open();
+      const range = screen.getByRole("button", { name: /^2년/ });
+      range.focus();
+      await act(async () => reach?.());
+      expect(more()).toBeNull();
+      expect(document.activeElement).toBe(range);
+    });
   });
 
   it("End는 끝까지 그린 뒤 마지막 줄을 고르고 그 줄로 옮긴다 — 키보드로 끝까지 갈 수 있음", async () => {
