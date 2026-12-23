@@ -2,7 +2,6 @@ package com.macrodash.feature.paper;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -117,7 +116,6 @@ class PaperTelegramSenderTest {
         return new PaperTelegram(TOKEN, "1", Map.of(), JsonMapper.builder().build(), (uri, json) -> real.post(local, json));
     }
 
-    @Disabled("QA-1122 재현 — 본문이 멎으면 끝나지 않음, 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1122: 머리글만 오고 본문이 멎은 답 — 시한에 끊고 실패로 돌려주며, 그 연결은 버리고 다음 글은 나간다")
     void stalledBodyHitsTheDeadline() throws Exception {

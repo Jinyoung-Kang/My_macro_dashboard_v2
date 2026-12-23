@@ -13,11 +13,16 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.time.Duration;
@@ -327,14 +332,27 @@ public class PaperTelegram {
         return botToken.isEmpty() ? text : text.replace(botToken, "***");
     }
 
-    /** 실제로 보내는 길. 시한은 시험이 줄여 부릅니다. */
+    /**
+     * 실제로 보내는 길 — 답의 본문까지 {@code deadline} 안에 끝나지 않으면 끊습니다. {@link HttpRequest}의 시한은 머리글이 올 때까지만 듣는데, 보내기는 정기 작업
+     * 스레드에서 돌아 본문이 멎으면 작업(실제 매매 주기 포함)이 다시 돌지 않습니다(QA-1122). HTTP/1.1인 까닭: 끊은 연결을 버리고 다음 글은 새 연결로 보냅니다
+     * (HTTP/2는 스트림만 취소되고 죽은 연결이 풀에 남음 — 문답 봇과 같은 결정).
+     */
     static Sender httpSender(Duration deadline) {
-        HttpClient client = HttpClient.newBuilder().connectTimeout(deadline).build();
+        HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(deadline).build();
         return (uri, json) -> {
-            HttpRequest request = HttpRequest.newBuilder(uri).timeout(deadline).header("Content-Type", "application/json")
+            HttpRequest request = HttpRequest.newBuilder(uri).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8)).build();
-            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            return new Reply(response.statusCode(), response.body());
+            CompletableFuture<HttpResponse<String>> pending = client.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            try {
+                HttpResponse<String> response = pending.get(deadline.toMillis(), TimeUnit.MILLISECONDS);
+                return new Reply(response.statusCode(), response.body());
+            } catch (TimeoutException e) {
+                throw new HttpTimeoutException(deadline.toMillis() + "ms 안에 답이 끝나지 않음");
+            } catch (ExecutionException e) {
+                throw e.getCause() instanceof Exception cause ? cause : e;      // 실패 사유에 실제 종류(ConnectException 등)가 남게
+            } finally {
+                pending.cancel(true);
+            }
         };
     }
 }
