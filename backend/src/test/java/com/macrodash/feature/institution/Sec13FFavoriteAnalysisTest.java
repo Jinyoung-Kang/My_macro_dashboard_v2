@@ -92,6 +92,42 @@ class Sec13FFavoriteAnalysisTest {
         assertThat((List<String>) service.newBuys(List.of(FAV_Q8, FAV_Q30), null, 1).get("participants")).containsExactly("가짜 하나", "FAKE TWO LLC");
     }
 
+    @org.junit.jupiter.api.Disabled("QA-1124 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1124 표시 이름이 같은 즐겨찾기 둘은 두 곳이다 — 보유 기관·비중·공통 신규 매수를 이름이 아니라 CIK로 센다")
+    @SuppressWarnings("unchecked")
+    void sameDisplayNameIsStillTwoInstitutions() {
+        StoreReader store = mock(StoreReader.class);
+        when(store.read(anyString(), anyLong(), anyString())).thenReturn(Optional.empty());
+        when(store.readStoredFirstQuarters(anyString(), anyInt())).thenReturn(Optional.empty());
+        when(store.quietly(any())).thenAnswer(invocation -> ((Supplier<?>) invocation.getArgument(0)).get());
+        Map.of(FAV_Q8, 10, FAV_Q30, 30).forEach((cik, weight) -> {
+            String name = Datasets.sec13f(cik, Datasets.MAX_TRACKED_QUARTERS);
+            when(store.read(eq(name), anyLong(), anyString())).thenReturn(Optional.of(snapshot(name, """
+                    [{"reportDate":"2026-06-30","holdings":[
+                       {"name":"FAKE NEW","cusip":"888888881","class":"COM","value":100,"shares":10,"weight":%1$d.0},
+                       {"name":"FAKE ALPHA","cusip":"999999991","class":"COM","value":100,"shares":10,"weight":5.0}]},
+                     {"reportDate":"2026-03-31","holdings":[
+                       {"name":"FAKE ALPHA","cusip":"999999991","class":"COM","value":100,"shares":10,"weight":5.0}]}]
+                    """.formatted(weight))));
+        });
+        Sec13FFavoriteStore favorites = mock(Sec13FFavoriteStore.class);
+        when(favorites.ready()).thenReturn(true);
+        when(favorites.all()).thenReturn(List.of(
+                new Sec13FFavoriteStore.Favorite(FAV_Q8, "FAKE ONE LLC", "같은 이름", null, Instant.now()),
+                new Sec13FFavoriteStore.Favorite(FAV_Q30, "FAKE TWO LLC", "같은 이름", null, Instant.now())));
+        Sec13FService service = new Sec13FService(store, new InstitutionCatalog(favorites));
+
+        Map<String, Object> held = ((List<Map<String, Object>>) service.consensus(List.of(FAV_Q8, FAV_Q30), null, 1, 30).get("rows"))
+                .stream().filter(row -> "FAKE NEW".equals(row.get("name"))).findFirst().orElseThrow();
+        assertThat(held).containsEntry("holderCount", 2).containsEntry("avgWeight", 20.0).containsEntry("maxWeight", 30.0)
+                .containsEntry("buyCount", 2L).containsEntry("holders", List.of("같은 이름", "같은 이름"));
+
+        assertThat((List<Map<String, Object>>) service.newBuys(List.of(FAV_Q8, FAV_Q30), null, 2).get("rows"))
+                .singleElement().satisfies(row -> assertThat(row).containsEntry("name", "FAKE NEW")
+                        .containsEntry("buyerCount", 2).containsEntry("buyers", List.of("같은 이름", "같은 이름")));
+    }
+
     @Test
     @DisplayName("기본 12곳만 부르는 교집합(AI 리포트 원문의 호출)은 즐겨찾기가 있어도 결과가 같다(불변식 1)")
     void defaultsConsensusUnchangedByFavorites() {

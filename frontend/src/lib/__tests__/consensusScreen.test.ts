@@ -133,4 +133,11 @@ describe("교집합 화면 — 검사 칸", () => {
     expect(participantsLine([FLAG, "Berkshire"])).toBe("참여 기관: 국민연금 (National Pension Service), Berkshire");
     expect(participantsLine([])).toBe("참여 기관: —");
   });
+
+  it.fails("QA-1124 표시 이름이 같은 두 기관의 배지는 키가 다르다(처음 나온 이름의 키는 이름 그대로)", () => {
+    const badges = filerBadges(["같은 이름", "다른 이름", "같은 이름"]);
+    expect(badges.map((badge) => badge.name)).toEqual(["같은 이름", "다른 이름", "같은 이름"]);
+    expect(badges.slice(0, 2).map((badge) => badge.key)).toEqual(["같은 이름", "다른 이름"]);
+    expect(new Set(badges.map((badge) => badge.key)).size).toBe(3);
+  });
 });
