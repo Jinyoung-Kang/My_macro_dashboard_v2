@@ -394,7 +394,7 @@ CREATE TABLE IF NOT EXISTS paper_intraday_plans (
 
 ### 17-4. 배포 뒤 확인
 
-- 장중 판단: `paper_job_runs` `intraday`·`kr.intraday`의 'PLANNED GUARANTEE 12:31 ET'·'11:31 KST'(그 세션에 예약·부른 판단이 없을 때만), 'EVENT PULL …(원래 HH:MM)'·'EVENT ATTACH'·'SUPPRESSED …',
+- 장중 판단: `paper_job_runs` `intraday`·`kr.intraday`의 'PLANNED GUARANTEE 12:31 ET'·'11:31 KST'(그 세션에 예약·부른 판단이 없을 때만), 'EVENT PULL …(원래 HH:MM)'·'EVENT ATTACH'·'SUPPRESSED …'(열쇠가 '계좌 세션 사건'이면 버린 사건, '계좌 세션 마감 전'이면 앞 판단 때문에 넣지 못한 마감 전 판단 — QA-1133),
   결정 응답 `checkpoint.origin`(`GUARANTEE`·`EVENT`)과 `usage.effort` medium, 패킷 `1_basis.origin`·`remainingJudgments`.
 - 첫 `kr-ft-2` 결정(11-09 22:30 KST)과 첫 미국 `ft-2` 결정(11-10 06:3x KST)의 메뉴(시가 없음)·지정 시각 범위.
 - 규칙 계좌 첫 `AT_MINUTE` 체결: 한국 11-10 09:10(그날 밤 장부), 미국 11-10 09:40 ET(다음 관측치). 결정 기록의 `timing`·`timingSetting`.
