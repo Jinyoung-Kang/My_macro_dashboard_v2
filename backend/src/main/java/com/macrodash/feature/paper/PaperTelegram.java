@@ -79,7 +79,7 @@ public class PaperTelegram {
                   @Value("${dashboard.paper.telegram-us-bot-token:}") String usToken,
                   @Value("${dashboard.paper.telegram-kr-bot-token:}") String krToken,
                   @Value("${dashboard.paper.telegram-account-bot-token:}") String accountToken, ObjectMapper mapper) {
-        this(token, chatId, channels(usToken, krToken, accountToken), mapper, httpSender());
+        this(token, chatId, channels(usToken, krToken, accountToken), mapper, httpSender(TIMEOUT));
     }
 
     /** 시험용 — 운영 봇 하나만, 보내는 길을 바꿔 끼웁니다. */
@@ -327,10 +327,11 @@ public class PaperTelegram {
         return botToken.isEmpty() ? text : text.replace(botToken, "***");
     }
 
-    private static Sender httpSender() {
-        HttpClient client = HttpClient.newBuilder().connectTimeout(TIMEOUT).build();
+    /** 실제로 보내는 길. 시한은 시험이 줄여 부릅니다. */
+    static Sender httpSender(Duration deadline) {
+        HttpClient client = HttpClient.newBuilder().connectTimeout(deadline).build();
         return (uri, json) -> {
-            HttpRequest request = HttpRequest.newBuilder(uri).timeout(TIMEOUT).header("Content-Type", "application/json")
+            HttpRequest request = HttpRequest.newBuilder(uri).timeout(deadline).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8)).build();
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             return new Reply(response.statusCode(), response.body());
