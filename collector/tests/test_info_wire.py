@@ -27,14 +27,14 @@ from app.tasks import info as info_tasks, registry
 NOW = datetime(2026, 11, 11, 12, 30, tzinfo=timezone.utc)
 
 
-def _link(n: int) -> str:
-    return f"https://www.financialjuice.com/News/{9000000 + n}/Sample-headline-{n}.aspx?xy=rss"
+def _link(n: int, tail: str = "?xy=rss") -> str:
+    return f"https://www.financialjuice.com/News/{9000000 + n}/Sample-headline-{n}.aspx{tail}"
 
 
-def _item(n: int, *, hours_ago: float = 0.0, title: str | None = None) -> str:
+def _item(n: int, *, hours_ago: float = 0.0, title: str | None = None, tail: str = "?xy=rss") -> str:
     when = format_datetime(NOW - timedelta(hours=hours_ago))
     text = title if title is not None else f"FinancialJuice: Sample headline {n} $TICK"
-    return (f"<item><title>{text}</title><link>{_link(n)}</link><guid isPermaLink=\"false\">{9000000 + n}</guid>"
+    return (f"<item><title>{text}</title><link>{_link(n, tail)}</link><guid isPermaLink=\"false\">{9000000 + n}</guid>"
             f"<pubDate>{when}</pubDate><description></description><author>FinancialJuice</author></item>")
 
 
@@ -85,6 +85,17 @@ def test_겹치는_줄이_없으면_누락_가능을_적는다(store):
     detail = info_wire.collect(fetch=FakeFetch(_feed(_item(2), _item(3))), now=NOW)
 
     assert "새로 넣음 2" in detail and "누락 가능" in detail
+
+
+@pytest.mark.parametrize("tail", ["", "?xy=1", "?xy=z"])
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1111 — 링크 꼬리가 바뀌면 같은 속보를 새 줄로 저장함")
+def test_QA_1111_링크의_꼬리만_바뀐_같은_속보는_다시_넣지_않는다(store, tail):
+    """피드는 같은 속보의 링크 끝 xy 값을 실행마다 다르게 붙여 보냅니다(운영 13,659행 가운데 3,928행이 그 중복 — 2026-12-23)."""
+    info_wire.collect(fetch=FakeFetch(_feed(_item(1), _item(2))), now=NOW)
+
+    detail = info_wire.collect(fetch=FakeFetch(_feed(_item(1, tail=tail), _item(2, tail=tail))), now=NOW)
+
+    assert "새로 넣음 0" in detail and "누락 가능" not in detail
 
 
 def test_피드가_아니거나_제목이_꼬리표뿐이면_형식_바뀜이다(store):
