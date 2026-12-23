@@ -214,6 +214,39 @@ class BriefingTest {
                 .contains("us10y > 5.1 — 충족(이전 값 5.125)").contains("[AAA] AAA < 100 — 미충족(지금 110)");
     }
 
+    @org.junit.jupiter.api.Disabled("QA-1123 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1123 조건은 싣는 목록 밖의 값으로도 매긴다 — 평가액 9번째부터의 보유 종목과 싣지 않는 매크로 카드. 싣는 보유·카드는 그대로")
+    void conditionsSeeEveryHoldingAndCard() {
+        Book claude = new Book(PaperBooks.CLAUDE, PaperBooks.KIND_CLAUDE, "Claude 계좌", 100_000, PREVIOUS, PaperBooks.ACTIVE, CLOSE);
+        List<Position> positions = new java.util.ArrayList<>();
+        List<CarriedConditions.Condition> conditions = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {      // 평가액이 큰 차례 T0(100)…T9(91) — T8·T9는 싣는 8종목 밖
+            String ticker = "T" + i;
+            positions.add(position(PaperBooks.CLAUDE, ticker, 10, 100, 100.0 - i));
+            conditions.add(new CarriedConditions.Condition(ticker, CarriedConditions.BELOW, 95.0, "매도 검토", ticker));
+        }
+        positions.add(position(PaperBooks.CLAUDE, "OLD", 0, 100, 90.0));
+        conditions.add(new CarriedConditions.Condition("OLD", CarriedConditions.BELOW, 95.0, "이미 판 종목", "OLD"));
+        conditions.add(new CarriedConditions.Condition("us30y", CarriedConditions.ABOVE, 5.0, "노출 축소 검토"));
+        conditions.add(new CarriedConditions.Condition("usdkrw", CarriedConditions.ABOVE, 1_400.0, "환율 확인"));
+        ObjectNode stale = (ObjectNode) card("us30y", "미 30년", 5.2, 0.1);
+        stale.put("isStale", true).put("lastTs", "2026-11-11 05:59 KST");
+        JsonNode facts = MAPPER.valueToTree(Briefing.facts("US", SESSION, PREVIOUS, CLOSE, NOW,
+                List.of(card("sp500", "S&P 500", 6800.12, -1.23), stale, card("usdkrw", "원/달러", 1_410.0, 0.2)),
+                List.of(new Briefing.BookData(claude, new BookState(PaperBooks.CLAUDE, 5_000, 100_000, 95_000, 95.0, CLOSE, CLOSE, SESSION, CLOSE),
+                        List.of(), positions, List.of(), List.of(), List.of(), List.of(), conditions)), false));
+
+        JsonNode book = facts.get("books").get(0);
+        assertThat(book.get("positions")).as("싣는 보유는 그대로 8종목").hasSize(Briefing.MAX_POSITIONS);
+        assertThat(facts.get("macro")).extracting(c -> c.get("key").asString()).as("싣는 카드도 그대로").containsExactly("sp500");
+        assertThat(book.get("conditions")).extracting(c -> c.get("metric").asString() + " " + c.get("status").asString() + " " + c.get("current"))
+                .endsWith("T8 " + CarriedConditions.MET + " 92.0", "T9 " + CarriedConditions.MET + " 91.0", "OLD " + CarriedConditions.UNEVALUABLE + " null",
+                        "us30y " + CarriedConditions.MET + " 5.2", "usdkrw " + CarriedConditions.MET + " 1410.0");
+        assertThat(book.get("conditions").get(11).get("isStale").asBoolean()).as("이어받은 카드의 조건은 이전 값(QA-1121)").isTrue();
+        assertThat(book.get("conditions").get(12).has("isStale")).isFalse();
+    }
+
     private static ObjectNode opinion() {
         ObjectNode response = MAPPER.createObjectNode().put("schemaVersion", 1).put("headline", "금리가 지배한 하루.").put("reading", "해석이다.")
                 .put("accounts", "계좌 이야기다.").put("strategy", "의견이다.").put("caveats", "한계다.");
