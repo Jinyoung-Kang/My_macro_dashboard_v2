@@ -102,6 +102,9 @@ export function StockDetailScreen({ market, code }: { market: DetailMarket; code
 
   // 시세를 읽는 중(응답도 실패도 아직) — 머리 동작 칸의 주기 고르기 자리를 미리 잡습니다(아래 actions).
   const quotePending = !quoteState.data && !quoteState.error;
+  // 시세를 한 번이라도 받았거나 실패했는가 — 유료 AI 요약은 그 뒤에만 부릅니다(회사 이름이 시세 응답에 있어, 먼저 부르면 이름 없이 한 번·이름과 함께
+  // 또 한 번 — QA-1129). 실패 뒤 다시 읽는 동안에는 useApi가 error를 비우므로 failedAt까지 봐야 단추가 다시 잠겨 포커스를 잃지 않습니다(QA-574).
+  const quoteSettled = Boolean(quoteState.data || quoteState.error || quoteState.failedAt);
 
   let placeholder;
   if (!quoteState.data) {
@@ -146,7 +149,7 @@ export function StockDetailScreen({ market, code }: { market: DetailMarket; code
             onDrawState={setChartState}
           />
           {quote ? <AboutPanel quote={quote} /> : null}
-          <AiSummaryCard request={{ market, code, q: newsQuery, label: detailQuery(name) ?? undefined }} />
+          <AiSummaryCard request={quoteSettled ? { market, code, q: newsQuery, label: detailQuery(name) ?? undefined } : null} />
         </>
       ),
     },

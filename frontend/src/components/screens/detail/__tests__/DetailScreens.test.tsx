@@ -415,7 +415,7 @@ describe("종목 상세 — 미국", () => {
     expect(within(card).getByText("claude-haiku-5-5 · 2026-11-01 23:30 KST · 오늘 1/20건")).toBeTruthy();
   });
 
-  it.fails("QA-1129: 시세를 읽는 동안에는 AI 요약을 부르지 않는다 — 회사 이름 없는 유료 요약이 나가지 않게", async () => {
+  it("QA-1129: 시세를 읽는 동안에는 AI 요약을 부르지 않는다 — 회사 이름 없는 유료 요약이 나가지 않게", async () => {
     // 시세 응답이 오지 않음(reads에 없음 — 끝나지 않는 요청)
     api.apiPost.mockImplementation(() => new Promise(() => {}));
     renderAs(PRO, <StockDetailScreen market="us" code="AAPL" />);
