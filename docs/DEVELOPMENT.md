@@ -954,7 +954,11 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
 (crontab -l 2>/dev/null; echo '40 6,8 7 12 * /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/remind.sh 2026-12-07-hold-release') | crontab -   # 12-07 15:40(·17:40) KST
 ```
 
-- **지금 예약**: 한 줄 — `2026-12-23-frame-replay`(12-23 수 16:30·18:30 KST, 프레임 펼치기 재실행 대조를 볼 때 — 2026-12-19 03:45 KST 등록, 사용자 "등록해 줘"). 글은 **서버에만 있는 추적하지 않는 파일**입니다(배포 없이 등록하려고 — 같은 이름을 저장소에 커밋하면 다음 배포의 병합이 막히므로 커밋하지 않음, 꼴은 저장소에 잠깐 넣어 `tests/test_remind_script.py`로 확인). 조건 파일은 없고(설정 키로 가릴 수 없는 일), 등록 전 crontab 사본은 서버 `backups/crontab-before-remind-20261219.bak`, cron과 같은 환경(`env -i`)의 `--print`·`--check`만 확인했습니다(시험 전송은 하지 않음). 12-23이 지나면 서버의 글 파일과 cron 줄을 지웁니다.
+- **지금 예약**: 세 줄(2026-12-23 16:48 KST에 두 줄, 17:58에 한 줄을 더함. 같은 날 끝난 `2026-12-23-ask-nasdaq-deploy`와 `2026-12-23-frame-replay`는 줄과 글을 지웠고, 지우기 전 사본은 서버 `backups/crontab-before-remind-20261223-evening.bak`·`…-20261223-replay-done.bak`). 글은 모두 서버에만 있는 추적하지 않는 파일입니다.
+  - `2026-12-23-guru-check`(12-23 수 22:00 KST) — 고친 거장 글 읽기의 첫 실행(21:45 무렵)을 22:45 미국 결정 전에 볼 때.
+  - `2026-12-23-deploy-night-check`(12-23 수 23:10·23:40 KST) — 16:43 배포가 22:45 미국 결정에 들어간 것과 21:45 거장 글 수집을 볼 때.
+  - `2026-12-24-deploy-next-check`(12-24 목 19:10·20:10 KST) — 새 시장 자료의 첫 세션 값과 속보 중복을 볼 때.
+  - 끝난 것: `2026-12-23-frame-replay`(12-23 수 16:30·18:30 KST, 프레임 펼치기 재실행 대조를 볼 때 — 2026-12-19 03:45 KST 등록, 사용자 "등록해 줘"). 글은 **서버에만 있는 추적하지 않는 파일**입니다(배포 없이 등록하려고 — 같은 이름을 저장소에 커밋하면 다음 배포의 병합이 막히므로 커밋하지 않음, 꼴은 저장소에 잠깐 넣어 `tests/test_remind_script.py`로 확인). 조건 파일은 없고(설정 키로 가릴 수 없는 일), 등록 전 crontab 사본은 서버 `backups/crontab-before-remind-20261219.bak`, cron과 같은 환경(`env -i`)의 `--print`·`--check`만 확인했습니다(시험 전송은 하지 않음). 2026-12-23 17:54 KST에 대조를 끝내고 지웠습니다.
   `2026-12-21-close-only-deploy`(장중 판단 마감 전 한 번의 배포와 설정 v38 저장 — 2026-12-21 08:00 KST 등록)는 그 일이 끝나 2026-12-21 19:25 KST 저장 뒤에 cron 줄과 서버의 글 파일을 지웠습니다(지우기 전 사본은 서버 `backups/crontab-before-remind-cleanup-20261221.bak`, 남은 crontab 여덟 줄).
 - **그 전 정리**: 2026-12-18 19:30 KST에 정리했습니다(사용자 요청 "알림 예약 정리해 줘"). 서버 crontab의 `remind.sh` 아홉 줄을 지웠고(남은 일곱 줄은 그대로 — 지우기 전 사본은 서버 `backups/crontab-before-clean-20261218.bak`),
   지난 글과 조건 파일 열넷을 저장소에서 지웠습니다(서버 폴더의 것은 다음 배포 때 사라짐 — 그때까지 남아 있어도 보내는 cron 줄이 없음). 스크립트와 시험은 다음 예약을 위해 그대로 둡니다.
