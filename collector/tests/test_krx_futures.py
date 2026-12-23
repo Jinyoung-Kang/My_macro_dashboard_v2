@@ -85,6 +85,23 @@ def test_cot_oi_index_is_percentile_within_window():
     assert rows[2]["cotOiIndex"] == pytest.approx(100.0)
 
 
+@pytest.mark.xfail(strict=True, reason="QA-1119 재현 — 최근 20일 창에 앞 월물의 OI가 섞임")
+def test_QA_1119_COT_OI_Index는_같은_월물의_값만으로_매기고_10거래일이_쌓이기_전에는_비운다():
+    """만기로 근월물이 바뀌면 OI의 크기가 통째로 달라집니다 — 앞 월물의 범위로 새 월물의 자리를 매기지 않습니다."""
+    before = [150_000.0 + 1_000 * day for day in range(15)]
+    after = [120_000.0, 121_000.0, 122_500.0, 123_000.0, 124_500.0, 124_000.0, 125_500.0, 126_000.0, 127_000.0, 126_500.0, 128_000.0, 127_500.0]
+    rows = _rows(*[1000.0] * 27, open_interest=before + after)
+    for row in rows[15:]:
+        row["contractName"] = "KOSPI 200 F 202612"
+
+    krx._derive_series(rows)
+
+    assert [row["cotOiIndex"] for row in rows[15:24]] == [None] * 9
+    assert rows[24]["cotOiIndex"] == pytest.approx(92.9)
+    assert rows[26]["cotOiIndex"] == pytest.approx(93.8)
+    assert rows[14]["cotOiIndex"] == pytest.approx(100.0)      # 만기 전날까지는 앞 월물의 범위
+
+
 def test_parse_day_returns_none_when_change_field_absent():
     """FLUC_RT가 없으면 None으로 둡니다. 0.0으로 메우지 않습니다."""
     parsed = krx._parse_futures_day("20260911", [
