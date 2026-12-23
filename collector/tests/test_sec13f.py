@@ -199,6 +199,55 @@ def test_QA033_옵션_행은_보유가_아니고_채권_원금은_주식_수가_
     assert holdings["TESLA INC"]["shares"] is None
 
 
+# ---------------------------------------------------------------- QA-1116
+# 13F의 평가액은 2023-01-03 제출분부터 달러, 그 전에는 천 달러 단위입니다. 단위를 '총액이 1억 달러보다 작은가'로 가려
+# 작은 기관이 달러로 낸 공시가 1,000배가 되고(사이언 6,814만 → 681억 달러), 큰 기관이 천 달러로 낸 공시는 1,000배 작게 남았습니다.
+
+class _FilingSession:
+    """공시 색인 → 정보표 XML 순서로 답합니다."""
+
+    def __init__(self, xml: bytes):
+        self._xml = xml
+
+    def get(self, url, **_k):
+        response = _FakeResponse()
+        response.content = self._xml
+        response.text = ('<table class="tableFile"><tr><th></th></tr><tr><td>2</td><td>INFORMATION TABLE</td>'
+                         '<td><a href="/Archives/x/infotable.xml">infotable.xml</a></td><td>INFORMATION TABLE</td></tr></table>')
+        return response
+
+
+def _info_xml(*rows: tuple) -> bytes:
+    """(이름, 평가액, 수량[, 수량 종류[, 풋·콜]]) → 정보표 XML."""
+    body = ""
+    for i, (name, value, amount, *rest) in enumerate(rows):
+        kind, put_call = (rest + ["SH", ""][len(rest):])
+        body += (f"<infoTable><nameOfIssuer>{name}</nameOfIssuer><titleOfClass>COM</titleOfClass><cusip>{i:09d}</cusip>"
+                 f"<value>{value}</value><shrsOrPrnAmt><sshPrnamt>{amount}</sshPrnamt><sshPrnamtType>{kind}</sshPrnamtType></shrsOrPrnAmt>"
+                 + (f"<putCall>{put_call}</putCall>" if put_call else "") + "</infoTable>")
+    return f'<?xml version="1.0"?><informationTable xmlns="http://www.sec.gov/edgar/document/thirteenf/informationtable">{body}</informationTable>'.encode()
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1116 재현 — 금액 단위를 총액으로 가림")
+@pytest.mark.parametrize("filed, rows, total", [
+    # 달러로 낸 작은 기관(1주당 100~200달러) — 그대로. 풋 행은 보유도 단위 판정의 재료도 아님.
+    ("2025-11-03", [("A", 23_138_076, 125_000), ("B", 20_000_000, 100_000), ("C", 25_000_000, 300_000), ("PUT", 900_000_000, 5_000_000, "SH", "Put")],
+     68_138_076),
+    # 천 달러로 낸 큰 기관(1주당 0.06) — 총액이 1억을 넘어도 1,000을 곱함.
+    ("2022-11-14", [("A", 131_969_707, 2_145_361_789)], 131_969_707_000),
+    # 2023년 1월 뒤에도 천 달러로 낸 기관(1주당 0.05) — 제출일만으로 가릴 수 없음.
+    ("2023-08-08", [("A", 100_000_000, 2_000_000_000), ("B", 80_000_000, 1_600_000_000)], 180_000_000_000),
+])
+def test_QA_1116_금액_단위는_총액이_아니라_1주당_값으로_가린다(monkeypatch, filed, rows, total):
+    monkeypatch.setattr(sec13f, "sec_rate_limit", lambda: None)
+
+    quarter = sec13f._collect_one_filing(_FilingSession(_info_xml(*rows)), filed, "https://www.sec.gov/x-index.htm")
+
+    assert quarter["totalValue"] == total
+    assert sum(h["value"] for h in quarter["holdings"]) == total
+    assert sum(h["weight"] for h in quarter["holdings"]) == pytest.approx(100.0)
+
+
 # ---------------------------------------------------------------- 모의 매매 트랙레코드(30분기) 인자
 # collect_13f(…, reuse_stored, list_count, fetch_budget)와 chain_predecessors. 기본값(기존 13F 화면 q8)의 동작은 위 테스트들이
 # 고정합니다. 공시 목록은 _row/_listing으로 만들고, 공시 하나 받기(_collect_one_filing)는 바꿔 끼워 횟수를 셉니다.
