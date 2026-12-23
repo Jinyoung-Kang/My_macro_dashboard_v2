@@ -58,6 +58,22 @@ class InstitutionControllerCacheTest {
     }
 
     @Test
+    @DisplayName("QA-1124 요청에 같은 CIK가 두 번 오면 교집합·공통 신규 매수 모두 한 번만 센다")
+    void repeatedCikIsPassedOnce() {
+        StoreRepository repository = mock(StoreRepository.class);
+        Sec13FService sec13f = mock(Sec13FService.class);
+        when(sec13f.inputVersion()).thenReturn("v1");
+        InstitutionController controller = new InstitutionController(sec13f, mock(GuruService.class), mock(Sec13FFavoriteService.class), new ComputedCache(repository));
+
+        controller.consensus("0001608046, 0001067983,0001608046", null, 2, 30);
+        controller.newBuys("0001608046,0001608046", null, 3);
+
+        // 그대로 넘기면 교집합이 그 기관의 보유를 두 번 더해 참여 기관 수와 비중이 두 배가 됩니다.
+        verify(sec13f).consensus(List.of("0001608046", "0001067983"), null, 2, 30);
+        verify(sec13f).newBuys(List.of("0001608046"), null, 3);
+    }
+
+    @Test
     @DisplayName("QA-133 보유 기관 검색은 검색어가 달라도 13F 저장본을 한 번만 읽는다 — 빈 검색어는 아예 읽지 않는다")
     void holdersReadFilingsOncePerSnapshotVersion() {
         StoreRepository repository = mock(StoreRepository.class);
