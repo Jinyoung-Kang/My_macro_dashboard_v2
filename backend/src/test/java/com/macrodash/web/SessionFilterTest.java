@@ -916,6 +916,12 @@ class SessionFilterTest {
         static final String DEMO_TOKEN = "test-demo-viewer-token-0123456789abcdef";
 
         private WebConfig.SessionFilter filter(RuntimeException failure) {
+            SessionStore sessions = mock(SessionStore.class);
+            when(sessions.findActive(any())).thenThrow(failure);
+            return filter(failure, sessions);
+        }
+
+        private WebConfig.SessionFilter filter(RuntimeException failure, SessionStore sessions) {
             AppProperties properties = new AppProperties();
             properties.setDemoViewerToken(DEMO_TOKEN);
             properties.setFrontendOrigin(ALLOWED);
@@ -925,8 +931,6 @@ class SessionFilterTest {
             UserStore users = mock(UserStore.class);
             when(users.ready()).thenReturn(true);
             when(users.firstOwner()).thenThrow(failure);
-            SessionStore sessions = mock(SessionStore.class);
-            when(sessions.findActive(any())).thenThrow(failure);
             AuthService auth = new AuthService(properties, users, sessions, mock(AuditLogStore.class), new PasswordHasher());
             return new WebConfig.SessionFilter(auth, WebConfig.allowedOriginPatterns(properties), false,
                     new com.macrodash.feature.auth.TailnetLogin(properties));
@@ -976,13 +980,24 @@ class SessionFilterTest {
         }
 
         @Test
-        @DisplayName("컨트롤러가 던진 예외는 필터가 삼키지 않는다 — 예외 처리기의 몫")
+        @DisplayName("컨트롤러가 던진 예외는 필터가 삼키지 않는다 — 예외 처리기의 몫(공개 경로, 로그인한 읽기, 로그인한 쓰기)")
         void failuresAfterAuthenticationPassThrough() {
             var failure = new org.springframework.jdbc.CannotGetJdbcConnectionException("down");
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> filter(failure).doFilter(
-                    make("GET", "/api/health", null), new MockHttpServletResponse(), (req, res) -> {
-                        throw failure;
-                    })).isSameAs(failure);
+            SessionStore sessions = mock(SessionStore.class);
+            when(sessions.findActive(any())).thenReturn(Optional.of(new SessionStore.Active(UUID.randomUUID(), 1, "owner@example.test",
+                    "OWNER", "PRO", Instant.now(), Instant.now().plusSeconds(3600))));
+            // 셋은 필터 안에서 서로 다른 자리의 chain.doFilter를 지납니다.
+            for (MockHttpServletRequest request : List.of(make("GET", "/api/health", null),
+                    make("GET", "/api/macro/overview", "owner-cookie"),
+                    make("POST", "/api/alerts/rules", "owner-cookie", "Origin", ALLOWED))) {
+                boolean[] reached = {false};
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> filter(failure, sessions).doFilter(
+                        request, new MockHttpServletResponse(), (req, res) -> {
+                            reached[0] = true;
+                            throw failure;
+                        })).as(request.getMethod() + " " + request.getRequestURI()).isSameAs(failure);
+                assertThat(reached[0]).as("인증을 지나 컨트롤러까지 감").isTrue();
+            }
         }
     }
 }
