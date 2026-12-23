@@ -216,7 +216,6 @@ def test_fallback_marks_estimate_and_refuses_to_invent_open_interest(monkeypatch
         assert "추정" in row["contractName"]
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1131 재현 — 값이 1,000을 넘으면 받은 종목과 상관없이 100으로 나눔")
 def test_QA_1131_추정치의_배율은_값의_크기가_아니라_받은_종목으로_정한다(monkeypatch):
     """
     KODEX 200(지수의 약 100배 가격)이 비면 코스피200 지수로 넘어갑니다. 지수는 배율이 필요 없는데, 1,000을 넘은 지수를 KODEX로 보면

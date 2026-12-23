@@ -388,6 +388,11 @@ def diagnose_phase(change_pct: float | None, oi_change: float | None) -> str:
     return "롱 청산 (Long Liquidation)"
 
 
+# 추정치를 받는 곳(앞에서부터)과 지수 스케일로 맞추는 배율 — KODEX 200은 지수의 약 100배 가격이고, 지수는 그대로입니다. 값의 크기로
+# 가르면 1,000을 넘은 지수를 KODEX로 봅니다(QA-1131).
+_ESTIMATE_SOURCES = (("069500.KS", 0.01), ("^KS200", 1.0))
+
+
 def _fallback_from_kodex(days: int) -> dict:
     """
     KRX 응답이 없을 때의 **가격 추정치**.
@@ -400,8 +405,9 @@ def _fallback_from_kodex(days: int) -> dict:
     교차 검증도 무의미해집니다.
     """
     frame = None
+    scale = 1.0
     last_error: str | None = None
-    for symbol in ("069500.KS", "^KS200"):
+    for symbol, symbol_scale in _ESTIMATE_SOURCES:
         # Yahoo 공용 래치(http.YAHOO_HOST) — 다른 Yahoo 수집이 방금 429를 받았으면 묻지 않고, 여기서 받은 429는 래치를 닫습니다.
         latched = http.active_rejection(http.YAHOO_HOST)
         if latched is not None:
@@ -417,7 +423,7 @@ def _fallback_from_kodex(days: int) -> dict:
             last_error = f"{symbol} {brief_error(exc)}"
             continue
         if candidate is not None and not candidate.empty and len(candidate) >= 5:
-            frame = candidate
+            frame, scale = candidate, symbol_scale
             break
 
     if frame is None:
@@ -439,9 +445,6 @@ def _fallback_from_kodex(days: int) -> dict:
             "rows": [],
             "error": "대체 소스에 유효한 종가가 없습니다",
         }
-
-    # KODEX 200은 지수의 약 100배 가격이라 스케일을 맞춥니다.
-    scale = 0.01 if float(closes.iloc[-1]) > 1000 else 1.0
 
     rows: list[dict] = []
     previous_close = None
