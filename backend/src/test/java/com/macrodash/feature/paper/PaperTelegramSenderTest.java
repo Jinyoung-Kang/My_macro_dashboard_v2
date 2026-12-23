@@ -43,11 +43,12 @@ class PaperTelegramSenderTest {
     private final BlockingQueue<String> requestLines = new LinkedBlockingQueue<>();
     private final CountDownLatch clientLeft = new CountDownLatch(1);
     private ServerSocket server;
+    private Thread acceptor;
 
     @BeforeEach
     void setUp() throws IOException {
         server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
-        Thread.ofVirtual().start(() -> {
+        acceptor = Thread.ofVirtual().start(() -> {
             while (!server.isClosed()) {
                 try {
                     Socket socket = server.accept();
@@ -145,6 +146,7 @@ class PaperTelegramSenderTest {
         assertThat(telegram.send("글")).isEqualTo("HTTP 403 — Forbidden: bot was blocked");
 
         server.close();
+        acceptor.join();        // 받는 스레드가 빠져나와야 포트가 실제로 닫힘(QA-1146 — 그 전에는 가짜 서버가 요청을 받아 답 없이 붙들고 있음)
         PaperTelegram unreachable = telegram(Duration.ofSeconds(10));
         assertThat(unreachable.send("글")).startsWith("ConnectException").doesNotContain(TOKEN);
     }
