@@ -24,7 +24,8 @@ import java.util.TreeMap;
  *  그 뒤 사실 = 수정 종가끼리: 스탑 날 종가 → 5·10거래일 뒤 종가, S(k) 다음 거래일 종가 → 주기 끝 종가(목표 종목·금지뿐 종목·지수)
  * </pre>
  *
- * <p>값이 없으면 {@code null}입니다(그 날의 종가가 없음·기간이 아직 안 참·시작일과 끝날이 같음·진입 체결을 찾지 못함). 0으로 채우지 않습니다.
+ * <p>값이 없으면 {@code null}입니다(그 날의 종가가 없음·기간이 아직 안 참·시작일과 끝날이 같음·진입 체결을 찾지 못함·장부가 보유 수량을 고친 매도).
+ * 0으로 채우지 않습니다.
  * N거래일 뒤는 달력으로 날짜를 정하고 그 날짜의 종가가 있어야 합니다(저장된 N번째 행이 아님).
  */
 public final class RulesLookback {
@@ -307,7 +308,9 @@ public final class RulesLookback {
 
     /**
      * 매도마다 진입가 대비 손익(%) — 종목마다 체결 봉 날짜·주문 번호 순으로 걸으며, 보유가 0이 된 뒤의 매수 체결가를 수량으로 가중 평균합니다.
-     * 진입 체결이 없으면(보유 0에서 매도) 그 매도는 값이 없습니다.
+     * 진입 체결이 없으면(보유 0에서 매도) 그 매도는 값이 없습니다. 이 계좌의 매도는 늘 보유 전량이라, 매도 수량이 산 수량과 다르면 체결 밖에서
+     * 수량이 바뀐 것입니다(액면분할·병합 — 장부는 보유 수량만 고치고 체결 행을 남기지 않음). 진입가를 어림해 고치지 않고 그 매도는 값 없이 두며,
+     * 다음 매수부터 새로 셉니다(QA-1138).
      */
     static Map<Long, Double> realizedPct(List<Trade> trades) {
         Map<String, List<Trade>> byCode = new LinkedHashMap<>();
@@ -325,19 +328,10 @@ public final class RulesLookback {
                     cost += trade.qty() * trade.price();
                     continue;
                 }
-                if (qty <= 0 || cost <= 0 || !(trade.price() > 0)) {
-                    out.put(trade.orderId(), null);
-                    continue;
-                }
-                double average = cost / qty;
-                out.put(trade.orderId(), (trade.price() / average - 1.0) * 100.0);
-                long sold = Math.min(qty, trade.qty());
-                cost -= average * sold;
-                qty -= sold;
-                if (qty <= 0) {
-                    qty = 0;
-                    cost = 0;
-                }
+                boolean known = qty > 0 && qty == trade.qty() && cost > 0 && trade.price() > 0;
+                out.put(trade.orderId(), known ? (trade.price() / (cost / qty) - 1.0) * 100.0 : null);
+                qty = 0;
+                cost = 0;
             }
         }
         return out;

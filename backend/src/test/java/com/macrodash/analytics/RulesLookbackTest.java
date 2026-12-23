@@ -119,7 +119,6 @@ class RulesLookbackTest {
         assertThat(cycles.get(0).realized()).doesNotContainKey(Exit.FLOWS_REVERSAL);
     }
 
-    @org.junit.jupiter.api.Disabled("QA-1138 재현 — 다음 커밋에서 고침")
     @Test
     @DisplayName("QA-1138: 보유 중 액면분할·병합으로 매도 수량이 산 수량과 다르면 그 매도의 손익은 모름(null), 다시 산 뒤는 새 진입가로")
     void realizedIsUnknownWhenTheLedgerChangedTheHoldingBetweenFills() {
