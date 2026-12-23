@@ -82,7 +82,7 @@ if git rev-parse --abbrev-ref "@{u}" >/dev/null 2>&1; then
     else
       echo "경고: 받지 못했습니다. git이 알려 준 이유:"
       printf '%s\n' "$merge_err" | sed 's/^/      /'
-      if printf '%s' "$merge_err" | grep -q "untracked working tree files would be overwritten"; then
+      if grep -q "untracked working tree files would be overwritten" <<< "$merge_err"; then
         echo "    받는 코드에 같은 이름의 새 파일이 있습니다 — 위 파일을 다른 곳으로 옮기거나 지운 뒤 다시 make update"
       fi
     fi

@@ -49,8 +49,10 @@ if ! docker info >/dev/null 2>&1; then
   problem "Docker Desktop을 켜고 'make up'"
 else
   RUNNING=$(docker compose ps --services --filter status=running 2>/dev/null | sort)
+  # 값은 here-string(<<<)으로 넘깁니다 — 파이프로 넘기면 grep이 먼저 끝날 때 쓰는 쪽이 SIGPIPE로 죽고,
+  # pipefail 아래에서 '찾았음'이 '없음'이 됩니다(QA-1115).
   for svc in postgres collector backend frontend; do
-    if printf '%s\n' "$RUNNING" | grep -qx "$svc"; then
+    if grep -qx "$svc" <<< "$RUNNING"; then
       ok "$svc 실행 중"
     else
       fail "$svc 꺼져 있음"
@@ -59,7 +61,7 @@ else
     fi
   done
   # 백엔드·화면이 꺼져 있다면 가장 흔한 원인은 포트 충돌입니다(compose는 한 줄만 남김).
-  if ! printf '%s\n' "$RUNNING" | grep -qx backend || ! printf '%s\n' "$RUNNING" | grep -qx frontend; then
+  if ! grep -qx backend <<< "$RUNNING" || ! grep -qx frontend <<< "$RUNNING"; then
     bash scripts/ports.sh check 2>&1 | sed '1d; s/^/  /' || true
   fi
 fi
@@ -71,7 +73,7 @@ STATUS_JSON=$(curl -fsS --max-time 10 "http://localhost:$COLLECTOR_PORT/status" 
 if [ -z "$STATUS_JSON" ]; then
   fail "수집기에 연결하지 못했습니다 (http://localhost:$COLLECTOR_PORT/status)"
   note "make logs S=collector 로 기동 오류를 확인하세요"
-  if docker compose logs --tail=100 collector 2>/dev/null | grep -q 'COLLECTOR_API_TOKEN이 비어 있습니다'; then
+  if grep -q 'COLLECTOR_API_TOKEN이 비어 있습니다' <<< "$(docker compose logs --tail=100 collector 2>/dev/null)"; then
     note ".env의 COLLECTOR_API_TOKEN이 비어 있어 수집기가 뜨지 않습니다 — 'make setup'이 채워 줍니다 (임시로 띄우려면 COLLECTOR_ALLOW_NO_TOKEN=1)"
   fi
   problem "수집기 기동 실패 — make logs S=collector"
@@ -105,7 +107,7 @@ if isinstance(schema, dict):
 ' 2>/dev/null || note "(상태 JSON을 해석하지 못했습니다)"
 
   # 실패 작업이 있으면 원인을 로그에서 한 번 더 긁어 옵니다.
-  if printf '%s' "$STATUS_JSON" | grep -q '"status": *"fail"'; then
+  if grep -q '"status": *"fail"' <<< "$STATUS_JSON"; then
     warn "실패한 수집 작업이 있습니다 — 최근 오류 로그:"
     docker compose logs --tail=400 collector 2>/dev/null \
       | grep -E 'ERROR|WARNING' | tail -8 | sed 's/^/      /'

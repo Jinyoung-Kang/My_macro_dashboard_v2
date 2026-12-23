@@ -89,7 +89,7 @@ check_one() {
   fi
   if [ -n "$procs" ]; then
     CONFLICT=1
-    if printf '%s\n' "$procs" | grep -qiE 'com\.docker|vpnkit|docker-proxy'; then
+    if grep -qiE 'com\.docker|vpnkit|docker-proxy' <<< "$procs"; then
       fail "$port ($label) — Docker가 포트를 놓지 않았습니다 (이 포트를 쓰는 컨테이너는 없음)"
       note "이전 컨테이너의 흔적입니다. Docker Desktop을 완전히 종료했다가 다시 켠 뒤 make up"
     else
@@ -136,7 +136,7 @@ check_no_login_conflicts() {
   case "$secure" in true|1|yes|on) bad="COOKIE_SECURE=$secure" ;; esac
   origins=$(env_value FRONTEND_ORIGIN)
   for origin in $(printf '%s' "$origins" | tr ',' ' '); do
-    if ! printf '%s' "$origin" | grep -Eq '^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?/?$'; then
+    if ! grep -Eq '^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?/?$' <<< "$origin"; then
       bad="${bad:+$bad, }FRONTEND_ORIGIN에 이 맥의 http 주소가 아닌 값"
       break
     fi

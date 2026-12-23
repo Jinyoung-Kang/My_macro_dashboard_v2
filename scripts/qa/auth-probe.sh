@@ -78,25 +78,25 @@ check "POST /api/auth/login 틀린 비밀번호" "401" "$(code -X POST -H 'Conte
 
 echo "## 5. CORS — 다른 출처"
 hdrs=$(curl -s -D - -o /dev/null --max-time 10 -H 'Origin: http://evil.example' -H 'Access-Control-Request-Method: GET' -X OPTIONS "http://$BASE/api/status")
-if printf '%s' "$hdrs" | grep -qi '^access-control-allow-origin: *http://evil.example'; then echo "  ✗ evil.example 출처가 CORS 허용됨"; fails=$((fails+1)); else echo "  ✓ evil.example 출처 CORS 불허"; fi
+if grep -qi '^access-control-allow-origin: *http://evil.example' <<< "$hdrs"; then echo "  ✗ evil.example 출처가 CORS 허용됨"; fails=$((fails+1)); else echo "  ✓ evil.example 출처 CORS 불허"; fi
 hdrs=$(curl -s -D - -o /dev/null --max-time 10 -H "Origin: http://192.168.0.77:$FRONT_PORT" -H 'Access-Control-Request-Method: GET' -X OPTIONS "http://$BASE/api/status")
-if printf '%s' "$hdrs" | grep -qi "^access-control-allow-origin: *http://192.168.0.77:$FRONT_PORT"; then echo "  ✓ LAN 호스트:화면 포트 출처 허용(의도)"; else echo "  ✗ LAN 호스트:화면 포트 출처가 불허됨(휴대폰 접속 회귀)"; fails=$((fails+1)); fi
+if grep -qi "^access-control-allow-origin: *http://192.168.0.77:$FRONT_PORT" <<< "$hdrs"; then echo "  ✓ LAN 호스트:화면 포트 출처 허용(의도)"; else echo "  ✗ LAN 호스트:화면 포트 출처가 불허됨(휴대폰 접속 회귀)"; fails=$((fails+1)); fi
 hdrs=$(curl -s -D - -o /dev/null --max-time 10 -H "Origin: http://192.168.0.77:9999" -H 'Access-Control-Request-Method: GET' -X OPTIONS "http://$BASE/api/status")
-if printf '%s' "$hdrs" | grep -qi '^access-control-allow-origin:'; then echo "  ✗ 다른 포트 출처가 허용됨"; fails=$((fails+1)); else echo "  ✓ 다른 포트 출처 불허"; fi
+if grep -qi '^access-control-allow-origin:' <<< "$hdrs"; then echo "  ✗ 다른 포트 출처가 허용됨"; fails=$((fails+1)); else echo "  ✓ 다른 포트 출처 불허"; fi
 
 echo "## 6. 보안 헤더 (/api/health)"
 hdrs=$(curl -s -D - -o /dev/null --max-time 10 "http://$BASE/api/health")
 for h in "x-content-type-options: nosniff" "cache-control: no-store" "x-frame-options: deny"; do
-  if printf '%s' "$hdrs" | tr 'A-Z' 'a-z' | grep -q "^$h"; then echo "  ✓ $h"; else echo "  ✗ $h 없음"; fails=$((fails+1)); fi
+  if grep -qi "^$h" <<< "$hdrs"; then echo "  ✓ $h"; else echo "  ✗ $h 없음"; fails=$((fails+1)); fi
 done
-if printf '%s' "$hdrs" | grep -qi '^server:'; then echo "  ! Server 헤더 노출: $(printf '%s' "$hdrs" | grep -i '^server:' | tr -d '\r')"; else echo "  ✓ Server 헤더 없음"; fi
-if printf '%s' "$hdrs" | grep -qi '^x-powered-by:'; then echo "  ! X-Powered-By 노출"; fi
+if grep -qi '^server:' <<< "$hdrs"; then echo "  ! Server 헤더 노출: $(printf '%s' "$hdrs" | grep -i '^server:' | tr -d '\r')"; else echo "  ✓ Server 헤더 없음"; fi
+if grep -qi '^x-powered-by:' <<< "$hdrs"; then echo "  ! X-Powered-By 노출"; fi
 echo "## 7. 화면 응답 헤더 (/login)"
 fh=$(curl -s -D - -o /dev/null --max-time 10 "http://127.0.0.1:$FRONT_PORT/login")
 for h in "x-content-type-options: nosniff" "x-frame-options: deny" "content-security-policy:" "referrer-policy:"; do
-  if printf '%s' "$fh" | tr 'A-Z' 'a-z' | grep -qi "^$h"; then echo "  ✓ $h"; else echo "  ! $h 없음"; fi
+  if grep -qi "^$h" <<< "$fh"; then echo "  ✓ $h"; else echo "  ! $h 없음"; fi
 done
-if printf '%s' "$fh" | grep -qi '^x-powered-by:'; then echo "  ! 화면 X-Powered-By 노출: $(printf '%s' "$fh" | grep -i '^x-powered-by:' | tr -d '\r')"; fi
+if grep -qi '^x-powered-by:' <<< "$fh"; then echo "  ! 화면 X-Powered-By 노출: $(printf '%s' "$fh" | grep -i '^x-powered-by:' | tr -d '\r')"; fi
 
 echo "## 8. 수집기 — 호스트에서 토큰 없이"
 CPORT="$(grep -s '^COLLECTOR_PORT=' "$ROOT/.env.qa" | cut -d= -f2)"; CPORT="${CPORT:-18002}"

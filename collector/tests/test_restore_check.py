@@ -617,7 +617,6 @@ _EARLY_EXIT_READER = re.compile(
         (?:grep\s+-\w*q|head\b|awk\b.*\bexit\b)   # 받는 쪽이 다 읽기 전에 끝날 수 있음""", re.X)
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1115 재현 — 읽는 쪽이 먼저 끝나면 pipefail이 스크립트를 말없이 끝냄")
 def test_QA_1115_fact는_뒤에_글이_많이_남아도_값을_내고_스크립트를_끝내지_않는다(tmp_path):
     body = re.search(r"^fact\(\) \{.*?^\}", SCRIPT.read_text(), re.M | re.S)
     assert body, "restore-check.sh에서 fact()를 찾지 못함"
@@ -629,7 +628,6 @@ def test_QA_1115_fact는_뒤에_글이_많이_남아도_값을_내고_스크립�
     assert (run.returncode, run.stdout.strip()) == (0, "값=1")
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1115 재현 — 같은 모양이 다른 스크립트에도 있음")
 def test_QA_1115_pipefail_스크립트는_변수를_일찍_끝나는_명령에_파이프로_넘기지_않는다():
     """printf가 SIGPIPE로 죽으면 pipefail 아래에서 '찾았음'이 '없음'이 되거나(set -e면) 스크립트가 끝납니다 — here-string(<<<)으로 넘깁니다."""
     found = []

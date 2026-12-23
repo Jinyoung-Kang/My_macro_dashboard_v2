@@ -54,7 +54,7 @@ fi
 bad_lines=$(grep -nE '^[[:space:]]*export[[:space:]]|^[[:space:]]+[A-Z_]+=' .env 2>/dev/null || true)
 if [ -n "$bad_lines" ]; then
   warn ".env에 docker compose가 못 읽는 줄이 있습니다"
-  printf '%s\n' "$bad_lines" | head -5 | sed 's/^/      /'
+  head -5 <<< "$bad_lines" | sed 's/^/      /'
   note "KEY=VALUE 형식으로, 줄 맨 앞에서 시작해야 합니다 (export·들여쓰기 금지)"
 fi
 
@@ -152,13 +152,13 @@ check_key SEC_USER_AGENT "SEC 연락처" "13F 수집 중단 — .env에 본인 �
 # .env를 고쳐야 한다는 걸 알아채기 어렵습니다.
 sec_ua=$(grep "^SEC_USER_AGENT=" .env 2>/dev/null | head -1 | cut -d= -f2- || true)
 if [ -n "$sec_ua" ]; then
-  if printf '%s' "$sec_ua" | LC_ALL=C grep -q '[^ -~]'; then
+  if LC_ALL=C grep -q '[^ -~]' <<< "$sec_ua"; then
     fail "SEC_USER_AGENT에 영문/숫자가 아닌 문자가 있습니다: $sec_ua"
     note "HTTP 헤더는 한글을 담을 수 없습니다. 실제 이메일을 영문 그대로 적으세요"
-  elif printf '%s' "$sec_ua" | grep -qi 'example\.com\|your-name\|your-email'; then
+  elif grep -qi 'example\.com\|your-name\|your-email' <<< "$sec_ua"; then
     warn "SEC_USER_AGENT가 예시 값 그대로입니다: $sec_ua"
     note "SEC는 연락이 닿지 않는 요청을 차단합니다. 실제 이메일로 바꾸세요"
-  elif ! printf '%s' "$sec_ua" | grep -q '@'; then
+  elif ! grep -q '@' <<< "$sec_ua"; then
     warn "SEC_USER_AGENT에 이메일 주소가 없습니다: $sec_ua"
   fi
 fi
@@ -252,7 +252,7 @@ if [ "$DOCKER_READY" -eq 1 ]; then
 fi
 
 owned_by_us() {
-  [ -n "$OWN_PORTS" ] && printf '%s\n' "$OWN_PORTS" | grep -qx "$1"
+  [ -n "$OWN_PORTS" ] && grep -qx "$1" <<< "$OWN_PORTS"
 }
 
 CONFLICT=0

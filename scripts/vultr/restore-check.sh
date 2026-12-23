@@ -325,7 +325,8 @@ SQL
 facts="$(facts_sql | in_db -At -v required="$required" -v counted="$main_tables" 2>/dev/null)" || fail "$(oom_or query_failed)"
 real_facts="$(facts_sql | in_db -At -v required="" -v counted="$real_tables" 2>/dev/null)" || fail "$(oom_or query_failed)"
 fact() {   # <이름> — 숫자·표 이름 모양의 값만 받습니다(그 밖은 빈 값)
-    printf '%s\n' "${2:-$facts}" | awk -F= -v k="$1" '$1 == k && $2 ~ /^[0-9a-z_,]*$/ { print $2; exit }'
+    # 파이프로 넘기지 않습니다 — awk가 먼저 끝나면 쓰는 쪽이 SIGPIPE로 죽고, pipefail이 이 스크립트를 말없이 끝냅니다(QA-1115).
+    awk -F= -v k="$1" '$1 == k && $2 ~ /^[0-9a-z_,]*$/ { print $2; exit }' <<< "${2:-$facts}"
 }
 
 [ "$(fact marker)" = 1 ] || problems+=(load_incomplete)
