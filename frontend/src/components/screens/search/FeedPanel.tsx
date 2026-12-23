@@ -314,6 +314,20 @@ export function FeedPanel({
     row?.scrollIntoView({ block: "nearest" });
   }, [flat, shownGroupCount, baseId]);
 
+  /**
+   * 이어 그리기 한 번. 이번에 끝까지 그리면 '이어서 보기' 줄이 사라지므로 그 안의 포커스를 결과 목록으로 옮깁니다(WCAG 2.4.3). 끝인지는 줄 수가 아니라
+   * 그려질 날짜 묶음으로 봅니다 — 묶음 단위로 올려 그려 목표보다 많이 그려집니다(QA-1130). 스크롤로 이어 그린 길은 포커스가 그 줄 안에 있을 때만.
+   */
+  const showMoreRows = useCallback(
+    (pressed: boolean) => {
+      const next = shownRowCount + FEED_WINDOW_STEP_ROWS;
+      const last = feedWindowGroupCount(groups, next) >= groups.length;
+      showRows(next);
+      if (last && (pressed || moreRef.current?.contains(document.activeElement))) listRef.current?.focus({ preventScroll: true });
+    },
+    [groups, shownRowCount, showRows],
+  );
+
   // 목록 끝이 화면에 가까워지면 이어 그립니다. 스크롤하는 상자는 넓은 화면(lg)에서는 본문 main, 좁은 화면에서는 창입니다.
   useEffect(() => {
     const node = moreRef.current;
@@ -322,13 +336,13 @@ export function FeedPanel({
     const scrolls = main !== null && /auto|scroll/.test(window.getComputedStyle(main).overflowY);
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) showRows(shownRowCount + FEED_WINDOW_STEP_ROWS);
+        if (entries.some((entry) => entry.isIntersecting)) showMoreRows(false);
       },
       { root: scrolls ? main : null, rootMargin: "0px 0px 800px 0px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasMoreRows, shownRowCount, showRows]);
+  }, [hasMoreRows, showMoreRows]);
 
   /** 요약의 근거 단추 — 그 줄을 목록에서 고르고 포커스를 목록에 둡니다(↑↓로 이어 감). 접힌 같은 사건 묶음의 줄이면 펼친 뒤에. */
   const revealRow = (id: string) => {
@@ -855,11 +869,7 @@ export function FeedPanel({
               <button
                 type="button"
                 className={buttonClasses("default")}
-                onClick={() => {
-                  const next = shownRowCount + FEED_WINDOW_STEP_ROWS;
-                  showRows(next);
-                  if (next >= flat.length) listRef.current?.focus({ preventScroll: true });
-                }}
+                onClick={() => showMoreRows(true)}
               >
                 이어서 보기
               </button>

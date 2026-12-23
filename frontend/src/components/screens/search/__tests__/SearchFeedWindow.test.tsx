@@ -108,7 +108,7 @@ describe("정보 검색 결과 목록의 이어 그리기", () => {
     expect(document.activeElement).toBe(list);
   });
 
-  it.fails("QA-1130: 날짜 묶음 단위로 올려 그려 남은 줄이 한 번에 끝나도, 단추가 사라지면 포커스가 결과 목록으로 간다", async () => {
+  it("QA-1130: 날짜 묶음 단위로 올려 그려 남은 줄이 한 번에 끝나도, 단추가 사라지면 포커스가 결과 목록으로 간다", async () => {
     rows = FOURTEEN_A_DAY;
     const list = await open();
     expect(titles(list)).toHaveLength(70); // 60줄을 넘기는 묶음까지(14줄 × 5일)
@@ -136,7 +136,7 @@ describe("정보 검색 결과 목록의 이어 그리기", () => {
     });
     afterEach(() => vi.unstubAllGlobals());
 
-    it.fails("사라지는 단추에 있던 포커스는 결과 목록으로 간다", async () => {
+    it("사라지는 단추에 있던 포커스는 결과 목록으로 간다", async () => {
       rows = FOURTEEN_A_DAY;
       const list = await open();
       more()?.focus();
