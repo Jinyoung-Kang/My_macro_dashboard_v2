@@ -1,6 +1,7 @@
 """
 app/tasks/info.py
-polite 속도군 — 정보 수집(ADR 0035). 운영자 화면 '정보 수집'(/paper/info)만 읽고, Claude 결정 패킷·한국 규칙 계좌는 읽지 않습니다.
+polite 속도군 — 정보 수집(ADR 0035). 운영자 화면 '정보 수집'(/info)과 정보 검색이 읽습니다. 글(블로그·waedge)의 제목과 앞부분은 Claude 결정 패킷의
+수집 글 섹션(11c_reading, ADR 0036)에도 실리므로, 그 칸을 읽는 방법을 바꾸면 결정의 입력이 바뀝니다. 한국 규칙 계좌는 읽지 않습니다.
 
 [info_blog_<이름>] 해외 블로그 14곳의 RSS → info_items (app/services/info_blogs — 피드 본문 우선, 없을 때만 글 페이지)
 [info_waedge_brief] waedge 시장 글 목록 + 새 글 본문 → info_items (source waedge.brief)
@@ -12,7 +13,8 @@ polite 속도군 — 정보 수집(ADR 0035). 운영자 화면 '정보 수집'(/
                  시장 합계·외국인 보유·공매도 거래·잔고 → 스냅샷 info.krx.daily. 거래일 18:30 뒤 그날 것을 한 번, 이미 받은 날은 외부 호출 없이 끝.
 
 [일정] 출처마다 다음 실행을 구간 안에서 무작위로(app/tasks/polite). 기동 직후에는 받지 않고, 운영 서버(POLITE_FETCH_ENABLED)에서만 돕니다.
-[실패 규칙] 받지 못하면 저장본을 그대로 둡니다 — 거부는 '거부됨'(그 호스트를 물러남), 형식이 다르면 '형식 바뀜'(polite.ShapeChanged).
+[실패 규칙] 받지 못하면 저장본을 그대로 둡니다 — 거부는 '거부됨'(그 호스트를 물러남), 형식이 다르면 '형식 바뀜'(polite.ShapeChanged — 일부만
+다르면 받은 것을 저장하고 polite.Partial).
 """
 from __future__ import annotations
 
