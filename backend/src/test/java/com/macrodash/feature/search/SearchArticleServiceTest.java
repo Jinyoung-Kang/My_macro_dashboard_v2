@@ -288,4 +288,27 @@ class SearchArticleServiceTest {
             return now;
         }
     }
+
+    @org.junit.jupiter.api.Disabled("QA-1128 재현 — 다음 커밋에서 고침")
+    @Test
+    @DisplayName("QA-1128: 한도 목록은 제자리에서 고치지 않는다 — 잠금 밖에서 남은 분을 세는 동안 다른 요청이 자리를 잡거나 돌려주어도 그대로")
+    void hourlyListsAreNeverChangedInPlace() {
+        List<List<Instant>> seen = new java.util.ArrayList<>();
+        List<Integer> sizes = new java.util.ArrayList<>();
+        when(collector.liveSearchArticle(eq(REF), anyBoolean())).thenAnswer(call -> {
+            List<Instant> now = service.started.get(OWNER.id());
+            seen.add(now);
+            sizes.add(now.size());
+            return Optional.of(answer("pending", null, seen.size() != 2));      // 두 번째만 새로 넣지 않음 → 자리를 돌려줌
+        });
+
+        for (int i = 0; i < SearchArticleService.PER_HOUR + 2; i++) {           // 자리 잡기 · 돌려주기 · 한도에서 자리 없이 넣었다고 답함
+            service.article(REF, OWNER);
+            clock.advance(Duration.ofSeconds(1));
+        }
+        service.article(REF, OWNER);
+
+        assertThat(seen).extracting(List::size).as("꺼내 둔 목록이 그 뒤의 요청에 바뀌지 않음").containsExactlyElementsOf(sizes);
+        assertThat(sizes).startsWith(1, 2, 2, 3).endsWith(SearchArticleService.PER_HOUR, SearchArticleService.PER_HOUR + 1);
+    }
 }

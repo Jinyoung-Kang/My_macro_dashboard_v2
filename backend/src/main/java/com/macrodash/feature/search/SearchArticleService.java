@@ -67,7 +67,7 @@ public class SearchArticleService {
     private final InfoTranslator translator;
     private final Clock clock;
     /** 사용자 번호 → 지난 {@link #WINDOW} 안에 수집기가 새로 줄에 넣은 시각(수집기에 가 있는 요청이 잡은 자리 포함). */
-    private final Map<Long, List<Instant>> started = new ConcurrentHashMap<>();
+    final Map<Long, List<Instant>> started = new ConcurrentHashMap<>();
     /** 지금 번역하는 꼬리표 — 같은 글을 두 번 사지 않게. */
     private final Set<String> translating = ConcurrentHashMap.newKeySet();
 
