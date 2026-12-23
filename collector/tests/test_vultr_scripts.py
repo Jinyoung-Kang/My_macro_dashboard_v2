@@ -1624,6 +1624,9 @@ def test_QA_1141_재부팅_안내는_정해_둔_결정_시각을_말하지_않�
     assert "16:00~22:00 KST" in summary and "배포 창" in summary
     assert "22:30" not in summary and "22:30" not in alert
     assert "정기 결정" in alert and "한국 결정" not in alert
+    # 미국 결정은 서머타임이면 21:45 KST라 권장 창 안입니다 — 창이 결정까지 피한다고 말하지 않고 표를 보게 합니다.
+    for text in (summary, alert):
+        assert "한국 장·미국 장을 피" in text and "정기 결정은 DEVELOPMENT §7 '배포 창' 표에서 시각을 보고 피" in text
 
 
 def test_reboot_check는_같은_날_같은_알림을_다시_보내지_않는다(reboot_root, fakes, tmp_path):
