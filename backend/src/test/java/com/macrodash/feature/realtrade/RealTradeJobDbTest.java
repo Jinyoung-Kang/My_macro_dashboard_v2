@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static com.macrodash.feature.realtrade.RealTradeFixtures.BOOK;
@@ -1517,8 +1518,12 @@ class RealTradeJobDbTest {
     }
 
     private void assertMirrorSummaryMissedOne() {
-        assertThat(events("WINDOW_SUMMARY")).filteredOn(e -> e.detail().path("window").asString().equals("MIRROR")).singleElement()
-                .satisfies(e -> assertThat(e.detail().path("missed").asInt()).isEqualTo(1));
+        assertSummaryMissed("MIRROR", 1);
+    }
+
+    private void assertSummaryMissed(String window, int missed) {
+        assertThat(events("WINDOW_SUMMARY")).filteredOn(e -> e.detail().path("window").asString().equals(window)).singleElement()
+                .satisfies(e -> assertThat(e.detail().path("missed").asInt()).as(window).isEqualTo(missed));
     }
 
     @Test
@@ -1544,6 +1549,19 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @DisplayName("QA-1145: 그 매수가 장 끝까지 한 주도 체결되지 않아도 STOP_SELL 놓침 1·장중 창 요약 놓침 1 — 팔 것이 없던 날의 알림이 될 수 있음을 받아들인 것")
+    void qa1145StopMissStaysWhenTheBuyNeverFills() {
+        stopOnAnUnfilledBuy();
+        run("09:12:05");
+        run("09:15:05");
+        run("15:19:40");
+
+        assertStopMissedOnce("체결될지는 창이 끝난 때 알 수 없음");
+        assertMirrorSummaryMissedOne();
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
     @DisplayName("QA-1145: 스탑 창 안에서 이 기능의 매수가 토스 미체결 목록에 보이지 않아(접수 직후·조회 사이 체결) '이미 맞음'으로 그날 닫으면 그때 STOP_SELL 놓침 1 — "
             + "다시 띄워 같은 자리에서 또 닫아도 한 번만")
     void qa1145StopClosedInsideTheWindowWhileTheBuyIsUnfinished() {
@@ -1562,13 +1580,51 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @DisplayName("QA-1145: 매수가 토스 미체결 목록에 보여도 그 종목의 시세를 읽지 못한 주기에는 스탑이 그날 닫힘(price-missing) — 그때도 STOP_SELL 놓침 1·장중 창 요약 놓침 1")
+    void qa1145StopClosedForAMissingPriceWhileTheBuyIsUnfilled() {
+        stopOnAnUnfilledBuy();
+        preflight("5300000", Map.of(CASH_LIKE, new String[]{"47", "100000"}), Map.of());
+        run("09:12:05");
+        assertStopMissedOnce("시세를 몰라 그날 다시 보지 않기로 닫음");
+
+        buyOfAFills();
+        run("09:12:40");
+        run("15:19:40");
+        assertStopMissedOnce("체결된 뒤에도 같은 놓침을 또 알리지 않음");
+        assertMirrorSummaryMissedOne();
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
+    @DisplayName("QA-1145: 장중 따라 하기로 산 종목의 종가 스탑(NEXT_CLOSE)도 같음 — STOP_SELL 놓침 1, 창 요약의 놓침은 종가 창에 듦")
+    void qa1145CloseStopOnAnIntradayBuyCountsInTheCloseWindow() {
+        RealTradeFixtures.live(store, false, d("10000000"));
+        preflight("10000000", Map.of(), Map.of(A, "50000"));
+        DueOrder buy = due(900, 900, "BUY", "AT_MINUTE", kst("2026-11-06T14:00"), true);
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(buy));
+        when(paper.weightAfter(eq(BOOK), eq(900L), any())).thenReturn(Optional.of(new WeightAfter(900, A, "BUY", 10.0, 1e7, true,
+                List.of(900L), List.of())));
+        run("14:00:05");
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");   // 토스 미체결 목록에는 보이지 않음(빈 목록)
+
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(buy, stopDue(801, A, "NEXT_CLOSE", kst("2026-11-06T15:20"))));
+        run("15:19:40");
+        run("15:20:40");
+        assertStopMissedOnce("종가 창 안에서 그날 다시 보지 않기로 닫음");
+
+        run("15:34");
+        assertSummaryMissed("MIRROR", 0);
+        assertSummaryMissed("NEXT_CLOSE", 1);
+    }
+
+    @Test
     @DisplayName("QA-1145: 매수 전송의 결과를 모르는 채 스탑이 오면 STOP_SELL 놓침 1·장중 창 요약 놓침 1 — 같은 키로 다시 보낸 매수가 뒤에 접수되고 체결될 수 있음")
     void qa1145StopWhileTheBuyOutcomeIsUnknown() {
         when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
         timedBuyBesideAKeptHolding();
         stopOnA();
         run("09:12:05");
-        assertStopMissedOnce("그날 다시 보지 않기로 닫음 — 결과 모름 매수는 토스 목록에 없음");
+        assertStopMissedOnce("그날 다시 보지 않기로 닫음 — 결과 모름 매수가 토스 미체결 목록에 보이지 않음(빈 목록)");
 
         when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.ACCEPTED, "T-1", null, 200));
         run("09:12:40");   // 같은 키로 다시 보낸 매수가 접수됨
@@ -1579,6 +1635,65 @@ class RealTradeJobDbTest {
         assertStopMissedOnce("체결된 뒤에도 같은 놓침을 또 알리지 않음");
         assertMirrorSummaryMissedOne();
         assertThat(sentSummaries()).as("매도는 없음 — 주문은 그대로").allMatch(o -> o.equals("BUY " + A + " DAY 20"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 놓침인지 정하는 읽기의 실패가 주기를 끊음, 다음 커밋에서 고침")
+    @DisplayName("QA-1145: 창이 끝난 스탑이 놓침인지 정하려고 읽는 주문 행을 한 번 읽지 못해도 같은 주기의 다른 스탑은 그대로 팜 — 그 주기에는 세지 않고 다음 주기에 놓침 1")
+    void qa1145FailedReadForTheNoticeDoesNotStopOtherOrders() {
+        stopOnAnUnfilledBuy();
+        run("09:12:05");
+        preflight("4300000", Map.of(CASH_LIKE, new String[]{"47", "100000"}, B, new String[]{"50", "20000"}), Map.of(A, "50000"));
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(stopDue(801, A, "MARKET", kst("2026-11-06T09:12")),
+                stopDue(802, B, "MARKET", kst("2026-11-06T09:14"))));
+        AtomicInteger failed = new AtomicInteger();
+        AtomicBoolean rowsOfAJustRead = new AtomicBoolean();
+        RealTradeStore flaky = org.mockito.Mockito.spy(store);
+        org.mockito.Mockito.doAnswer(inv -> {
+            rowsOfAJustRead.set(inv.getArgument(1, Long.class) == 801L);
+            return inv.callRealMethod();
+        }).when(flaky).ordersForRoot(anyString(), anyLong());
+        org.mockito.stubbing.Answer<Object> failsOnceRightAfterIt = inv -> {
+            if (rowsOfAJustRead.getAndSet(false) && failed.compareAndSet(0, 1)) {
+                throw new IllegalStateException("합성 오류");
+            }
+            return inv.callRealMethod();
+        };
+        org.mockito.Mockito.doAnswer(failsOnceRightAfterIt).when(flaky).unfinishedOrders(anyString());
+        org.mockito.Mockito.doAnswer(failsOnceRightAfterIt).when(flaky).ordersOn(anyString(), any());
+        job = new RealTradeJob(flaky, executor, client, paper, telegram, RealTradeFixtures.MAPPER, clock, true, false, 10_000);
+
+        run("09:15:05");
+        assertThat(failed.get()).as("A의 놓침 판정용 읽기만 실패").isEqualTo(1);
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20", "SELL " + B + " DAY 50");
+        assertThat(events("STOP_SELL")).singleElement().satisfies(e -> {
+            assertThat(e.detail().path("sent").asInt()).isEqualTo(1);
+            assertThat(e.detail().path("missed").asInt()).as("읽지 못한 주기에는 세지 않음").isZero();
+        });
+
+        run("09:15:15");
+        assertThat(events("STOP_SELL")).filteredOn(e -> e.detail().path("missed").asInt() > 0).as("다음 주기에 놓침으로 알림").singleElement()
+                .satisfies(e -> assertThat(e.detail().path("roots").toString()).isEqualTo("[801]"));
+        run("15:19:40");
+        assertMirrorSummaryMissedOne();
+    }
+
+    @Test
+    @DisplayName("QA-1145: 창 안에서 놓침으로 닫는 주기에도 같은 주기의 다른 스탑은 그대로 팜 — STOP_SELL 한 번에 보냄 1·놓침 1")
+    void qa1145MissInsideTheWindowDoesNotStopOtherOrders() {
+        stopOnAnUnfilledBuy();
+        when(client.openOrders()).thenReturn(Reply.of(List.of()));   // 매수가 목록에 보이지 않아 A는 이 주기에 닫힘
+        preflight("4300000", Map.of(CASH_LIKE, new String[]{"47", "100000"}, B, new String[]{"50", "20000"}), Map.of(A, "50000"));
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(stopDue(801, A, "MARKET", kst("2026-11-06T09:12")),
+                stopDue(802, B, "MARKET", kst("2026-11-06T09:12"))));
+        run("09:12:05");
+
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20", "SELL " + B + " DAY 50");
+        assertThat(events("STOP_SELL")).singleElement().satisfies(e -> {
+            assertThat(e.detail().path("sent").asInt()).isEqualTo(1);
+            assertThat(e.detail().path("missed").asInt()).isEqualTo(1);
+            assertThat(e.detail().path("roots").toString()).isEqualTo("[801]");
+        });
     }
 
     @Test
@@ -1593,6 +1708,22 @@ class RealTradeJobDbTest {
 
         assertThat(store.unfinishedOrders("KR")).extracting(OrderRow::symbol).containsExactly(A);
         assertThat(events("STOP_SELL")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("QA-1145 대조: 같은 처지(매수가 끝나지 않았고 보유 없음)의 장중 매도라도 스탑이 아니면 놓침이 아님 — STOP_SELL도 장중 창 요약도")
+    void qa1145SellOtherThanAStopDoesNotCount() {
+        timedBuyBesideAKeptHolding();
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(due(803, 803, "SELL", "AT_MINUTE", kst("2026-11-06T09:30"), true)));
+        when(paper.weightAfter(eq(BOOK), eq(803L), any())).thenReturn(Optional.of(new WeightAfter(803, A, "SELL", 0.0, 1e7, true,
+                List.of(803L), List.of())));
+        run("09:30:05");
+        run("15:19:40");
+
+        assertThat(store.unfinishedOrders("KR")).extracting(OrderRow::symbol).containsExactly(A);
+        verify(paper).weightAfter(eq(BOOK), eq(803L), any());   // 한 번 보고 그날 닫음
+        assertThat(events("STOP_SELL")).isEmpty();
+        assertSummaryMissed("MIRROR", 0);
     }
 
     @Test
@@ -1614,14 +1745,16 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @DisplayName("QA-1145 대조: 매수가 한 주도 체결되지 않고 취소로 끝나면 팔 것이 없음 — 창 안에서도 창이 끝난 뒤(다시 띄움)에도 STOP_SELL로 알리지 않음")
+    @DisplayName("QA-1145 대조: 매수가 한 주도 체결되지 않고 취소로 끝나면 팔 것이 없음 — 창 안에서도 창이 끝난 뒤(다시 띄움)에도 STOP_SELL로 알리지 않고, 장중 창 요약 놓침도 0")
     void qa1145CancelledBuyDoesNotCount() {
         stopOnAnUnfilledBuy();
         run("09:12:05");
         tossOrderOfA("CANCELED", "0");
         run("09:12:40");
+        run("15:19:40");
+        assertSummaryMissed("MIRROR", 0);
         job = restartedJob();
-        run("09:15:05");
+        run("15:21");
 
         assertThat(store.unfinishedOrders("KR")).isEmpty();
         assertThat(events("STOP_SELL")).isEmpty();
