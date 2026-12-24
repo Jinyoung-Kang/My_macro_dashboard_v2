@@ -152,8 +152,9 @@ def test_연합뉴스_합성_고정본도_rfc822로_읽는다():
 # 2-1. 요약 — 출처가 HTML을 한 번 더 감싸(이스케이프해) 보내는 두 피드 (QA-1155, 글은 모두 지어낸 값)
 # ==============================================================================
 def _summary(key: str, description: str) -> str | None:
+    published = {"rfc822": "Mon, 26 Oct 2026 17:30:00 +0900", "yyyyMMddHHmm": "202610261730", "date_only": "2026-10-26 00:00:00.0"}
     raw = ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>x</title><item><title>시험 제목</title>'
-           '<link>https://example.com/a</link><pubDate>Mon, 26 Oct 2026 17:30:00 +0900</pubDate>'
+           f'<link>https://example.com/a</link><pubDate>{published[FEED[key].time_format]}</pubDate>'
            f'<description><![CDATA[{description}]]></description></item></channel></rss>').encode("utf-8")
     return _parse(key, raw).items[0].get("summary")
 
@@ -172,9 +173,25 @@ ESCAPED_AGAIN = [
 
 
 @pytest.mark.parametrize("key, description, expected", ESCAPED_AGAIN)
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1155 — 한 번 더 감싼 요약을 한 번만 풀어 태그와 특수문자가 남음")
 def test_QA_1155_출처가_한_번_더_감싼_요약도_글자만_남긴다(key, description, expected):
     assert _summary(key, description) == expected
+
+
+@pytest.mark.parametrize("key, description, expected", [
+    # 두 피드도 태그를 그대로 보내면 더 감싼 것이 아닙니다 — 보통의 HTML로 읽어 글에 적힌 '&amp;'를 풀지 않습니다.
+    ("bok_press", "<p>가 &amp;amp; 나</p>", "가 &amp; 나"),
+    # 표에 적지 않은 피드는 예전처럼 한 번만 풉니다.
+    ("mods_press", "가&amp;amp;나", "가&amp;나"),
+    ("mods_press", "가&amp;나", "가&나"),
+])
+def test_QA_1155_더_감싼_한_겹만_벗기고_다른_피드는_그대로다(key, description, expected):
+    assert _summary(key, description) == expected
+
+
+def test_QA_1155_더_감싸_보내는_피드는_한국은행과_연합뉴스뿐이다():
+    from app.services import search_feeds
+
+    assert [feed.key for feed in (*svc.FEEDS, *svc.KR_FEEDS, *search_feeds.SEARCH_FEEDS) if feed.summary_escaped_again] == ["bok_press", "yna_market"]
 
 
 @pytest.mark.parametrize("raw, time_format, expected", [

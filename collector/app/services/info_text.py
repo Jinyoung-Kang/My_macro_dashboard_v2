@@ -109,14 +109,20 @@ def _unescape(text: str) -> str:
         return text
 
 
-def summary_to_text(markup: str | None, content_type: str | None = None) -> str:
+def summary_to_text(markup: str | None, content_type: str | None = None, *, escaped_again: bool = False) -> str:
     """
     피드의 요약을 글로 — :func:`html_to_text`와 같고, 태그가 없는 HTML 요약의 엔티티(``&amp;``·``&#8217;`` 등)도 한 번 풉니다(QA-1112).
 
     feedparser는 RSS의 설명 글을 태그가 없어도 HTML로 돌려줍니다('S&P' → 'S&amp;P'). 이미 푼 글로 준 칸(``content_type``이 text/plain —
     종류를 적지 않은 Atom)은 다시 풀지 않습니다. :func:`html_to_text`는 태그가 없으면 받은 글자를 그대로 두는데, 그쪽을 고치지 않는 까닭은
     블로그 제목·요약이 그 함수를 거쳐 미국 결정 패킷(11c_reading)에 실리기 때문입니다(실험 조건 — 바꾸려면 따로 정할 일).
+
+    ``escaped_again``은 출처가 요약의 HTML을 한 번 더 이스케이프해 보내는 피드입니다(QA-1155 — 피드 표 ``news.Feed.summary_escaped_again``).
+    그 한 겹만 벗기고 나머지는 보통의 요약처럼 읽습니다 — 벗겨서 태그가 나오면(``&lt;p&gt;`` → ``<p>``) 지우고, 벗겨도 엔티티면(``&amp;lt;`` → ``&lt;``)
+    글자(``<``)로 풉니다. 다 푼 뒤에 태그를 지우면 꺾쇠로 감싼 회사 이름 같은 글자까지 사라집니다.
     """
+    if escaped_again and markup and "<" not in markup:
+        markup = _unescape(markup)
     if markup and "<" not in markup and content_type != "text/plain":
         return _clean_lines(_unescape(markup))
     return html_to_text(markup)

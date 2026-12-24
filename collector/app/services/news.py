@@ -73,6 +73,7 @@ class Feed:
     # 시각 읽는 법(모듈 설명 '한국 피드'). None = feedparser가 읽은 값(미국 피드 그대로), 값이 있으면 원문을 그 형식으로 직접 읽습니다.
     time_format: str | None = None
     naive_tz: str = "UTC"   # 원문 시각에 시간대가 없을 때의 시간대(time_format이 있을 때만 씀)
+    summary_escaped_again: bool = False   # 요약의 HTML을 한 번 더 이스케이프해 보내는 피드 — 그 한 겹을 벗긴 뒤 읽습니다(QA-1155)
 
 
 FEEDS: tuple[Feed, ...] = (
@@ -106,13 +107,13 @@ TIME_FORMATS: tuple[str, ...] = ("rfc822", "yyyyMMddHHmm", "date_only")
 # 정책브리핑(2026-07-01 RSS 중단), 연합인포맥스(50건이 8.3시간뿐이라 서버 창 밖 오전 기사가 매일 빠짐).
 KR_FEEDS: tuple[Feed, ...] = (
     Feed("bok_press", "한국은행", "https://www.bok.or.kr/portal/bbs/B0000552/news.rss?menuNo=200690", "product",
-         time_format="rfc822", naive_tz="Asia/Seoul"),
+         time_format="rfc822", naive_tz="Asia/Seoul", summary_escaped_again=True),
     Feed("mofe_press", "재정경제부", "https://mofe.go.kr/com/detailRssTagService.do?bbsId=MOSFBBS_000000000028", "product",
          time_format="date_only", naive_tz="Asia/Seoul"),
     Feed("mods_press", "국가데이터처", "https://mods.go.kr/board.es?mid=a10301010000&bid=a103010100&act=rss", "product",
          time_format="yyyyMMddHHmm", naive_tz="Asia/Seoul"),
     Feed("yna_market", "연합뉴스", "https://www.yna.co.kr/rss/market.xml", "product",
-         time_format="rfc822", naive_tz="Asia/Seoul"),
+         time_format="rfc822", naive_tz="Asia/Seoul", summary_escaped_again=True),
 )
 
 KR_FEED_KEYS: tuple[str, ...] = tuple(feed.key for feed in KR_FEEDS)
@@ -351,7 +352,7 @@ def parse_feed(content: bytes, content_type: str | None = None, feed: Feed | Non
             out.no_title += 1
             continue
         item = {"entity": title_entity(title), "title": title, "link": _link(entry.get("link"))}
-        summary = entry_summary(entry, title)
+        summary = entry_summary(entry, title, escaped_again=feed is not None and feed.summary_escaped_again)
         if summary:
             item["summary"] = summary
         if time_format is None:
@@ -434,19 +435,21 @@ def normalise_title(text) -> str:
     return collapsed
 
 
-def entry_summary(entry, title: str) -> str | None:
+def entry_summary(entry, title: str, *, escaped_again: bool = False) -> str | None:
     """
     피드 항목이 실은 요약 글(HTML은 글자만) — 본문 칸(content)이 더 길면 그것. 없거나 제목과 같으면 None(지어내지 않음).
     ``MAX_SUMMARY_CHARS``를 넘으면 자르고 '…'를 붙입니다. 글 페이지를 따로 열지 않습니다(출처에 요청을 더하지 않음).
+    ``escaped_again``은 :func:`info_text.summary_to_text`에 그대로 넘깁니다(``Feed.summary_escaped_again``).
     """
     from . import info_text      # bs4를 쓰는 모듈이라 필요할 때만
 
     contents = [content for content in entry.get("content") or [] if isinstance(content, dict)]
     # 설명 칸이 없는 글은 feedparser가 본문 칸을 summary로 옮겨 적습니다 — 그때 글의 종류는 본문 칸에만 있습니다.
     detail = entry.get("summary_detail") or (contents[0] if contents else {})
-    best = info_text.summary_to_text(entry.get("summary") if isinstance(entry.get("summary"), str) else None, detail.get("type"))
+    best = info_text.summary_to_text(entry.get("summary") if isinstance(entry.get("summary"), str) else None, detail.get("type"),
+                                     escaped_again=escaped_again)
     for content in contents:
-        text = info_text.summary_to_text(content.get("value"), content.get("type"))
+        text = info_text.summary_to_text(content.get("value"), content.get("type"), escaped_again=escaped_again)
         if len(text) > len(best):
             best = text
     best = best.strip()
