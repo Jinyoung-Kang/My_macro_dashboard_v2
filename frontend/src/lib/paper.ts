@@ -2263,7 +2263,7 @@ export function decisionBookNote(kind: string | null | undefined, code?: string 
       + "대기 주문이 됩니다. 현금 비중은 Claude가 정하고 검사하지 않습니다 — 목표 노출은 기록·표시용이고 집행은 주문 기준입니다. "
       + "응답 형식 오류·모델 거절·API 오류면 그날 재량 주문이 없고(API 오류는 같은 거래일에 한 번 다시 시도), 트레일링 스탑은 계속 돕니다. "
       + "하루 호출 상한(설정 apiDailyCallCap)에 닿으면 그날 결정은 건너뜁니다. '지금 결정 실행'은 시각 조건 없이 Claude를 한 번 "
-      + "부릅니다(종류 '수동' — Sonnet 5.6 호출 1회, 약 $0.1, 상한에 셈).";
+      + "부릅니다(종류 '수동' — Sonnet 5.6 호출 1회, 약 $0.2~0.4, 상한에 셈).";
   }
   return "규칙 계좌는 거래일마다 한 번(KST 07:30 이후, 확정 종가를 확인한 뒤) 결정을 남깁니다. 매수는 재선정일(분기 13F 공시 기한 "
     + "다음 거래일)과 초기 결정 때만 내고(재선정일 결정을 놓쳤거나 그날 선정을 건너뛰었으면 다음 결정 날에 그 재선정일 기준 선정으로 "
@@ -2981,11 +2981,12 @@ export function selectedFilersView(selection: PaperOverviewSelection | null | un
 // ---------------------------------------------------------------- Claude 재량 책(단계 3a)
 
 /**
- * Claude를 한 번 부를 때의 비용 안내 — 기본 모델(Sonnet 5.6) 한 번의 추정(설계 §5-9: 입력 약 25K·출력 약 4K 토큰 ≈ $0.09).
+ * Claude를 한 번 부를 때의 비용 안내 — 기본 모델(Sonnet 5.6) 한 번의 추정. 2026-12-22~24 운영 호출의 토큰을 기본 단가로 어림한 폭입니다(정기 결정 열 건
+ * $0.21~0.38, 장중 판단 열 건 $0.07~0.22 — 설계 §5-9의 $0.09는 프레임과 자료가 늘기 전 어림).
  * 설정에서 모델을 바꿨으면 그 모델로 부르므로 "기본 모델 기준"이라고 적고, 하루 호출 상한(명세 C8·D18)에 세는 것도 함께 적습니다.
- * 화면이 지금 설정의 모델을 따로 읽어 비용을 다시 계산하지 않습니다(숫자는 설계 표의 추정 그대로).
+ * 화면이 지금 설정의 모델을 따로 읽어 비용을 다시 계산하지 않습니다(숫자는 위 어림 그대로).
  */
-export const CLAUDE_COST_NOTE = "Sonnet 5.6 호출 1회, 약 $0.1 — 기본 모델 기준 추정입니다(설정 탭에서 모델을 바꿨으면 그 모델로 "
+export const CLAUDE_COST_NOTE = "Sonnet 5.6 호출 1회, 결정은 약 $0.2~0.4·장중 판단은 약 $0.1~0.2 — 기본 모델 기준 추정입니다(설정 탭에서 모델을 바꿨으면 그 모델로 "
   + "부릅니다). 하루 호출 상한(설정 apiDailyCallCap)에 셉니다.";
 
 const STANCE: Record<string, { label: string; tone: BadgeTone }> = {
@@ -5377,10 +5378,10 @@ export function frameworkSaveResultView(
 
 /**
  * 제안 요청의 비용 안내 — 기본 모델(Sonnet 5.6) 한 번. 입력은 붙인 글과 지금 판 렌더링이라 글 길이에 따라 다르고, 화면이 단가로 다시
- * 계산하지 않아 결정 1회 어림(설계 §5-9 약 $0.1)과 같은 규모라고만 적습니다. 결정·미리보기와 같은 하루 상한을 씁니다(F7).
+ * 계산하지 않아 결정 1회 어림(CLAUDE_COST_NOTE)과 같은 규모라고만 적습니다. 결정·미리보기와 같은 하루 상한을 씁니다(F7).
  */
 export const PROPOSAL_COST_NOTE = "Sonnet 5.6 호출 1회 — 기본 모델 기준(설정 탭에서 모델을 바꿨으면 그 모델). 비용은 붙인 글 길이에 따라 "
-  + "다르고 결정 1회(약 $0.1)와 같은 규모로 어림합니다. 하루 호출 상한(설정 apiDailyCallCap)을 결정·미리보기와 함께 씁니다.";
+  + "다르고 결정 1회(약 $0.2~0.4)와 같은 규모로 어림합니다. 하루 호출 상한(설정 apiDailyCallCap)을 결정·미리보기와 함께 씁니다.";
 
 /** 승인·거절은 Claude를 부르지 않습니다. */
 export const APPROVE_COST_NOTE = "승인·거절은 Claude를 부르지 않습니다(비용 없음) — 서버가 제안의 변경을 지금 판에 적용할 뿐입니다.";
@@ -5931,9 +5932,9 @@ export function notesIntro(startDate: string | null | undefined, market: PaperMa
 export function noteAsOfHint(referenceDate: string | null | undefined, market: PaperMarketCode = "US"): string {
   const day = textOf(referenceDate);
   if (market === "KR") {
-    // 한국 결정은 그날 밤(결정 창)에 그날 세션을 봅니다 — 아침에 오늘(KST) 날짜로 쓴 메모도 오늘 밤 결정에 실립니다(미국 아침 결정과 다름).
+    // 한국 결정은 끝난 세션 D를 D 밤이나 다음 거래일 개장 전(설정)에 봅니다 — 아침에 오늘(KST) 날짜로 쓴 메모는 오늘 세션을 보는 결정부터 실립니다.
     const where = day ? `${day}(마지막으로 끝난 한국 세션 — KRX 달력)` : "마지막으로 끝난 한국 세션(KRX 달력)";
-    return `비우면 ${where}. 오늘(KST) 날짜를 고르면 오늘 밤 결정(기준 거래일 = 오늘 세션)부터 실립니다. 오늘보다 뒤 날짜는 서버가 거절합니다.`;
+    return `비우면 ${where}. 오늘(KST) 날짜를 고르면 오늘 세션을 보는 결정(오늘 장이 끝난 뒤의 첫 정기 결정)부터 실립니다. 오늘보다 뒤 날짜는 서버가 거절합니다.`;
   }
   const where = day ? `${day}(마지막으로 끝난 미국 세션 — Claude 결정이 보는 거래일)` : "마지막으로 끝난 미국 세션(Claude 결정이 보는 거래일)";
   return `비우면 ${where}. 그보다 뒤 날짜(예: 오늘 KST)를 고르면 그 거래일의 결정부터 실려, 결정 전 아침에 쓴 메모가 그날 결정에서 빠집니다.`;

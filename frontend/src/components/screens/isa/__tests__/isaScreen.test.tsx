@@ -335,7 +335,7 @@ describe("시작 뒤 — 요약·지시·잔고·매매 내역", () => {
     cleanup();
     reads[ISA_PATH] = () => Promise.resolve(started({ instructions: null, recentInstructions: [] }));
     renderIsa();
-    expect(await inRegion().findByText(/밤 결정\(22:30\)이 끝나면 10분 안에/)).toBeTruthy();
+    expect(await inRegion().findByText(/한국 규칙 계좌의 정기 결정이 끝나면 10분 안에/)).toBeTruthy();
     cleanup();
     reads[ISA_PATH] = () => Promise.resolve(started({ instructions: { ...started().instructions, ledgerChanged: true } }));
     renderIsa();

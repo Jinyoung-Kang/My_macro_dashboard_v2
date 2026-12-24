@@ -147,7 +147,7 @@ describe("결정 목록 표기", () => {
     expect(claude).toContain("현금 비중은 Claude가 정하고 검사하지 않습니다");
     expect(claude).toContain("API 오류는 같은 거래일에 한 번 다시 시도");
     expect(claude).toContain("apiDailyCallCap");
-    expect(claude).toContain("Sonnet 5.6 호출 1회, 약 $0.1");
+    expect(claude).toContain("Sonnet 5.6 호출 1회, 약 $0.2~0.4");
     expect(decisionBookNote("RULES")).toContain("매수는 재선정일");
     expect(decisionBookNote("RULES")).toContain("그 재선정일 기준 선정으로 한 번 따라잡습니다");
     expect(decisionBookNote("RULES")).toContain("매크로 게이트는 쓰지 않고");

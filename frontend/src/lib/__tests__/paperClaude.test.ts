@@ -321,7 +321,7 @@ describe("Claude 책 시작 카드", () => {
     expect(prompt?.framework.tone).toBe("warn");
     expect(prompt?.framework.text).toContain("지금 프레임은 임시 v0입니다 — OS 원문으로 v1을 만든 뒤 시작을 권합니다");
     expect(prompt?.framework.text).toContain("'OS 원문으로 새 판 만들기'");
-    expect(prompt?.cost).toContain("Sonnet 5.6 호출 1회, 약 $0.1");
+    expect(prompt?.cost).toContain("Sonnet 5.6 호출 1회, 결정은 약 $0.2~0.4");
     expect(prompt?.confirmPreview).toContain("장부·결정·주문 기록은 바꾸지 않습니다(사용량과, 없을 때만 출발일 기관 선정");
     expect(prompt?.confirmPreview).toContain(CLAUDE_COST_NOTE);
     expect(prompt?.confirmStart).toContain("정말 시작할까요?");

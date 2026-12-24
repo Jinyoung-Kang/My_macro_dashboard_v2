@@ -357,7 +357,7 @@ describe("결정 로그 — Claude 책", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "지금 결정 실행" }));
     expect(api.apiPost).not.toHaveBeenCalled();
-    expect(screen.getByText(/Claude를 지금 부를까요\? Sonnet 5\.6 호출 1회, 약 \$0\.1/)).toBeTruthy();
+    expect(screen.getByText(/Claude를 지금 부를까요\? Sonnet 5\.6 호출 1회, 결정은 약 \$0\.2~0\.4/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "취소" }));
     expect(screen.queryByText(/Claude를 지금 부를까요/)).toBeNull();
@@ -575,7 +575,7 @@ describe("개요 — Claude 책 시작", () => {
     const note = await screen.findByText(/지금 프레임은 임시 v0입니다 — OS 원문으로 v1을 만든 뒤 시작을 권합니다/);
     expect(note.closest("div")?.className).toContain("text-warn");
     expect(api.apiGetShared).toHaveBeenCalledWith("/api/paper/framework", 0);
-    expect(screen.getByText(/비용: Sonnet 5\.6 호출 1회, 약 \$0\.1/)).toBeTruthy();
+    expect(screen.getByText(/비용: Sonnet 5\.6 호출 1회, 결정은 약 \$0\.2~0\.4/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "미리보기" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Claude 계좌 시작" })).toBeTruthy();
   });
@@ -594,7 +594,7 @@ describe("개요 — Claude 책 시작", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "미리보기" }));
     expect(api.apiPost).not.toHaveBeenCalled();
-    expect(screen.getByText(/미리보기를 부를까요\? Sonnet 5\.6 호출 1회, 약 \$0\.1/)).toBeTruthy();
+    expect(screen.getByText(/미리보기를 부를까요\? Sonnet 5\.6 호출 1회, 결정은 약 \$0\.2~0\.4/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "미리보기 확인" }));
 
     const busy = await screen.findByRole("button", { name: /미리보기 중… \d+초/ });

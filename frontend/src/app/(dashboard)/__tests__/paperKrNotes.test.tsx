@@ -107,7 +107,7 @@ describe("한국 메모 탭", () => {
 
     const form = screen.getByRole("form", { name: "메모 쓰기" });
     expect(within(form).getByText(
-      "비우면 2026-10-28(마지막으로 끝난 한국 세션 — KRX 달력). 오늘(KST) 날짜를 고르면 오늘 밤 결정(기준 거래일 = 오늘 세션)부터 실립니다. "
+      "비우면 2026-10-28(마지막으로 끝난 한국 세션 — KRX 달력). 오늘(KST) 날짜를 고르면 오늘 세션을 보는 결정(오늘 장이 끝난 뒤의 첫 정기 결정)부터 실립니다. "
         + "오늘보다 뒤 날짜는 서버가 거절합니다.",
     )).toBeTruthy();
     expect(await within(form).findByText("비우면 기본 +3 KRX 거래일(기준일부터 — 설정 notesDefaultExpiryTradingDays, 두 시장 공용)")).toBeTruthy();

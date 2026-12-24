@@ -62,7 +62,7 @@ import { IsaStartDialog } from "./IsaStartDialog";
 import { IsaInstructionsTable, IsaPositionsTable, IsaRecentInstructionsTable, IsaStopInstructionsTable, IsaTradesTable } from "./IsaTables";
 import { postDeletePosition, postSkipInstruction, postSkipStopInstruction, postUndoTrade, sendIsa } from "./isaRequests";
 
-/** 다시 읽는 주기 — 잔고는 밤 결정·사용자 고침 때만 바뀝니다(개요와 같은 1분). */
+/** 다시 읽는 주기 — 잔고는 정기 결정·사용자 고침 때만 바뀝니다(개요와 같은 1분). */
 const POLL_MS = 60_000;
 
 /**
@@ -239,7 +239,7 @@ export function IsaSection() {
         <Card title="ISA 계좌 — 시작 전" source={ISA_SOURCE} actions={<Freshness refreshError={refreshError} />}>
           <div className="flex flex-col gap-3 text-sm text-text-2">
             <p>
-              증권사 앱의 오늘 총평가금액과 들고 있는 종목을 적으면 시작됩니다. 그 뒤 한국 규칙 계좌의 밤 결정(22:30)마다 다음 세션의 매매 지시를 만들어 이 화면과 텔레그램(08:30)으로 알립니다.
+              증권사 앱의 오늘 총평가금액과 들고 있는 종목을 적으면 시작됩니다. 그 뒤 한국 규칙 계좌의 정기 결정마다 다음 세션의 매매 지시를 만들어 이 화면과 텔레그램(08:30)으로 알립니다.
               시작은 한 번만 됩니다.
             </p>
             <div>
@@ -330,7 +330,7 @@ export function IsaSection() {
         onReload={reloadNow}
         onDone={(count, notes) => {
           setStartOpen(false);
-          setNotice(`시작했습니다 — 보유 ${count}종목과 현금을 넣었습니다. 첫 지시는 한국 규칙 계좌의 다음 밤 결정(22:30) 뒤에 만듭니다.${notes.length > 0 ? ` ${notes.join(" ")}` : ""}`);
+          setNotice(`시작했습니다 — 보유 ${count}종목과 현금을 넣었습니다. 첫 지시는 한국 규칙 계좌의 다음 정기 결정 뒤에 만듭니다.${notes.length > 0 ? ` ${notes.join(" ")}` : ""}`);
           reloadNow();
         }}
       />
@@ -569,7 +569,7 @@ function StartedBody({
         }
       >
         <div className="flex flex-col gap-3">
-          {!instructions && <p className="text-sm text-text-2">한국 규칙 계좌의 밤 결정(22:30)이 끝나면 10분 안에 다음 세션의 지시(시가 또는 개장 10분 뒤)를 만듭니다.</p>}
+          {!instructions && <p className="text-sm text-text-2">한국 규칙 계좌의 정기 결정이 끝나면 10분 안에 다음 세션의 지시(시가 또는 개장 10분 뒤)를 만듭니다.</p>}
           {waitText && <Banner tone="warn">{waitText}</Banner>}
           {stopOnly && <Banner tone="warn">{stopOnly}</Banner>}
           {instructions?.ledgerChanged === true && <Banner tone="warn">{BALANCE_CHANGED_TEXT}</Banner>}
