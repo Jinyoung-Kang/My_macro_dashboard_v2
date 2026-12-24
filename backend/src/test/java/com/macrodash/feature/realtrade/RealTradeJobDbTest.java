@@ -1549,6 +1549,22 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 창이 끝나 놓침으로 알린 스탑을 닫지 않아 시계가 되돌아가면 팔림, 다음 커밋에서 고침")
+    @DisplayName("QA-1145: 창이 끝나 놓침으로 알린 스탑도 예전처럼 그날 닫음 — 서버 시계가 창 안으로 되돌아간 사이 매수가 체결돼도 없던 매도가 나가지 않음(알림만 더함)")
+    void qa1145MissAtTheWindowEndStillClosesTheStop() {
+        stopOnAnUnfilledBuy();
+        run("09:12:05");
+        run("09:15:01");
+        assertStopMissedOnce("창이 끝남");
+
+        buyOfAFills();
+        run("09:14:58");
+        run("15:19:40");
+        assertThat(sentSummaries()).as("주문은 그대로").containsExactly("BUY " + A + " DAY 20");
+        assertMirrorSummaryMissedOne();
+    }
+
+    @Test
     @DisplayName("QA-1145: 그 매수가 장 끝까지 한 주도 체결되지 않아도 STOP_SELL 놓침 1·장중 창 요약 놓침 1 — 팔 것이 없던 날의 알림이 될 수 있음을 받아들인 것")
     void qa1145StopMissStaysWhenTheBuyNeverFills() {
         stopOnAnUnfilledBuy();
@@ -1557,6 +1573,24 @@ class RealTradeJobDbTest {
         run("15:19:40");
 
         assertStopMissedOnce("체결될지는 창이 끝난 때 알 수 없음");
+        assertMirrorSummaryMissedOne();
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
+    @DisplayName("QA-1145: 매수가 일부(7주) 체결된 것으로 보이는데 보유에는 아직 나타나지 않은 채(0주) 스탑 창이 끝나도 STOP_SELL 놓침 1·장중 창 요약 놓침 1 — "
+            + "체결된 몫이 있으면 보유도 있으리라고 보지 않음")
+    void qa1145PartlyFilledBuyCountsWhileTheHoldingIsNotSeenYet() {
+        stopOnAnUnfilledBuy();
+        CollectorTradeClient.BrokerOrder partly = broker("T-1", A, "BUY", "DAY", "PARTIAL_FILLED", "20", "7", clock.now, null);
+        when(client.order("T-1")).thenReturn(Reply.of(partly));
+        when(client.openOrders()).thenReturn(Reply.of(List.of(partly)));
+        run("09:12:05");
+        run("09:15:05");
+        run("15:19:40");
+
+        assertThat(store.unfinishedOrders("KR")).singleElement().satisfies(r -> assertThat(r.filledQuantity()).isEqualByComparingTo("7"));
+        assertStopMissedOnce("7주는 이미 산 것이고 13주는 아직 진행 중 — 그날 팔지 못함");
         assertMirrorSummaryMissedOne();
         assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
     }
@@ -1700,6 +1734,7 @@ class RealTradeJobDbTest {
     void qa1145AnotherSymbolsBuyDoesNotCount() {
         timedBuyBesideAKeptHolding();
         tossOrderOfA("PENDING", null);
+        preflight("5300000", Map.of(CASH_LIKE, new String[]{"47", "100000"}), Map.of(A, "50000", B, "20000"));   // B는 시세가 있고 보유가 없음('이미 맞음')
         when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(stopDue(802, B, "MARKET", kst("2026-11-06T09:12"))));
         run("09:12:05");
         job = restartedJob();
