@@ -49,7 +49,7 @@ public class ContentAgeService {
 
     /** 미국 세션 S의 일별 종가는 다음 날 뉴욕 01:00까지. 야후가 평소에도 뉴욕 20시 뒤 한두 시간 끝 봉을 빼므로(QA-1054) 그 시간은 지나고 봅니다. */
     private static final ContentAge.Rule US_CLOSE = ContentAge.Rule.dueAfterDays(1, LocalTime.of(1, 0));
-    /** 세션마다 한 번 받는 두 저장본 — 마지막 회차(다음 날 뉴욕 5시)를 지난 07:00. */
+    /** 세션마다 한 번 받는 두 저장본 — 마지막 회차(다음 날 뉴욕 5시, 금리 경로는 6시)를 지난 07:00. */
     private static final ContentAge.Rule US_ONCE = ContentAge.Rule.dueAfterDays(1, LocalTime.of(7, 0));
     private static final ContentAge.Rule FRED_DAILY = ContentAge.Rule.sessionsBehind(4);
 

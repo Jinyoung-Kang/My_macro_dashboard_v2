@@ -188,6 +188,14 @@ def test_QA_1155_더_감싼_한_겹만_벗기고_다른_피드는_그대로다(k
     assert _summary(key, description) == expected
 
 
+def test_QA_1155_본문_칸도_같은_한_겹을_벗긴다():
+    raw = ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>x</title>'
+           '<item><title>시험 제목</title><link>https://example.com/a</link><pubDate>Mon, 26 Oct 2026 17:30:00 +0900</pubDate>'
+           '<description><![CDATA[&lt;p&gt;짧은 요약&lt;/p&gt;]]></description>'
+           '<content:encoded><![CDATA[&lt;p&gt;요약보다 긴 시험 본문 가&amp;amp;나&lt;/p&gt;]]></content:encoded></item></channel></rss>').encode("utf-8")
+    assert _parse("bok_press", raw).items[0]["summary"] == "요약보다 긴 시험 본문 가&나"
+
+
 def test_QA_1155_더_감싸_보내는_피드는_한국은행과_연합뉴스뿐이다():
     from app.services import search_feeds
 

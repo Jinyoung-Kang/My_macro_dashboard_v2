@@ -119,7 +119,8 @@ def summary_to_text(markup: str | None, content_type: str | None = None, *, esca
 
     ``escaped_again``은 출처가 요약의 HTML을 한 번 더 이스케이프해 보내는 피드입니다(QA-1155 — 피드 표 ``news.Feed.summary_escaped_again``).
     그 한 겹만 벗기고 나머지는 보통의 요약처럼 읽습니다 — 벗겨서 태그가 나오면(``&lt;p&gt;`` → ``<p>``) 지우고, 벗겨도 엔티티면(``&amp;lt;`` → ``&lt;``)
-    글자(``<``)로 풉니다. 다 푼 뒤에 태그를 지우면 꺾쇠로 감싼 회사 이름 같은 글자까지 사라집니다.
+    글자(``<``)로 풉니다. 다 푼 뒤에 태그를 지우면 꺾쇠로 감싼 회사 이름 같은 글자까지 사라집니다. 출처가 글 속의 꺾쇠를 한 겹만 감쌌으면 벗긴 글에서는
+    태그와 가를 수 없습니다 — 한글·숫자로 시작하면 남고, 영문으로 시작하면(``<Box 1>``) 브라우저처럼 태그로 읽혀 빠집니다(2026-12-24에 받은 220건에서는 0건).
     """
     if escaped_again and markup and "<" not in markup:
         markup = _unescape(markup)

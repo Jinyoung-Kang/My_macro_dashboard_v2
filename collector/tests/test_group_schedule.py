@@ -192,7 +192,7 @@ def test_cron_인자는_정해진_시각에_돈다(monkeypatch):
 
 def test_slow_회차는_서머타임과_상관없이_뉴욕_매시_15분에도_돈다(monkeypatch):
     """
-    세션마다 한 번 받는 두 태스크(us_breadth·fed_funds_futures — ADR 0061)는 slow 안에서 뉴욕 18·19·21·5시 회차인지 보고 때를 가립니다. 회차는 UTC로
+    세션마다 한 번 받는 두 태스크(us_breadth·fed_funds_futures — ADR 0061)는 slow 안에서 뉴욕 5·6·18·21시 회차인지 보고 때를 가립니다. 회차는 UTC로
     정하지만 뉴욕과의 시차가 늘 정시라 주말·서머타임이 바뀌는 날까지 그 네 회차가 하루에 하나씩 있습니다.
     """
     monkeypatch.delenv("COLLECTOR_SLOW_INTERVAL", raising=False)
@@ -211,7 +211,7 @@ def test_slow_회차는_서머타임과_상관없이_뉴욕_매시_15분에도_�
             at = trigger.get_next_fire_time(last, last + timedelta(seconds=1))
         for offset in range(4):
             day = first.date() + timedelta(days=offset)
-            for hour in (5, 18, 19, 21):
+            for hour in (5, 6, 18, 21):
                 assert [(run.minute, run.second) for run in fired if run.date() == day and run.hour == hour] == [(15, 0)], (day, hour)
 
 
