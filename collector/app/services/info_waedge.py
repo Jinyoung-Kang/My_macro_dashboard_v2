@@ -341,9 +341,12 @@ def parse_gurus(markup: str) -> dict:
         counts.setdefault(names[label], None)
         if counts[names[label]] is None:
             counts[names[label]] = int(number)
-    as_of = _DAY.search(head_text)
+    # 기준일은 가장 최근 견해의 날짜입니다. 머리글의 날짜는 출처가 거장 하나의 날짜를 적어 두 달 전으로 되돌아가기도 합니다(QA-1150) —
+    # 거장마다의 날짜를 하나도 읽지 못했을 때만 씁니다.
+    head_day = _DAY.search(head_text)
+    as_of = max((guru["asOf"] for guru in gurus.values() if guru["asOf"]), default=head_day.group(1) if head_day else None)
     ordered = sorted(gurus.values(), key=lambda g: (g["score"] is None, -(g["score"] or 0), g["name"]))
-    return {"asOf": as_of.group(1) if as_of else None, "counts": counts, "gurus": ordered}
+    return {"asOf": as_of, "counts": counts, "gurus": ordered}
 
 
 def guru_snapshot(parsed: dict, *, fetch_tier: str, now: datetime) -> dict:

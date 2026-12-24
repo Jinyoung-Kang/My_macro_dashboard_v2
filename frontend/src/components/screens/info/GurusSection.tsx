@@ -49,7 +49,7 @@ export function GurusSection({ embedded = false }: { embedded?: boolean }) {
         <>
           <p className="mb-3 text-sm text-text-2">
             {counts?.total ?? EMPTY}명 · 강세 {counts?.bull ?? EMPTY} · 중립 {counts?.neutral ?? EMPTY} · 약세 {counts?.bear ?? EMPTY}
-            {data.asOf ? ` · 기준일 ${data.asOf}` : ""}
+            {data.asOf ? ` · 가장 최근 견해 ${data.asOf}` : ""}
           </p>
           <DataTable<Guru>
             dense

@@ -336,7 +336,6 @@ def test_거장_견해는_이름으로_하나씩_점수_내림차순():
     assert parsed["asOf"] == "2026-11-09"
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1150 — 화면 머리글의 날짜를 그대로 씀")
 def test_QA1150_기준일은_머리글이_아니라_가장_최근_견해의_날짜다():
     # 2026-12-24 08:34 수집본: 머리글은 2026-10-22인데 100명 가운데 34명의 견해가 그날(12-24) 것이었습니다.
     header = '<div data-testid="guru-sentiment-spectrum"><span>· 거장 3명</span><span>· 2026-10-22</span>'
