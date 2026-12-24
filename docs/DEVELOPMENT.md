@@ -840,7 +840,7 @@ journalctl -t my-macro-restore-check --since '8 days ago'   # 결과(실패는 e
   (`journalctl -t my-macro-disk-check`). cron 줄은 따로 없습니다 — 매일 16:10 KST의 `reboot-check.sh` cron이 먼저 이것을 부릅니다(그 cron이 빠지면 함께 빠짐).
   임계는 `DISK_WARN_PCT`·`DISK_CRIT_PCT`(환경변수 → 서버 `.env` → 기본 80·90)로 바꿉니다. 이 스크립트는 아무것도 지우지 않습니다.
 - 지금 값 보기: `bash scripts/vultr/disk-check.sh --summary`(한 줄 — `make status`와 `deploy.sh` 끝 요약이 같은 줄을 씀, 알리지 않음), 무엇이 쓰는지는 `docker system df`.
-- 알림이 오면: 빌드 캐시(Build Cache)가 크면 배포가 돌지 않을 때(평일 16:00~22:00 KST나 주말 낮) `docker builder prune -f --max-used-space 15GB`.
+- 알림이 오면: 빌드 캐시(Build Cache)가 크면 배포가 돌지 않을 때(평일 16:00~21:00 KST나 주말 낮) `docker builder prune -f --max-used-space 15GB`.
   볼륨·쓰는 이미지·`backups/`는 지우지 않습니다(`docker system prune`류를 쓰지 않음 — DB 볼륨이 걸림). `backups/`는 접두어별 최근 `BACKUP_KEEP`개(기본 10)만 남지만
   덤프가 커지는 만큼 늘어납니다.
 - 남는 한계: 알림은 하루 한 번이라 그 사이에 빠르게 차는 것은 잡지 못합니다. 상한이 한 번의 빌드가 쓰는 캐시보다 작으면 의존성 층이 밀려
@@ -870,7 +870,7 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
 `https://ubuntu.com/pro/attach`에 입력합니다(토큰을 명령 인자·파일에 적지 않음).
 
 재부팅이 필요해지면(`/var/run/reboot-required`) 또는 Livepatch가 지금 커널을 지원하지 않거나 점검·적용이 실패하거나 지원 기한이 30일 안이거나 마지막 점검이
-48시간보다 오래되면 `scripts/vultr/reboot-check.sh`가 매일 16:10 KST에(알리기만 — 재부팅은 사람이 권장 창 16:00~22:00 KST에, [ADR 0023](adr/0023-vultr-deployment.md)) 운영 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`)으로 사유·패키지·권장 재부팅
+48시간보다 오래되면 `scripts/vultr/reboot-check.sh`가 매일 16:10 KST에(알리기만 — 재부팅은 사람이 권장 창 16:00~21:00 KST에, [ADR 0023](adr/0023-vultr-deployment.md)) 운영 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`)으로 사유·패키지·권장 재부팅
 시각과 '할 일'(재부팅이면 아래 재부팅·확인·DNS 복구 명령, Livepatch만이면 확인 명령, 2026-11-13)을 한 통 보냅니다(같은 날 같은 글은 한 번, 이상이 없으면
 보내지 않음 — syslog `journalctl -t my-macro-reboot-check`). Livepatch 상태는 root가 아니면 `sudo -n`으로 읽고(cron에는 사용자 세션 버스가 없어 root가 아닌 사용자의 snap 실행이 실패함 — QA-417 후속), 세 번까지 다시 묻고, 끝내 못 읽으면 마지막 오류의 첫 줄을 사유에 적습니다(QA-417). 그래서 서버의 ubuntu에는 비밀번호 없는 sudo가 있어야 합니다(`bootstrap.sh`). 같은 판정을 `deploy.sh` 끝 요약과 서버의
 `make status`가 한 줄로 찍습니다. cron 등록(서버 ubuntu — 서버 시간대는 UTC, 여러 번 돌려도 한 줄):

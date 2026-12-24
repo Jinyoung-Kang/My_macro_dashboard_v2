@@ -19,7 +19,7 @@
 #   bash scripts/vultr/reboot-check.sh --summary-if-server   서버(.env의 COMPOSE_FILE에 compose.vultr.yml)일 때만 한 줄(make status —
 #                                                            PC에는 Livepatch가 없어 늘 경고가 되므로 찍지 않음)
 #
-# cron(서버의 ubuntu 사용자, 서버 시간대는 UTC): 매일 07:10 UTC = 16:10 KST(한국 장이 끝난 뒤 — 권장 재부팅 시각 16:00~22:00의 앞):
+# cron(서버의 ubuntu 사용자, 서버 시간대는 UTC): 매일 07:10 UTC = 16:10 KST(한국 장이 끝난 뒤 — 권장 재부팅 시각 16:00~21:00의 앞):
 #   10 7 * * * /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/reboot-check.sh
 # 결과는 syslog(태그 my-macro-reboot-check):  journalctl -t my-macro-reboot-check
 # 텔레그램은 backup-s3.sh와 같은 운영 봇(TELEGRAM_BOT_TOKEN·TELEGRAM_CHAT_ID)이고, 토큰·채팅 ID는 curl 설정(stdin)으로 넘겨 인자에 남기지 않습니다.
@@ -167,7 +167,7 @@ else
     summary="경고: $(printf '%s; ' "${reasons[@]}")"
     summary="${summary%; }"
     if [ -n "$needs_reboot" ]; then
-        summary+=" — 재부팅은 16:00~22:00 KST에(한국 장·미국 장을 피함 — 정기 결정은 DEVELOPMENT §7 '배포 창' 표에서 시각을 보고 피함, 순서는 '재부팅 뒤 확인')"
+        summary+=" — 재부팅은 16:00~21:00 KST에(한국 장·미국 장을 피함 — 정기 결정은 DEVELOPMENT §7 '배포 창' 표에서 시각을 보고 피함, 순서는 '재부팅 뒤 확인')"
     else
         summary+=" — DEVELOPMENT §7 '재부팅 뒤 확인'"
     fi
@@ -197,7 +197,7 @@ fi
 if [ -n "$needs_reboot" ]; then text="[운영 서버] 재부팅 필요"; else text="[운영 서버] Livepatch 확인 필요"; fi
 text+=$'\n\n사유\n'"$(printf '• %s\n' "${reasons[@]}")"
 if [ -n "$needs_reboot" ]; then
-    text+=$'\n\n할 일 — 재부팅(16:00~22:00 KST)'
+    text+=$'\n\n할 일 — 재부팅(16:00~21:00 KST)'
     text+=$'\n1. Vultr 화면 > my-macro-app > Server > Restart'
     text+=$'\n   또는 셸에서'
     text+=$'\n   ssh ubuntu@my-macro-app\n   sudo reboot'

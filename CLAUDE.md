@@ -35,7 +35,7 @@ PostgreSQL ← 수집기(FastAPI, `collector/`). Docker Compose 네 컨테이너
   모의 매매 정기 작업은 여기 한 곳)**. 24시간, 접속은 Tailscale 하나(공개 TCP 포트 0, 잠금화면 없음):
   화면 `https://my-macro-app.<tailnet>.ts.net`, 셸 `ssh ubuntu@my-macro-app`(Tailscale SSH), 비상용 `ssh -i ~/.ssh/id_ed25519_vultr ubuntu@<서버 IP>`(22는 PC IP만).
   **서버에서는 `make up` 대신 `bash scripts/vultr/deploy.sh`**(4 GB — 이미지를 하나씩 빌드), PC에서 `bash scripts/vultr/instance.sh status`·PC IP가 바뀌면
-  `firewall-pc-ip.sh`. Vultr ID·IP·tailnet 이름·버킷 이름은 `.env`·메모리에만. 재부팅 점검은 알리기만 하고 손으로 하는 재부팅은 사람이 16:00~22:00 KST에(주간 유지보수의 재부팅은 따로). 백업·재부팅 점검·디스크·백업 복원 확인·주간 유지보수의 cron 일정과 배포 창은 [docs/DEVELOPMENT.md §7](docs/DEVELOPMENT.md)('배포'의 배포 창 표 — 스킬 `vultr-deploy`).
+  `firewall-pc-ip.sh`. Vultr ID·IP·tailnet 이름·버킷 이름은 `.env`·메모리에만. 재부팅 점검은 알리기만 하고 손으로 하는 재부팅은 사람이 16:00~21:00 KST에(주간 유지보수의 재부팅은 따로). 백업·재부팅 점검·디스크·백업 복원 확인·주간 유지보수의 cron 일정과 배포 창은 [docs/DEVELOPMENT.md §7](docs/DEVELOPMENT.md)('배포'의 배포 창 표 — 스킬 `vultr-deploy`).
   AWS 계정에는 포트폴리오 데모(portfolio-*)가 그대로 있다 — 건드리지 않는다.
   ssh가 Tailscale 추가 확인(재인증)에서 멈추면 비상 키 등으로 우회하지 않고 사용자에게 재인증을 부탁한다.
 - QA·실험용 별도 스택: `bash scripts/qa/qa-stack.sh up|restore F=…|down` (compose 프로젝트 `my_macrodash_v2_qa`,
@@ -57,7 +57,7 @@ PostgreSQL ← 수집기(FastAPI, `collector/`). Docker Compose 네 컨테이너
 - **모의 매매 상태는 Vultr 서버 한 곳에만**(ADR 0019·0020·0023) — 2026-11-03 02:30 KST부터(그 전은 AWS EC2 `my-macro-app` — 같은 날 지움). **이 폴더의 `.env`는 `PAPER_ENABLED=false` 고정**.
   두 곳에서 정기 작업(리스크 점검·결정·체결)이 동시에 돌면 안 된다(서버 v1도 다시 올리지 않는다).
   로컬 `.env`를 서버로 보낼 때는 DEVELOPMENT §7 '서버 `.env` 전달' 절차대로 — 그 줄과 포트 네 줄 등은 빼고, 서버 전용 줄(토스 키·텔레그램·`PAPER_KR_START_DATE`·실제 매매 여섯 줄 등, `.env.vultr.example`)은 서버의 지금 값을 그대로 이어 붙인다.
-- **체결 시점 자유화(ADR 0027·0031)의 스위치는 모두 기본 꺼짐** — 네 Claude 계좌의 `*.freeTiming`(분 단위 지정 시각 `AT_MINUTE` — 개장 10분 뒤부터, 미국 09:40~15:54 ET·한국 09:10~15:19 + 장중 판단)과 규칙 계좌의 `rules.timing`·`kr.rules.timing`,
+- **체결 시점 자유화(ADR 0027·0031)의 스위치는 모두 기본 꺼짐** — 네 Claude 계좌의 `*.freeTiming`(분 단위 지정 시각 `AT_MINUTE` — 개장 10분 뒤부터, 미국 09:40~15:54 ET·한국 09:10~15:14 + 장중 판단)과 규칙 계좌의 `rules.timing`·`kr.rules.timing`,
   장중 판단 최소·사건·effort(`intradayMinPerSession`·`intradayEvents`·`intradayEffort`, 한국 `kr.` 키), 장중 스탑 감시(`stopWatch.mode`·`kr.stopWatch.mode` = OFF·SHADOW·ON, ADR 0032),
   한국 장중 스탑 체결 기록(`kr.stopWatch.fill` = OFF·SHADOW·ON, ADR 0045 — 감시 ON일 때만 뜻, SHADOW는 대조만·ON은 장중에 장부에 적음, 실제 계좌·ISA는 그 세션 밤 처리 전까지 대기로 봄 —
   SHADOW·ON 저장은 각각 사용자 재확인, 평소 저장은 장 마감 뒤 ~ 다음 정기 결정 전, 잘못된 기록이 보이면 장중에도 OFF로 바꾸고 섞인 패킷을 ADR 0018에 적음).

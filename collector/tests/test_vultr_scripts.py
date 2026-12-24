@@ -1609,7 +1609,7 @@ def test_reboot_check는_재부팅이_필요하면_패키지와_권장_시각을
     assert len(curls) == 1 and "-K -" in curls[0] and "--max-time" in curls[0]
     log = fakes[1].read_text(encoding="utf-8")
     assert "text=[운영 서버] 재부팅 필요\n\n사유\n• 재부팅 필요(패키지: linux-base, linux-image-6.8.0-150-generic)\n\n" in log, "패키지는 겹치지 않게 한 번씩"
-    assert "할 일 — 재부팅(16:00~22:00 KST)\n1. " in log
+    assert "할 일 — 재부팅(16:00~21:00 KST)\n1. " in log
     assert TG_TOKEN not in log and TG_CHAT not in log, "토큰·채팅 ID가 curl 인자(서버 ps)에 남았습니다"
     assert f'url = "https://api.telegram.org/bot{TG_TOKEN}/sendMessage"' in _curl_config(fakes)
     assert TG_TOKEN not in result.stdout + result.stderr and SECRET not in result.stdout + result.stderr
@@ -1621,7 +1621,7 @@ def test_QA_1141_재부팅_안내는_정해_둔_결정_시각을_말하지_않�
     summary = _reboot_check(reboot_root, fakes, "--summary", **flag).stdout
     assert _reboot_check(reboot_root, fakes, **flag).returncode == 0
     alert = fakes[1].read_text(encoding="utf-8")
-    assert "16:00~22:00 KST" in summary and "배포 창" in summary
+    assert "16:00~21:00 KST" in summary and "배포 창" in summary
     assert "22:30" not in summary and "22:30" not in alert
     assert "정기 결정" in alert and "한국 결정" not in alert
     # 미국 결정은 서머타임이면 21:45 KST라 권장 창 안입니다 — 창이 결정까지 피한다고 말하지 않고 표를 보게 합니다.
@@ -1672,7 +1672,7 @@ def test_reboot_check는_Livepatch가_이상하면_사유를_알린다(reboot_ro
     assert result.returncode == 0, result.stderr
     line = result.stdout.strip()
     assert line.startswith("경고: ") and expected in line, line
-    assert ("16:00~22:00 KST" in line) is reboot, "재부팅으로 풀리는 사유일 때만 권장 재부팅 시각을 붙입니다"
+    assert ("16:00~21:00 KST" in line) is reboot, "재부팅으로 풀리는 사유일 때만 권장 재부팅 시각을 붙입니다"
     assert _curls(fakes) == [], "--summary는 알리지 않습니다"
 
 
@@ -1734,7 +1734,7 @@ def test_QA417_reboot_check는_끝내_못_읽으면_지금과_같은_경고를_�
 def test_reboot_check_알림은_재부팅이면_따라_할_실행_단계를_함께_보낸다(reboot_root, fakes, tmp_path):
     assert _reboot_check(reboot_root, fakes, **_reboot_flag(tmp_path, "libc6")).returncode == 0
     sent = fakes[1].read_text(encoding="utf-8")   # 알림 글은 여러 줄 — 기록 파일 전체에서 봅니다
-    for step in ("할 일 — 재부팅(16:00~22:00 KST)", "Server > Restart", "   ssh ubuntu@my-macro-app\n   sudo reboot",
+    for step in ("할 일 — 재부팅(16:00~21:00 KST)", "Server > Restart", "   ssh ubuntu@my-macro-app\n   sudo reboot",
                  "bash scripts/vultr/reboot-check.sh --summary", "sudo bash scripts/vultr/tailscale-up.sh", "재부팅해 줘"):
         assert step in sent, step
     assert "할 일 — Livepatch 확인" not in sent
