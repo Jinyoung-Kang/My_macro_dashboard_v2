@@ -19,7 +19,7 @@
 - 지키는 방법:
   - 실제 매매: `RealTradePlannerTest.timedSyncWindows`·`stopWindow`, `RealTradeJobDbTest`(시각 맞추기 묶음·묶음 몫·창 끝 놓침, 스탑 정수 보유 전량·매수 멈춤 중에도·개장 10분 하한·놓침·시도 2,
     묶음이 실패해도 스탑(`stopSellsWhenBatchFails`)·묶음과 스탑이 더 팔지 않음(`batchAndStopDoNotOversell`), 스탑은 회전율 멈춤에 세지 않음(`qa302*` — 스탑이 아닌 몫은 그대로 멈춤
-    `qa302NonStopSellsStillTripTurnover`, `RealTradePlannerTest.turnoverWithoutStops`), 미룬 채 끝난 스탑은 놓침·구조적으로 닫은 스탑은 막힘(`qa303*`), 대기 STOP 종목 매수 없음(`pendingStopBlocksBuys`·`pendingStopBlocksDeferredRetry`),
+    `qa302NonStopSellsStillTripTurnover`, `RealTradePlannerTest.turnoverWithoutStops`), 미룬 채 끝난 스탑은 놓침·구조적으로 닫은 스탑은 막힘(`qa303*`), 매수가 끝나지 않은 종목의 스탑을 주문 없이 닫으면 놓침(`qa1145*`), 대기 STOP 종목 매수 없음(`pendingStopBlocksBuys`·`pendingStopBlocksDeferredRetry`),
     장부 밀림 날 스탑만(`ledgerBehindStopsOnly`)·장 시간 불일치 날 스탑 없음(`hoursMismatchNoStops`)), `RealTradeServiceDbTest.previewUsesTimedSync`, `RealTradeNoticesTest`(건수만),
     `PaperMirrorServiceTest`(`targetsAtIncludesTimedUpToT`·`targetsAtMatchesOpenTargetsAndCashLikeLast`·`dailySyncAtForRules`·`dailySyncAtLateOpenDay`·`dailySyncAtForClaude`·`pendingStopSymbols`·`staleStopCountsForTheNextSession`·`ladderPrices`).
   - ISA: `ManualAccountJobDbTest`(시각 맞추기 지시·자동 기록·open-fallback, 스탑 지시와 즉시 알림·흡수한 STOP은 지시 없음·종가 STOP 글·마감까지 못 알린 지시·자동 기록 순서·다음 날 07:00 포기·30초 주기),
@@ -107,6 +107,9 @@
   이벤트는 `STOP_SELL`(보냄·막힘·놓침 건수만) — 놓침에는 하루 한도로 미룬 채 창이 끝난 뿌리도 들고(창 요약은 미룸으로만 셈), 막힘에는 토스 거절·안 보냄과 팔 보유가 있는데
   구조적 건너뜀(매도 가능 수량 0·가격 모름 등)으로 그날 닫은 뿌리가 든다(QA-303 — 뿌리마다 한 번). 창이 끝난 뿌리는 그 주기에 한 번 읽은 실제 계좌에 그 종목 정수 보유가 없으면
   놓침이 아니고(묶음이 팔았거나 처음부터 없음), 센 뿌리 번호를 이벤트 근거(`roots`)에 남겨 백엔드를 다시 띄워도 같은 놓침을 다시 알리지 않는다(QA-321).
+  **덧붙임(QA-1145, 2026-12-24 사용자 승인 — 알림만 바뀌고 주문은 그대로)**: 이 기능이 그날 낸 그 종목의 매수 행이 아직 끝나지 않았으면 정수 보유가 없어도 놓침이다 — 창이 끝난 때와, 창 안에서
+  보유가 없거나 걸려 있는 매도가 보유만큼이라 주문 없이 그날 닫는 때 둘 다. 예전에는 놓침으로 세지 않고 닫았고, 그 뒤에 매수가 체결되면 팔지 않은 채 장이 끝났다. 매수가 끝내 체결되지 않은 날에는 필요 없던 알림이 된다
+  ([명세 §13.2](../specs/2026-11-06-real-trade-mirror.md)에 조건과 덮지 않는 것).
 - **매수 직전 확인**: 대기 STOP 종목(`PaperMirrorService.pendingStopSymbols` — 목표 세션이 지난 만료 전 STOP 포함, QA-328)을 매수마다 DB에서 다시 읽고, 걸리면 건너뜀 사유 `pending-stop`으로 창 요약에 센다.
 - **ISA 지시**: `manual_instructions`에는 시각 칸이 없어 다음 지시의 시각을 지시 근거와 세션 상세의 `targetAt`에 둔다(마이그레이션 없음). 그 지시 목표에 반영된 시각 지정 STOP은 세션 상세의
   `coveredStopOrderIds`에 적고 따로 스탑 지시를 만들지 않는다. 자동 기록은 그 시각이 지난 뒤 그 시각의 1분봉 사다리 값으로 하고, 창이 없는 종목은 그 세션 시가로 어림한다(`open-fallback`).
@@ -164,6 +167,10 @@
     굳는다(백엔드를 다시 띄우면 다시 셈). 어느 쪽을 고를지는 사용자 결정이다.
   - `kr.stopWatch.mode=ON`을 11-09 09:10 전에 저장하고 실제 매매가 켜져 있으면 11-09 장중 감시 STOP은 어느 쪽 날이든 스탑 경로로 실제 매도된다.
 - 1회 주문 상한이 가장 큰 보유보다 작으면 스탑은 시도마다 상한만큼 팔고(최대 2회), 남은 수량은 다음 날 맞추기가 '책에 없는 보유'로 판다.
+- **매수가 끝나지 않은 종목의 스탑(QA-1145·1147, 2026-12-24 — 주문은 고치지 않음)**: 이 기능의 매수가 걸려 있는 종목은 새 주문을 막으므로(`own-pending`) 스탑은 그 매수가 끝나기를 기다리고, 창 3분 안에
+  끝나지 않으면 그날은 팔지 않는다. 매수가 토스 미체결 목록에 보이지 않는 동안(전송 결과 모름, 접수 직후, 보유와 목록을 읽는 사이의 체결)이나 그 종목의 시세를 읽지 못한 주기에 스탑을 보면 보낼 것이 없다고
+  보고 그날 닫으므로, 창 안에 체결돼도 팔지 않는다(QA-1147). 결과를 모르는 매수는 스탑이 걸린 뒤에도 같은 키로 다시 보낸다 — 첫 전송의 결과를 확인하는 길이라 결정 4의 '매수 직전 확인'을 거치지 않는다. 이런 날은
+  이제 놓침으로 알린다(매수가 끝난 것으로 적힌 뒤 보유 반영이 늦은 경우는 빼고 — 앱에서 먼저 판 것과 가리려면 오늘 체결을 더 견줘야 함). 남은 보유는 다음 거래일 맞추기가 목표대로 판다.
 - 장중 스탑이 기업행위 날 잘못 걸리면 실제 매도가 나간다 — ADR 0032의 갭 가드가 막는다.
 - 되돌리기: 실제 돈이 이상하면 먼저 `POST /api/realtrade/disable`(에이전트가 부를 수 있는 유일한 API) → `kr.stopWatch.mode=OFF`·`kr.rules.timing=NEXT_OPEN` →
   알렸지만 아직 적지 않은 ISA 스탑 지시가 0인지 확인(아래) → 코드 되돌리기(옛 코드는 규칙 계좌 `AT_MINUTE` 주문을 하나씩 따라 하고 ISA 지시를 멈추므로 설정을 먼저 되돌림).
