@@ -1487,6 +1487,164 @@ class RealTradeJobDbTest {
         assertThat(events("STOP_SELL")).as("같은 놓침을 다시 알리지 않음").hasSize(1);
     }
 
+    // ------------------------------------------------------------------ 이 기능의 매수가 끝나지 않은 종목의 스탑(QA-1145 — 알림만, 주문은 그대로)
+    /** 09:12에 A의 스탑(뿌리 801, 창 09:15까지)이 걸림. */
+    private void stopOnA() {
+        when(paper.pendingStopSymbols(BOOK, SESSION)).thenReturn(Set.of(A));
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(stopDue(801, A, "MARKET", kst("2026-11-06T09:12"))));
+    }
+
+    /** 09:10:05에 낸 A 매수 20주(T-1)가 한 주도 체결되지 않은 채 스탑이 걸린 날 — A 보유는 없습니다. */
+    private void stopOnAnUnfilledBuy() {
+        timedBuyBesideAKeptHolding();
+        tossOrderOfA("PENDING", null);
+        stopOnA();
+    }
+
+    /** 그 매수가 20주 모두 체결됨. */
+    private void buyOfAFills() {
+        tossOrderOfA("FILLED", "20");
+        preflight("4300000", Map.of(CASH_LIKE, new String[]{"47", "100000"}, A, new String[]{"20", "50000"}), Map.of());
+    }
+
+    private void assertStopMissedOnce(String why) {
+        assertThat(events("STOP_SELL")).as(why).singleElement().satisfies(e -> {
+            assertThat(e.detail().path("missed").asInt()).isEqualTo(1);
+            assertThat(e.detail().path("sent").asInt()).isZero();
+            assertThat(e.detail().path("blocked").asInt()).isZero();
+            assertThat(e.notifies()).isTrue();
+        });
+    }
+
+    private void assertMirrorSummaryMissedOne() {
+        assertThat(events("WINDOW_SUMMARY")).filteredOn(e -> e.detail().path("window").asString().equals("MIRROR")).singleElement()
+                .satisfies(e -> assertThat(e.detail().path("missed").asInt()).isEqualTo(1));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1145: 이 기능의 매수가 한 주도 체결되지 않은 채 그 종목의 스탑 창이 끝나면 STOP_SELL 놓침 1(다시 띄워도 한 번만)·장중 창 요약 놓침 1 — "
+            + "보유가 없어도 '팔 것이 없음'이 아님(뒤에 체결되는 몫은 그날 팔지 않음)")
+    void qa1145StopWindowEndsWhileTheBuyIsUnfilled() {
+        stopOnAnUnfilledBuy();
+        run("09:12:05");
+        run("09:14:40");
+        assertThat(events("STOP_SELL")).as("창 안에서는 매수가 끝나기를 기다림").isEmpty();
+
+        run("09:15:05");
+        assertStopMissedOnce("창이 끝남 — 매수는 아직 진행 중");
+        job = restartedJob();
+        run("09:16");
+        buyOfAFills();
+        run("10:00");
+        run("15:19:40");
+
+        assertStopMissedOnce("다시 띄운 뒤에도, 체결된 뒤에도 같은 놓침을 또 알리지 않음");
+        assertMirrorSummaryMissedOne();
+        assertThat(sentSummaries()).as("주문은 그대로 — 늦게 체결된 20주도 팔지 않음").containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1145: 스탑 창 안에서 이 기능의 매수가 토스 미체결 목록에 보이지 않아(접수 직후·조회 사이 체결) '이미 맞음'으로 그날 닫으면 그때 STOP_SELL 놓침 1 — "
+            + "다시 띄워 같은 자리에서 또 닫아도 한 번만")
+    void qa1145StopClosedInsideTheWindowWhileTheBuyIsUnfinished() {
+        stopOnAnUnfilledBuy();
+        when(client.openOrders()).thenReturn(Reply.of(List.of()));   // 주문 조회로는 진행 중인데 미체결 목록에는 아직 없음
+        run("09:12:05");
+        assertStopMissedOnce("그날 다시 보지 않기로 닫음");
+
+        job = restartedJob();
+        run("09:12:40");
+        run("09:15:05");
+        assertStopMissedOnce("그날 센 뿌리는 이벤트에서 되살림");
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1145: 매수 전송의 결과를 모르는 채 스탑이 오면 STOP_SELL 놓침 1·장중 창 요약 놓침 1 — 같은 키로 다시 보낸 매수가 뒤에 접수되고 체결될 수 있음")
+    void qa1145StopWhileTheBuyOutcomeIsUnknown() {
+        when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
+        timedBuyBesideAKeptHolding();
+        stopOnA();
+        run("09:12:05");
+        assertStopMissedOnce("그날 다시 보지 않기로 닫음 — 결과 모름 매수는 토스 목록에 없음");
+
+        when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.ACCEPTED, "T-1", null, 200));
+        run("09:12:40");   // 같은 키로 다시 보낸 매수가 접수됨
+        buyOfAFills();
+        run("09:13:20");
+        run("15:19:40");
+
+        assertStopMissedOnce("체결된 뒤에도 같은 놓침을 또 알리지 않음");
+        assertMirrorSummaryMissedOne();
+        assertThat(sentSummaries()).as("매도는 없음 — 주문은 그대로").allMatch(o -> o.equals("BUY " + A + " DAY 20"));
+    }
+
+    @Test
+    @DisplayName("QA-1145 대조: 다른 종목의 매수가 진행 중이어도, 들지 않은 종목의 스탑은 창 안에서도 창이 끝난 뒤(다시 띄움)에도 STOP_SELL로 알리지 않음")
+    void qa1145AnotherSymbolsBuyDoesNotCount() {
+        timedBuyBesideAKeptHolding();
+        tossOrderOfA("PENDING", null);
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(stopDue(802, B, "MARKET", kst("2026-11-06T09:12"))));
+        run("09:12:05");
+        job = restartedJob();
+        run("09:15:05");
+
+        assertThat(store.unfinishedOrders("KR")).extracting(OrderRow::symbol).containsExactly(A);
+        assertThat(events("STOP_SELL")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("QA-1145 대조: 묶음이 낸 매도가 아직 끝나지 않은 것으로 보여도 그 종목의 보유가 이미 없으면 놓침이 아님(매수 행만 봄 — 창 안에서도, 다시 띄운 뒤에도)")
+    void qa1145UnfinishedSellDoesNotCount() {
+        RealTradeFixtures.live(store, true, d("6000000"));
+        timedTargets(Map.of(B, 10.0), List.of(), List.of(641L));
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(stopDue(641, A, "AT_MINUTE", SYNC_AT)));
+        run("09:10:05");
+        when(client.order("T-1")).thenReturn(Reply.of(broker("T-1", A, "SELL", "DAY", "PENDING", "100", null, clock.now, null)));
+        preflight("6000000", Map.of(), Map.of(A, "50000", B, "20000"));
+        run("09:10:40");
+        job = restartedJob();
+        run("09:14:00");
+
+        assertThat(store.unfinishedOrders("KR")).filteredOn(r -> r.symbol().equals(A)).extracting(OrderRow::side).containsExactly("SELL");
+        assertThat(events("STOP_SELL")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("QA-1145 대조: 매수가 한 주도 체결되지 않고 취소로 끝나면 팔 것이 없음 — 창 안에서도 창이 끝난 뒤(다시 띄움)에도 STOP_SELL로 알리지 않음")
+    void qa1145CancelledBuyDoesNotCount() {
+        stopOnAnUnfilledBuy();
+        run("09:12:05");
+        tossOrderOfA("CANCELED", "0");
+        run("09:12:40");
+        job = restartedJob();
+        run("09:15:05");
+
+        assertThat(store.unfinishedOrders("KR")).isEmpty();
+        assertThat(events("STOP_SELL")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("QA-1145 대조: 지난 세션의 매수 행이 끝난 것으로 확인되지 않은 채 남아 있어도(오늘 체결될 수 없는 주문) 놓침이 아님 — 오늘 낸 매수만 봄")
+    void qa1145PastSessionBuyDoesNotCount() {
+        Config cfg = RealTradeFixtures.live(store, false, d("10000000"));
+        clock.set(kst("2026-11-05T14:00"));
+        executor.send(new RealTradeExecutor.Send(SESSION.minusDays(1), RealTradeStore.PURPOSE_MIRROR, null, 1201L, 1200L, A, "BUY", 5, "DAY",
+                d("50000"), 1), cfg);
+        preflight("10000000", Map.of(), Map.of(A, "50000"));
+        stopOnA();
+        run("09:12:05");
+        job = restartedJob();
+        run("09:15:05");
+
+        assertThat(store.unfinishedOrders("KR")).extracting(OrderRow::session).containsExactly(SESSION.minusDays(1));
+        assertThat(events("STOP_SELL")).isEmpty();
+    }
+
     @Test
     @DisplayName("묶음 생성이 실패해도(시각 맞추기 목표 없음) 09:10 대체 스탑은 스탑 경로로 팔림(R3)")
     void stopSellsWhenBatchFails() {
