@@ -604,6 +604,12 @@ class RealTradeJob {
         final Set<Long> handledRoots = new HashSet<>();
         /** 놓침을 스탑 매도 알림에 이미 센 스탑 뿌리(같은 놓침을 주기마다 다시 세지 않게). */
         final Set<Long> stopMissCounted = new HashSet<>();
+        /** 주문 없이 그날 닫았고 아직 알리지 않은 스탑 뿌리(QA-1148) — 창이 끝나면 보유가 남았는지 한 번 봄({@link #judgeEndedStops}, 알림만). */
+        final Set<Long> stopRecheck = new HashSet<>();
+        /** 창이 끝난 뒤 '덜 체결' 판정을 마친 스탑 뿌리(QA-1153). 메모리에만 있어 다시 띄우면 한 번 더 봄 — 알린 뿌리는 위 집합이 이벤트에서 되살림. */
+        final Set<Long> stopFillJudged = new HashSet<>();
+        /** 그 두 판정에 쓸 보유를 읽지 못했을 때 다시 읽을 시각(그 전에는 읽지 않음). */
+        Instant stopHoldingsRetryAt;
         /**
          * '준비 안 됨' 사유 → 지금 이어지는 끊김(QA-342 보완 — 처음 본 시각과 이 끊김을 이미 알렸는가). 그 사유 없이 한 주기를 지나거나 켜짐이 아니게
          * 되면 지웁니다(다시 끊기면 새 끊김). 메모리에만 있어 다시 띄우면 그때부터 다시 잽니다.
@@ -1703,45 +1709,59 @@ class RealTradeJob {
      * 주기마다 보냄·막힘·놓침이 있으면 스탑 매도 이벤트(건수만 — 알림)를 남깁니다 — 놓침은 창이 끝나도록 행이 없는 뿌리(하루 한도로 미룬 채 끝난 것
      * 포함 — 창 요약은 그것을 미룸으로만 셈), 막힘은 토스 거절·안 보냄과, 팔 보유가 있는데 구조적 건너뜀(매도 가능 수량 0 등)으로 그날 닫은 뿌리입니다
      * (놓침과 구조적 막힘은 뿌리마다 한 번 — QA-303). 이 기능의 오늘 매수가 아직 끝나지 않은 종목을 주문 없이 닫은 것도 놓침입니다 — 지금 보유가 없어도
-     * 이 뒤에 체결되는 몫을 그날 팔지 않습니다({@link #ownBuys}, QA-1145).
+     * 이 뒤에 체결되는 몫을 그날 팔지 않습니다({@link #ownBuys}, QA-1145). 주문을 다 낸 뒤에는 창이 끝난 스탑의 보유가 남았는지 한 번 봅니다 — 주문 없이
+     * 닫은 스탑은 놓침, 낸 주문이 전량 체결되지 않은 스탑은 덜 체결({@link #judgeEndedStops}, QA-1148·1153).
      *
      * <p>매수를 보내기 직전에는 따라 하는 책의 오늘 대기 STOP 종목을 다시 읽어 그 종목 매수를 보내지 않습니다(ADR 0033 결정 4).
      */
     private void runMirror(Cycle c, List<DueOrder> upcoming) {
         StopTally tally = new StopTally();
-        mirrorOrders(c, upcoming, tally);
-        if (tally.sent + tally.blocked + tally.missed > 0) {
+        EndedStops ended = new EndedStops();
+        mirrorOrders(c, upcoming, tally, ended);
+        judgeEndedStops(c, upcoming, tally, ended);   // 이 주기의 주문을 다 낸 뒤 — 읽기가 느리거나 실패해도 위의 주문은 그대로
+        if (tally.sent + tally.blocked + tally.missed + tally.unfilled > 0) {
             Map<String, Object> detail = new LinkedHashMap<>();
             detail.put("sent", tally.sent);
             detail.put("blocked", tally.blocked);
             detail.put("missed", tally.missed);
+            if (tally.unfilled > 0) {
+                detail.put(STOP_UNFILLED, tally.unfilled);   // 있을 때만 — 없으면 예전 근거 그대로
+            }
             detail.put("date", c.today.toString());
             if (!tally.roots.isEmpty()) {
-                detail.put(STOP_ROOTS, List.copyOf(tally.roots));   // 이번에 놓침·막힘으로 센 모의 주문 뿌리 번호(다시 띄운 뒤 되살림 — 알림 글은 건수만)
+                detail.put(STOP_ROOTS, List.copyOf(tally.roots));   // 이번에 놓침·막힘·덜 체결로 센 모의 주문 뿌리 번호(다시 띄운 뒤 되살림 — 알림 글은 건수만)
             }
             store.addEvent(MARKET, RealTradeNotices.EVENT_STOP_SELL, null, detail, true);
-            log.info("실제 매매 스탑 매도 — 보냄 {} · 막힘 {} · 놓침 {}", tally.sent, tally.blocked, tally.missed);
+            log.info("실제 매매 스탑 매도 — 보냄 {} · 막힘 {} · 놓침 {} · 덜 체결 {}", tally.sent, tally.blocked, tally.missed, tally.unfilled);
         }
     }
 
-    /** 스탑 매도 이벤트 근거의 칸 — 그 주기에 놓침·막힘으로 센 모의 주문 뿌리 번호(QA-321, {@link #dayFor}가 되살림). */
+    /** 스탑 매도 이벤트 근거의 칸 — 그 주기에 놓침·막힘·덜 체결로 센 모의 주문 뿌리 번호(QA-321, {@link #dayFor}가 되살림). */
     static final String STOP_ROOTS = "roots";
+    /** 스탑 매도 이벤트 근거의 칸 — 낸 주문이 전량 체결되지 않은 채 창이 끝났고 보유가 남은 스탑 수(QA-1153, 0이면 칸 없음). */
+    static final String STOP_UNFILLED = "unfilled";
 
-    /** 한 주기의 스탑 매도 건수(알림 — 종목·수량 없음)와 놓침·막힘으로 센 뿌리. */
+    /** 한 주기의 스탑 매도 건수(알림 — 종목·수량 없음)와 놓침·막힘·덜 체결로 센 뿌리. */
     private static final class StopTally {
         int sent;
         int blocked;
         int missed;
+        int unfilled;
         final Set<Long> roots = new TreeSet<>();
     }
 
-    /** 창이 끝난 스탑 뿌리를 볼 때 한 주기에 한 번만 읽는 실제 계좌 보유(QA-321). */
+    /** 이 주기에 창이 끝난 것으로 본 스탑과, 그것을 볼 때 한 주기에 한 번만 읽는 실제 계좌 보유(QA-321). */
     private static final class EndedStops {
         boolean read;
         Account account;
+        final List<EndedStop> stops = new ArrayList<>();
     }
 
-    private void mirrorOrders(Cycle c, List<DueOrder> upcoming, StopTally tally) {
+    /** 창이 끝난 스탑 하나 — {@code rows}는 이 기능이 낸 행(비면 주문 없음), {@code close}는 종가 스탑, {@code deferred}면 창 요약이 미룸으로 셉니다. */
+    private record EndedStop(DueOrder order, String window, List<OrderRow> rows, boolean close, boolean deferred) {
+    }
+
+    private void mirrorOrders(Cycle c, List<DueOrder> upcoming, StopTally tally, EndedStops ended) {
         Day w = c.day.windows;
         // 종가 단일가 시각이 없는 날(장중·종가 창이 모두 없음)에도 아래를 돕니다 — 창이 없는 주문은 보내지 않고 놓침으로 셉니다(QA-342). 예전에는
         // 여기서 돌아가 그날 따라 하지 못한 스탑·장중 주문이 알림에도 요약에도 잡히지 않았습니다.
@@ -1749,7 +1769,6 @@ class RealTradeJob {
                 .orElse(Set.of());
         Instant syncAt = w.syncAt();
         List<Due> due = new ArrayList<>();
-        EndedStops ended = new EndedStops();
         for (DueOrder o : upcoming) {
             boolean stop = o.stop();
             if ((!stop && absorbed.contains(o.orderId())) || (o.supported() && (o.mirrorAt() == null || o.mirrorAt().isAfter(c.now)))) {
@@ -1776,6 +1795,9 @@ class RealTradeJob {
             Map<String, Set<String>> windowSkips = c.day.skipped.getOrDefault(window, Map.of());
             boolean deferred = DEFERRED_SKIPS.stream().anyMatch(reason -> windowSkips.getOrDefault(reason, Set.of()).contains("root:" + root));
             if (win == null || c.now.isAfter(win.end())) {
+                if (stop) {
+                    ended.stops.add(new EndedStop(o, window, rows, close, deferred));   // 모으기만 — 판정은 이 주기의 주문을 다 낸 뒤(judgeEndedStops)
+                }
                 if (rows.isEmpty() && !c.day.handledRoots.contains(root)) {
                     if (stop && !c.day.stopMissCounted.contains(root) && stopAlreadyFlat(c, o, upcoming, ended)) {
                         Set<String> buying = ownBuysNow(c);
@@ -1862,6 +1884,8 @@ class RealTradeJob {
                             tally.missed++;
                             tally.roots.add(root);
                         }
+                    } else if (stop && x.rows().isEmpty() && !c.day.stopMissCounted.contains(root)) {
+                        c.day.stopRecheck.add(root);   // 걸려 있는 매도가 보유만큼이거나 보유가 없어 보임 — 닫는 것은 그대로, 창이 끝나면 보유를 봄(QA-1148)
                     }
                 }
                 continue;
@@ -1901,7 +1925,12 @@ class RealTradeJob {
                 return;
             }
             switch (sent.result()) {
-                case NOT_INSERTED -> c.day.handledRoots.add(root);   // 선점 실패(장중 교체가 먼저 취소·대기 아님) 또는 같은 키
+                case NOT_INSERTED -> {
+                    c.day.handledRoots.add(root);   // 선점 실패(장중 교체가 먼저 취소·대기 아님) 또는 같은 키
+                    if (stop && x.rows().isEmpty()) {
+                        c.day.stopRecheck.add(root);   // 이것도 주문 없이 닫음 — 모의 주문이 취소됐으면 다음 주기 목록에 없어 보지 않음
+                    }
+                }
                 case ACCEPTED, UNKNOWN -> {
                     if (!stop) {
                         c.day.handledRoots.add(root);   // 스탑은 끝난 뒤 남은 보유를 시도 2로 팔 수 있게 다시 봄(진행 중이면 이 기능 주문 진행 중으로 건너뜀)
@@ -1945,20 +1974,100 @@ class RealTradeJob {
         if (o.ticker() == null) {
             return false;
         }
-        if (!ended.read) {
-            ended.read = true;
-            Set<String> symbols = new TreeSet<>();
-            upcoming.stream().filter(DueOrder::stop).map(DueOrder::ticker).filter(Objects::nonNull).forEach(symbols::add);
-            Reply<Preflight> reply = client.preflight(symbols, Set.of());
-            ended.account = reply.ok() ? RealTradePlanner.account(reply.value(), List.of()) : null;
-        }
+        readHoldings(upcoming, ended);
         if (ended.account != null) {
-            return ended.account.held(o.ticker()).compareTo(BigDecimal.ONE) < 0;
+            return !stillHeld(ended.account, o.ticker());
         }
         Instant from = o.target();
         return store.ordersOn(MARKET, c.today).stream().anyMatch(row -> RealTradePlanner.SELL.equals(row.side())
                 && o.ticker().equals(row.symbol()) && row.filledQuantity() != null && row.filledQuantity().signum() > 0
                 && (from == null || row.createdAt() == null || !row.createdAt().isBefore(from)));
+    }
+
+    /** 창이 끝난 스탑의 판정에 쓸 실제 계좌 보유 — 한 주기에 한 번만 읽고, 읽지 못하면 {@code account}가 null(그 주기에 다시 읽지 않음). */
+    private void readHoldings(List<DueOrder> upcoming, EndedStops ended) {
+        if (ended.read) {
+            return;
+        }
+        ended.read = true;
+        Set<String> symbols = new TreeSet<>();
+        upcoming.stream().filter(DueOrder::stop).map(DueOrder::ticker).filter(Objects::nonNull).forEach(symbols::add);
+        Reply<Preflight> reply = client.preflight(symbols, Set.of());
+        ended.account = reply.ok() ? RealTradePlanner.account(reply.value(), List.of()) : null;
+    }
+
+    /** 그 종목의 정수 보유가 남았는가(1주 이상). */
+    private static boolean stillHeld(Account account, String symbol) {
+        return account.held(symbol).compareTo(BigDecimal.ONE) >= 0;
+    }
+
+    /**
+     * 창이 끝난 스탑에 보유가 1주 이상 남았는지 한 번 보고 알릴 것을 셉니다(<b>알림만</b>) — 주문 없이 닫은 것은 놓침({@code missed}, QA-1148과 QA-1147 ④),
+     * 낸 주문이 전량 체결되지 않은 것은 덜 체결({@code unfilled}, QA-1153). 스탑을 닫는 것·다시 내는 것({@code handledRoots}·시도 번호)은 읽지도 바꾸지도
+     * 않습니다.
+     *
+     * <p>이 주기의 주문을 다 낸 뒤에 부릅니다 — 사전 조회는 길면 40초라, 먼저 읽으면 같은 주기의 다른 스탑이 그만큼 늦습니다. 어떤 실패도 밖으로 던지지
+     * 않습니다(같은 주기의 '보냄' 이벤트와 창 요약이 사라지지 않게). 보유를 읽지 못하면 판정하지 않고, 읽기가 끝난 때부터 {@link #RETRY_SPACING} 뒤에 다시
+     * 봅니다. 오늘 체결로 어림하지 않는 것은({@link #stopAlreadyFlat}의 대체 판정) 앱에서 판 것을 몰라 거짓 놓침이 되기 때문입니다. 판정한 뿌리는 다시 보지
+     * 않고, 센 뿌리는 이벤트 근거({@link #STOP_ROOTS})로 남아 다시 띄워도 또 알리지 않습니다. 같은 주기에 멈춤·끄기가 끼어들었으면 보지 않습니다.
+     */
+    private void judgeEndedStops(Cycle c, List<DueOrder> upcoming, StopTally tally, EndedStops ended) {
+        try {
+            List<EndedStop> open = ended.stops.stream().filter(s -> unsettled(c, s)).toList();
+            boolean waiting = !ended.read && c.day.stopHoldingsRetryAt != null && c.now.isBefore(c.day.stopHoldingsRetryAt);
+            if (open.isEmpty() || waiting || !live(c)) {
+                return;
+            }
+            readHoldings(upcoming, ended);
+            if (ended.account != null) {
+                open.forEach(s -> judge(c, s, ended.account, tally));
+                return;
+            }
+            log.warn("창이 끝난 스탑의 보유를 읽지 못해 놓침·덜 체결을 판정하지 않음 — {}초 뒤 다시", RETRY_SPACING.toSeconds());
+        } catch (RuntimeException e) {
+            log.warn("창이 끝난 스탑의 놓침·덜 체결 판정 실패({}) — {}초 뒤 다시", e.getClass().getSimpleName(), RETRY_SPACING.toSeconds());
+        }
+        c.day.stopHoldingsRetryAt = clock.instant().plus(RETRY_SPACING);
+    }
+
+    /**
+     * 창이 끝난 스탑의 보유를 볼 것인가 — ① 주문 없이 닫았고 아직 알리지 않음(놓침 후보) ② 마지막 주문을 토스가 받았는데(또는 결과 모름) 전량 체결이 아님
+     * (덜 체결 후보). 이미 알린 뿌리와 판정을 마친 뿌리는 보지 않고, 정규장이 끝나면 더 보지 않습니다. 종가 스탑은 ②에서 뺍니다 — 창은 마감 2분 전에
+     * 끝나는데 체결은 마감 때라, 넣으면 정상인 날마다 덜 체결로 보입니다(그날 체결은 마감 3분 뒤의 종가 창 요약이 적음).
+     */
+    private static boolean unsettled(Cycle c, EndedStop s) {
+        long root = s.order().rootOrderId();
+        if (s.order().ticker() == null || c.day.stopMissCounted.contains(root) || c.now.isAfter(c.day.windows.regularEnd())) {
+            return false;
+        }
+        return s.rows().isEmpty() ? c.day.stopRecheck.contains(root)
+                : !s.close() && !c.day.stopFillJudged.contains(root) && notFullyFilled(s.rows().getLast());
+    }
+
+    /** 토스가 받았거나 결과를 모르는데 전량 체결로 적히지 않은 행(거절·안 보냄은 막힘으로 이미 알림). */
+    private static boolean notFullyFilled(OrderRow row) {
+        boolean out = RealTradeStore.OUTCOME_ACCEPTED.equals(row.sendOutcome()) || RealTradeStore.OUTCOME_UNKNOWN.equals(row.sendOutcome());
+        return out && (row.filledQuantity() == null || row.filledQuantity().compareTo(BigDecimal.valueOf(row.quantity())) < 0);
+    }
+
+    /** 읽은 보유로 스탑 하나를 판정하고 닫음 — 1주 이상 남았으면 놓침(주문 없음) 또는 덜 체결(주문 있음). */
+    private static void judge(Cycle c, EndedStop s, Account account, StopTally tally) {
+        long root = s.order().rootOrderId();
+        c.day.stopRecheck.remove(root);
+        c.day.stopFillJudged.add(root);
+        if (!stillHeld(account, s.order().ticker())) {
+            return;
+        }
+        c.day.stopMissCounted.add(root);
+        tally.roots.add(root);
+        if (!s.rows().isEmpty()) {
+            tally.unfilled++;
+            return;
+        }
+        tally.missed++;
+        if (!s.deferred()) {
+            c.day.miss(s.window(), "root:" + root);   // 미룬 뿌리는 창 요약이 '미룸'으로 셈(두 번 세지 않음)
+        }
     }
 
     /**

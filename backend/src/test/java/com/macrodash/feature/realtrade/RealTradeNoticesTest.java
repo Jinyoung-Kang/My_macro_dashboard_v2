@@ -118,7 +118,6 @@ class RealTradeNoticesTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1153 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1153: 스탑 매도 글의 '덜 체결 n'은 있을 때만 붙음(0이면 예전 글 그대로) — 뿌리 번호는 적지 않음")
     void stopSellUnfilled() {
         assertThat(text(event("STOP_SELL", Map.of("sent", 0, "blocked", 0, "missed", 1, "unfilled", 1, "roots", List.of(901, 902)))))

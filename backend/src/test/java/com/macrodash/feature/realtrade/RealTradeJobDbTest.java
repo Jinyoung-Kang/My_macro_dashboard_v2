@@ -1909,7 +1909,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148: 앱의 지정가 매도가 보유만큼 걸려 있어 '이미 맞음'으로 닫은 스탑 — 그 매도가 창 안에서 취소돼 보유가 남으면 창이 끝난 때 STOP_SELL 놓침 1·장중 창 요약 놓침 1, "
             + "그날 한 번만(다시 띄워도), 보유는 한 번만 더 읽음")
     void qa1148AppSellCancelledInsideTheWindow() {
@@ -1939,7 +1938,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148: 걸려 있던 앱 매도가 창이 끝나도록 그대로여도 STOP_SELL 놓침 1 — 그 뒤 체결되면 필요 없던 알림이 되는 것을 받아들임")
     void qa1148AppSellStillPendingAtTheWindowEnd() {
         heldStopDay();
@@ -1957,7 +1955,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148: 묶음이 낸 매도가 걸려 있어 닫은 스탑 — 그 매도가 맞추기 창 안에서 취소되면 다시 팔지 않고(그대로), 스탑 창이 끝난 때 STOP_SELL 놓침 1")
     void qa1148BatchSellCancelledInsideTheWindow() {
         batchSellsTheStoppedHolding();
@@ -1988,7 +1985,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1147 ④: 매수가 체결로 적힌 뒤 보유 반영이 늦어 '이미 맞음'으로 닫은 스탑 — 창이 끝난 때 보유가 보이면 STOP_SELL 놓침 1(주문은 그대로 — 그날 팔지 않음)")
     void qa1147HoldingSeenLateAfterTheBuyFilled() {
         timedBuyBesideAKeptHolding();
@@ -2008,7 +2004,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148: 모의 주문을 선점하지 못해 주문 없이 닫은 스탑도, 그 모의 주문이 아직 대기이고 보유가 남았으면 창이 끝난 때 STOP_SELL 놓침 1")
     void qa1148StopThatCouldNotBeClaimed() {
         heldStopDay();
@@ -2025,7 +2020,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148: 하루 한도로 미뤘다가 앱 매도 때문에 닫은 스탑 — STOP_SELL은 놓침 1이고 장중 창 요약은 미룸 1·놓침 0(두 번 세지 않음, QA-303과 같음)")
     void qa1148DeferredThenClosedStopIsNotCountedTwiceInTheSummary() {
         when(client.status()).thenReturn(RealTradeFixtures.enabledStatus(RealTradeFixtures.limits(99_999_999L, 1, 999_999_999L, 999_999_999L)));
@@ -2047,7 +2041,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148: 종가 스탑도 같음 — 앱의 지정가 매도 때문에 주문 없이 닫혔고 종가 창이 끝난 때 보유가 남았으면 STOP_SELL 놓침 1, 요약의 놓침은 종가 창에 듦")
     void qa1148CloseStopClosedWithoutAnOrder() {
         heldStopDay();
@@ -2087,7 +2080,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1153 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1153: 스탑이 낸 매도가 창이 끝나도록 한 주도 체결되지 않고 보유가 남으면 '덜 체결 1' 한 번(다시 띄워도, 뒤에 취소돼도), 창 요약은 예전대로 접수 1·체결 0·놓침 0")
     void qa1153StopSellStaysUnfilled() {
         stopSellsA();
@@ -2117,7 +2109,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1153 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1153: 스탑의 매도가 40주만 체결된 채 창이 끝나면(60주 남음) '덜 체결 1' — 요약은 '체결 1'로만 보이던 날")
     void qa1153StopSellPartlyFilled() {
         stopSellsA();
@@ -2133,7 +2124,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1153 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1153: 스탑의 매도가 창 안에서 취소됐는데 체결 수량을 몰라 시도 2가 나가지 않은 날도 '덜 체결 1'")
     void qa1153StopSellCancelledWithUnknownFill() {
         stopSellsA();
@@ -2148,7 +2138,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1153 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1153: 매도 전송의 결과를 모르는 채 창이 끝나고 보유가 남으면 '덜 체결 1' — '보냄 1'만 남던 날")
     void qa1153StopSellOutcomeUnknown() {
         when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
@@ -2163,7 +2152,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1153 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1153: 1건 상한으로 나눠 판 스탑의 두 번째 매도가 창이 끝나도록 체결되지 않으면 '덜 체결 1' — 마지막 주문으로 판정")
     void qa1153SecondAttemptStaysUnfilled() {
         cappedStopFillsTheFirstHalf();
@@ -2347,7 +2335,6 @@ class RealTradeJobDbTest {
 
     // ---- 보유를 읽지 못하거나 느린 주기
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148·1153: 보유를 읽지 못하면 30초 뒤 다시 읽고(주기마다 읽지 않음), 읽힌 주기에 놓침·덜 체결을 함께 한 번 알림 — 사전 조회는 한 주기에 하나")
     void qa1148RetriesTheReadAfterThirtySeconds() {
         RealTradeFixtures.live(store, false, d("10000000"));
@@ -2436,7 +2423,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148: 판정용 읽기가 40초 걸려도 같은 주기의 다른 스탑은 제때 나감(먼저 보낸 뒤 읽음) — STOP_SELL 한 번에 보냄 1·놓침 1")
     void qa1148SlowReadDoesNotDelayOtherStops() {
         anotherStopInTheJudgingCycle();
@@ -2458,7 +2444,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1148 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148: 판정용 읽기가 예외로 끝나도 같은 주기의 다른 스탑과 그 '보냄' 알림은 그대로 — 30초는 읽기가 끝난 때부터 재고, 그 뒤 놓침 1")
     void qa1148FailedReadDoesNotStopOtherStops() {
         anotherStopInTheJudgingCycle();
@@ -2503,7 +2488,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1153 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1148·1153: 다시 띄운 첫 주기에 주문 없는 스탑(예전 판정 — QA-321)과 덜 체결된 스탑이 함께 있어도 보유는 한 번만 읽고 한 이벤트로 알림")
     void qa1153SharesTheReadWithTheRestartJudgement() {
         RealTradeFixtures.live(store, false, d("10000000"));

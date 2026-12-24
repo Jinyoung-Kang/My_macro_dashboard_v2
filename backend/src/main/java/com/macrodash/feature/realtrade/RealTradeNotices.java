@@ -27,7 +27,7 @@ final class RealTradeNotices {
     static final String EVENT_SKIPPED = "SKIPPED";
     /** 취소를 상한까지 보내도 이 기능의 토스 주문이 살아 있음 — 사람이 앱에서 취소(건수만). */
     static final String EVENT_CANCEL_GAVE_UP = "CANCEL_GAVE_UP";
-    /** 장중 스탑 매도(ADR 0033 결정 2) — 한 주기의 보냄·막힘·놓침 건수만(종목·수량 없음). */
+    /** 장중 스탑 매도(ADR 0033 결정 2) — 한 주기의 보냄·막힘·놓침 건수와, 있을 때만 덜 체결 건수(QA-1153). 종목·수량 없음. */
     static final String EVENT_STOP_SELL = "STOP_SELL";
     /**
      * 규칙 계좌 재선정 다음 묶음이 회전율 60% 멈춤 대신 예외로 나감(ADR 0028 덧붙임 2026-11-19 — {@code RealTradeJob#rebalanceCheck}). 글은 고정 문구뿐이고
@@ -70,8 +70,7 @@ final class RealTradeNotices {
             case RealTradeStore.EVENT_ENABLE -> notice("켜짐", text("전체 맞추기는 다음 맞추기에서 합니다.\n오늘 남은 장중 주문과 장중 스탑은 바로 따라 합니다."));
             case RealTradeStore.EVENT_DISABLE -> notice("끄기", text(disabled(detail)));
             case EVENT_STOPPED -> notice("꺼짐", text(stopped(detail)), unresolved(detail));
-            case EVENT_STOP_SELL -> notice("스탑 매도", text("보냄 " + count(detail, "sent") + " · 막힘 " + count(detail, "blocked") + " · 놓침 "
-                    + count(detail, "missed")));
+            case EVENT_STOP_SELL -> notice("스탑 매도", text(stopCounts(detail)));
             case EVENT_RESTRICTED -> notice("매매 제한으로 대기", reason(detail),
                     text("풀리면 시장가로 맞춥니다.\n창 안에 못 맞추면 다음 맞추기가 메웁니다."));
             case EVENT_UNAVAILABLE -> notice("준비 안 됨", reason(detail), text(unavailableLine(detail)));
@@ -127,6 +126,13 @@ final class RealTradeNotices {
         return "접수 " + count(detail, "accepted") + " · 체결 " + count(detail, "filled") + " · 놓침 " + count(detail, "missed")
                 + "\n건너뜀 " + count(detail, "skipped") + " · 막힘 " + count(detail, "blocked") + " · 미룸 " + count(detail, "deferred")
                 + (unknown > 0 ? " · 결과 모름 " + unknown : "");
+    }
+
+    /** 스탑 매도의 건수 — '덜 체결'(낸 주문이 창이 끝나도록 전량 체결되지 않았고 보유가 남음 — QA-1153)은 있을 때만 적음. */
+    private static String stopCounts(JsonNode detail) {
+        int unfilled = count(detail, RealTradeJob.STOP_UNFILLED);
+        return "보냄 " + count(detail, "sent") + " · 막힘 " + count(detail, "blocked") + " · 놓침 " + count(detail, "missed")
+                + (unfilled > 0 ? " · 덜 체결 " + unfilled : "");
     }
 
     /**
