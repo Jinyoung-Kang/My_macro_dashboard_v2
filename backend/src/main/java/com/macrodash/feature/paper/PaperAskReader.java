@@ -58,6 +58,13 @@ public class PaperAskReader {
     private static final int FILLS = 10;
     private static final String EMPTY = "—";
     private static final String NONE = "없음";
+    /** 보유 자료에서 장부에 체결로 적히지 않은 스탑의 칸 — 체결된 스탑은 {@link #LOCKOUTS}에 있어, '없음'이 '스탑이 나지 않았다'로 읽히지 않게 이름에 범위를 적습니다. */
+    private static final String STOPS = "대기 중이거나 체결 없이 끝난 스탑 매도(체결된 것은 '재진입 금지'에)";
+    private static final String LOCKOUTS = "재진입 금지";
+    private static final String KR_LEDGER_TIME = FreeTiming.label(KrPaperMarket.COLLECT_AFTER) + " KST";
+    /** 한국의 대기 주문이 있을 때의 한 줄 — 장중 체결 기록(ADR 0045)을 켜도 관문에 걸린 스탑은 밤에 적히므로 스위치와 상관없이 맞는 글입니다. */
+    private static final String KR_PENDING = "한국 장부는 체결을 거래일 " + KR_LEDGER_TIME + " 뒤에 한꺼번에 적음(장중 감시 스탑은 장중 기록 설정을 켰으면 먼저 적힐 수 있음)"
+            + " — 시각이 지난 주문의 '대기'는 아직 적지 않은 것이고, 체결되지 않았다는 뜻이 아님";
 
     private final PaperStore store;
     private final BriefingStore briefings;
@@ -116,7 +123,7 @@ public class PaperAskReader {
     public List<AskSource> orders(String market) {
         return each(market, (view, book) -> {
             List<Order> pending = store.ordersByStatus(book.code(), PaperBooks.ORDER_PENDING);
-            Map<String, Object> body = head(view, book);
+            Map<String, Object> body = orderHead(view, book);
             body.put("대기 주문", pending.isEmpty() ? NONE : pending.stream().map(o -> {
                 Map<String, Object> row = order(view, book, o);
                 row.put("만료일", text(o.expiresOn()));
@@ -265,7 +272,7 @@ public class PaperAskReader {
         if (d == null) {
             return Optional.empty();
         }
-        Map<String, Object> body = head(view, book);
+        Map<String, Object> body = orderHead(view, book);
         List<Map<String, Object>> reasons = new ArrayList<>();
         describe(view, book, d, "", body, reasons);
         if (latest.manual() != null) {
@@ -275,8 +282,7 @@ public class PaperAskReader {
         Map<Long, LocalDate> filled = new LinkedHashMap<>();
         store.recentFills(book.code(), ORDERS_BACK).forEach(f -> filled.put(f.orderId(), f.observationDate()));
         putRows(body, "결정 없이 코드가 낸 주문(스탑 등)", store.recentOrders(book.code(), ORDERS_BACK).stream()
-                .filter(o -> o.decisionId() == null && (PaperBooks.ORDER_PENDING.equals(o.status())
-                        || !Objects.requireNonNullElseGet(filled.get(o.id()), () -> targetSession(view, o)).isBefore(d.asOfTradingDate()))).map(o -> {
+                .filter(o -> o.decisionId() == null && recent(view, o, filled.get(o.id()), d.asOfTradingDate())).map(o -> {
                     Map<String, Object> row = order(view, book, o);
                     row.put("출처", PaperBooks.SOURCE_STOP.equals(o.source()) ? "스탑(최고가에서 정한 비율만큼 내리면 매도)" : text(o.source()));
                     stop(book, o, row);
@@ -293,6 +299,12 @@ public class PaperAskReader {
         LocalDate session = session(view, d);
         return Optional.of(source("decision", view, book, PaperNotifications.kindName(d.kind()) + " · "
                 + (session == null ? "기준일 " + d.asOfTradingDate() : session + " 세션"), d.decidedAt(), "decisions", claude(book), body));
+    }
+
+    /** 코드가 낸 주문을 싣는 범위 — 대기는 모두, 끝난 것은 체결한 날이나 겨눈 세션이 {@code since}(최근 정기 결정의 기준일)부터. 결정과 보유 자료가 함께 씁니다. */
+    private static boolean recent(View view, Order o, LocalDate filled, LocalDate since) {
+        return PaperBooks.ORDER_PENDING.equals(o.status())
+                || !Objects.requireNonNullElseGet(filled, () -> targetSession(view, o)).isBefore(since);
     }
 
     /**
@@ -314,7 +326,7 @@ public class PaperAskReader {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("산 뒤 최고가", "highWatermark");
         fields.put("스탑 가격", "stopPrice");
-        fields.put("스탑이 걸린 가격", "observedPrice");
+        fields.put("스탑이 걸린 가격(체결가 아님)", "observedPrice");
         fields.forEach((name, field) -> {
             Double value = Json.asDouble(o.reason(), field);
             if (value != null) {
@@ -369,7 +381,12 @@ public class PaperAskReader {
         row.put("크기", size(o));
         row.put("시점", text(PaperNotifications.timingName(o, view.korea())));
         row.put("상태", "REJECTED".equals(o.status()) ? "검증에서 거절" : PaperNotifications.orderStatusName(o.status()));
-        put(row, "거절 사유", o.rejectReason());
+        put(row, switch (o.status()) {
+            case "REJECTED" -> "거절 사유";
+            case PaperBooks.ORDER_CANCELLED -> "취소 사유";
+            case PaperBooks.ORDER_EXPIRED -> "만료 사유";
+            default -> "사유";
+        }, o.rejectReason());
         return row;
     }
 
@@ -400,7 +417,7 @@ public class PaperAskReader {
         if (made.isEmpty() && undone.isEmpty()) {
             return Optional.empty();
         }
-        Map<String, Object> body = head(view, book);
+        Map<String, Object> body = orderHead(view, book);
         body.put("세션", text(session));
         body.put("장중 판단", made.isEmpty() ? NONE : made.stream().map(d -> {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -450,6 +467,7 @@ public class PaperAskReader {
         body.put("현금", money(book, state.cash()));
         body.put("주식 노출(현금성 종목 포함)", percent(state.exposurePct()));
         body.put("시작 뒤 수익률", signed(map(positions.get("book")).get("returnPct")));
+        stops(view, book, body);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Object item : positions.get("positions") instanceof List<?> list ? list : List.of()) {
             Map<?, ?> p = map(item);
@@ -482,10 +500,51 @@ public class PaperAskReader {
             row.put("까닭", text(lockout.get("reason")));
             lockouts.add(row);
         }
-        if (!lockouts.isEmpty()) {
-            body.put("재진입 금지", lockouts);
-        }
+        body.put(LOCKOUTS, lockouts.isEmpty() ? NONE : lockouts);
         return Optional.of(source("holdings", view, book, "보유와 스탑", state.lastObservedAt(), "holdings", false, body));
+    }
+
+    /**
+     * 장부에 체결로 적히지 않은 스탑 매도({@link #STOPS}) — '손절 났어?'는 보유 자료만 읽는데, 체결을 적기 전의 스탑은 보유 줄에 스탑까지 여유가 있는 것처럼만
+     * 보입니다(QA-1152). 끝난 것의 범위는 결정 자료와 같습니다({@link #recent}) — 두 자료가 같은 스탑을 두고 엇갈리지 않게. 자료가 길이를 넘으면 뒤의 줄부터
+     * 빠지므로 보유 종목보다 앞에 둡니다.
+     */
+    private void stops(View view, Book book, Map<String, Object> body) {
+        LocalDate since = latest(book).map(l -> l.regular().asOfTradingDate()).orElse(null);
+        // 대기는 상태로 읽습니다 — 최근 주문 수로 자르면 거절된 주문이 쌓인 날 걸려 있는 스탑이 '없음'이 됩니다.
+        List<Order> found = new ArrayList<>(store.ordersByStatus(book.code(), PaperBooks.ORDER_PENDING));
+        boolean waiting = found.stream().anyMatch(PaperAskReader::stopSell);
+        if (since != null) {
+            store.recentOrders(book.code(), ORDERS_BACK).stream().filter(o -> !PaperBooks.ORDER_PENDING.equals(o.status())
+                    && !PaperBooks.ORDER_FILLED.equals(o.status()) && recent(view, o, null, since)).forEach(found::add);
+        }
+        List<Map<String, Object>> rows = found.stream().filter(PaperAskReader::stopSell).map(o -> {
+            Map<String, Object> row = order(view, book, o);
+            stop(book, o, row);
+            row.put("감지한 시각", stamp(o.createdAt()));
+            if (PaperBooks.ORDER_PENDING.equals(o.status())) {
+                row.put("체결을 적는 때", recordedWhen(view, o));
+            }
+            return row;
+        }).toList();
+        body.put(STOPS, !rows.isEmpty() ? rows
+                : NONE + (since == null ? "(정기 결정이 없어 대기만 봄)" : "(끝난 것은 " + since + " 세션부터 봄)"));
+        if (waiting) {
+            body.put("참고(대기 스탑)", "그 종목은 체결을 적을 때까지 '보유 종목'에 남음 — 거기의 스탑까지 여유는 지난 장부 처리 때 값");
+        }
+    }
+
+    private static boolean stopSell(Order o) {
+        return PaperBooks.SOURCE_STOP.equals(o.source()) && PaperBooks.SELL.equals(o.side());
+    }
+
+    /** 대기 스탑의 체결을 장부가 적는 때 — 미국은 시세를 받는 매시, 한국은 겨눈 세션의 밤(장중 감시 스탑만 장중에 먼저 적힐 수 있음, ADR 0045). */
+    private static String recordedWhen(View view, Order o) {
+        if (!view.korea()) {
+            return "다음 장부 처리 때(시세를 한 시간마다 받은 뒤)";
+        }
+        return targetSession(view, o) + " " + KR_LEDGER_TIME + " 뒤 장부 처리 때"
+                + (StopWatch.intradayStop(o) ? "(장중 기록 설정을 켰으면 그보다 먼저 적힐 수 있음)" : "");
     }
 
     // ------------------------------------------------------------------ 조건
@@ -625,6 +684,15 @@ public class PaperAskReader {
     private static Map<String, Object> head(View view, Book book) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("계좌", book.label() + " — " + view.label() + " 모의 매매");
+        return body;
+    }
+
+    /** 주문을 싣는 자료의 머리 — 한국 계좌에 대기 주문이 있으면 {@link #KR_PENDING}을 함께. */
+    private Map<String, Object> orderHead(View view, Book book) {
+        Map<String, Object> body = head(view, book);
+        if (view.korea() && !store.ordersByStatus(book.code(), PaperBooks.ORDER_PENDING).isEmpty()) {
+            body.put("참고", KR_PENDING);
+        }
         return body;
     }
 

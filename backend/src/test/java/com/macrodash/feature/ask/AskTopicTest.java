@@ -67,6 +67,9 @@ class AskTopicTest {
         assertThat(topics("국제유가 어때")).containsExactly(MARKET);
         assertThat(topics("요즘 유가 어때")).containsExactly(MARKET);
         assertThat(topics("스톱까지 얼마나 남았어?")).containsExactly(HOLDINGS);
+        for (String question : List.of("오늘 한국 자동 손절 났어?", "오늘 한국 스탑 걸린 종목 뭐야?", "한국 보유와 스탑까지 거리?", "손절 뒤에 가상전자 언제 다시 살 수 있어?")) {
+            assertThat(topics(question)).as(question + " — 보유 자료만 읽으므로 그날 난 스탑이 거기 있어야 함(QA-1152)").containsExactly(HOLDINGS);
+        }
     }
 
     @Test

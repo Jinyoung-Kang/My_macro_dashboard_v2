@@ -181,7 +181,7 @@ class PaperAskReaderTest {
         assertThat(rows(source, "결정 없이 코드가 낸 주문(스탑 등)")).singleElement()
                 .satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("크기", "3주").containsEntry("상태", "체결")
                         .containsEntry("스탑이 걸린 날", MON.toString()).containsEntry("체결한 날", MON.toString())
-                        .containsEntry("스탑 가격", "$92").containsEntry("스탑이 걸린 가격", "$91.5").doesNotContainKeys("근거", "산 뒤 최고가"));
+                        .containsEntry("스탑 가격", "$92").containsEntry("스탑이 걸린 가격(체결가 아님)", "$91.5").doesNotContainKeys("근거", "산 뒤 최고가"));
         assertThat(source.body().toString()).doesNotContain("오류글표식", "장중 요약", "OLD");
     }
 
@@ -219,7 +219,7 @@ class PaperAskReaderTest {
         List<Map<String, Object>> stops = krStops();
         assertThat(stops).extracting(row -> row.get("종목")).containsExactlyInAnyOrder("가상전자(005930)", "000660", "000270", "105560");
         assertThat(stops).allSatisfy(row -> assertThat(row).containsEntry("스탑이 걸린 날", KR_THU.toString()).containsEntry("산 뒤 최고가", "80,000원")
-                .containsEntry("스탑 가격", "73,600원").containsEntry("스탑이 걸린 가격", "73,000원")
+                .containsEntry("스탑 가격", "73,600원").containsEntry("스탑이 걸린 가격(체결가 아님)", "73,000원")
                 .containsEntry("근거", "밤 잠정 종가 — 다음 거래일 시가(NEXT_OPEN) 매도, 체결 때 금융위 2026-10-29 종가로 다시 판정"));
         assertThat(stops).filteredOn(row -> "가상전자(005930)".equals(row.get("종목"))).singleElement()
                 .satisfies(row -> assertThat(row).containsEntry("체결한 날", fri.toString()).containsEntry("시점", "지정 시각 09:10 KST"));
@@ -331,7 +331,6 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1152 보유: 장중에 걸려 밤 장부를 기다리는 스탑을 보유 종목보다 앞에 싣고, 걸린 가격이 체결가가 아니라는 것과 체결을 적는 때를 밝힌다")
     void waitingStopIsInHoldings() {
         krStopDay();
@@ -354,7 +353,6 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1152 보유: 체결로 적힌 스탑은 재진입 금지 줄에만 있고, 스탑 칸은 체결된 것을 빼고 본 '없음'이라고 적는다")
     void recordedStopIsOnlyInLockouts() {
         Order stop = krStopDay();
@@ -370,7 +368,6 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1152 보유: 만료·취소로 끝난 스탑은 상태에 맞는 이름의 까닭과 함께 결정 자료와 같은 세션까지 싣고, 적히지 않을 체결의 때와 모르는 값은 적지 않는다")
     void closedStopsFollowTheDecisionWindow() {
         Order stop = krStopDay();
@@ -394,7 +391,6 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1152 보유: 스탑이 없으면 두 칸 모두 '없음'이고, 정기 결정이 없는 계좌는 대기만 봤다고 적는다")
     void noStops() {
         assertThat(ask.holdings("US").get(0).body()).containsEntry(STOPS, "없음(정기 결정이 없어 대기만 봄)").containsEntry("재진입 금지", "없음");
@@ -404,7 +400,6 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1152 보유: 미국 스탑은 한 시간마다 적힌다고 밝히고, 관측가로 바로 판 스탑은 재진입 금지 줄에만 있다")
     void usStops() {
         decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE", "{}", null);
@@ -423,7 +418,6 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1152 결정: 취소·만료의 까닭을 '거절 사유'라고 적지 않는다")
     void reasonIsNamedByStatus() {
         long id = decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "OK", "{}", null);
@@ -437,7 +431,6 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1152 한국의 대기 주문은 밤에 체결을 적기 전이라는 한 줄을 결정·장중 판단·대기 주문에 붙인다 — 대기가 없거나 미국이면 붙이지 않는다")
     void koreanPendingOrdersCarryTheLedgerNote() {
         Order stop = krStopDay();
