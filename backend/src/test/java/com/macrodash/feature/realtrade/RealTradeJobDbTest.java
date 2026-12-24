@@ -2124,6 +2124,20 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @DisplayName("QA-1153: 99주가 체결되고 1주만 남아도 '덜 체결 1' — 정수 1주부터 남은 것으로 봄")
+    void qa1153OneShareLeftIsReported() {
+        stopSellsA();
+        tossStopSell("T-1", "PARTIAL_FILLED", "100", "99");
+        preflight("5950000", Map.of(A, new String[]{"1", "50000"}), Map.of());
+        run("11:01:10");
+        run("11:03:10");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + A + " DAY 100");
+        assertUnfilledOnce(901);
+    }
+
+    @Test
     @DisplayName("QA-1153: 스탑의 매도가 창 안에서 취소됐는데 체결 수량을 몰라 시도 2가 나가지 않은 날도 '덜 체결 1'")
     void qa1153StopSellCancelledWithUnknownFill() {
         stopSellsA();
@@ -2202,6 +2216,27 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @DisplayName("QA-1148 대조: 앱에서 정수 보유를 다 팔고 소수 0.5주만 남은 날 — 창이 끝난 뒤 보유를 한 번 보지만 팔 수 있는 정수가 없어 알리지 않음")
+    void qa1148FractionLeftIsQuiet() {
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100.5", "50000"}), Map.of());
+        openAtToss(appSellOfA());
+        run("11:00:10");
+        openAtToss();
+        preflight("6000000", Map.of(A, new String[]{"0.5", "50000"}), Map.of());
+        long before = preflightReads();
+        run("11:03:10");
+        run("11:10");
+        long reads = preflightReads() - before;
+        run("15:19:40");
+
+        assertOrdersUnchanged();
+        assertThat(events("STOP_SELL")).isEmpty();
+        assertSummaryMissed("MIRROR", 0);
+        assertThat(reads).as("보지 않아서 조용한 것이 아니라, 보고 나서 알리지 않음").isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("QA-1148 대조: 묶음의 매도가 창 안에서 체결된 날 — 알림도 요약의 놓침도 없음")
     void qa1148BatchSellFilledIsQuiet() {
         batchSellsTheStoppedHolding();
@@ -2256,6 +2291,47 @@ class RealTradeJobDbTest {
         assertThat(preflightReads()).as("덜 체결된 주문이 없으면 읽지 않음").isEqualTo(before);
         assertOrdersUnchanged("SELL " + A + " DAY 100");
         assertStopTotals(1, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1153 대조: 스탑이 아닌 장중 매도는 창이 끝나도록 체결되지 않아도 스탑 매도로 알리지 않음 — 보유도 더 읽지 않고, 장중 창 요약이 접수 1·체결 0으로 적음")
+    void qa1153OrdinarySellIsNotAStop() {
+        heldStopDay();
+        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(due(901, 901, "SELL", "AT_MINUTE", kst("2026-11-06T11:00"), true)));
+        when(paper.weightAfter(eq(BOOK), eq(901L), any())).thenReturn(Optional.of(new WeightAfter(901, A, "SELL", 0.0, 1e7, true,
+                List.of(901L), List.of())));
+        run("11:00:10");
+        tossStopSell("T-1", "PENDING", "100", "0");
+        run("11:02:50");
+        long before = preflightReads();
+        run("11:03:10");
+        run("11:10");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + A + " DAY 100");
+        assertThat(events("STOP_SELL")).isEmpty();
+        assertThat(preflightReads()).isEqualTo(before);
+        assertThat(mirrorSummary()).singleElement().satisfies(e -> {
+            assertThat(e.detail().path("accepted").asInt()).isEqualTo(1);
+            assertThat(e.detail().path("filled").asInt()).isZero();
+        });
+    }
+
+    @Test
+    @DisplayName("QA-1153 대조: 토스가 스탑의 매도를 거절한 날 — 이미 '막힘 1'로 알렸으므로 창이 끝난 뒤 보유가 남아 있어도 덜 체결로 또 세지 않고 보유도 더 읽지 않음")
+    void qa1153RefusedStopIsOnlyBlocked() {
+        heldStopDay();
+        when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.REJECTED, null, "synthetic-refused", 422));
+        run("11:00:10");
+        run("11:02:50");
+        long before = preflightReads();
+        run("11:03:10");
+        run("11:10");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + A + " DAY 100");
+        assertThat(preflightReads()).isEqualTo(before);
+        assertStopTotals(0, 1, 0, 0);
     }
 
     @Test
