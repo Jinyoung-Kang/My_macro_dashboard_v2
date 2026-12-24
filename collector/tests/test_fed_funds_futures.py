@@ -19,6 +19,7 @@ from app.tasks import fed_funds_futures as task_module
 
 NEW_YORK = ZoneInfo("America/New_York")
 MONDAY = date(2026, 12, 21)
+TUESDAY = date(2026, 12, 22)          # 월요일 세션을 묻는 날
 
 
 def _ny(day: date, hour: int, minute: int = 15) -> datetime:
@@ -70,11 +71,10 @@ def test_종목은_세션의_달부터_13개월이고_월_글자와_연도가_�
     ]
 
 
-def test_12월_31일_세션의_첫_달은_KST로_해가_넘어가도_12월(monkeypatch):
-    # 뉴욕 12-31 18:15 = KST 01-01 08:15 — 첫 달을 KST나 UTC 날짜로 정하면 1월물부터 받게 됩니다.
+def test_12월_31일_세션의_첫_달은_해가_넘어간_날에_물어도_12월(monkeypatch):
+    # 묻는 때는 뉴욕 01-01 05:15(휴장일) — 첫 달을 오늘 날짜(뉴욕이든 KST든)로 정하면 1월물부터 받게 됩니다.
     session = date(2026, 12, 31)
-    now = _ny(session, 18).astimezone(ZoneInfo("Asia/Seoul"))
-    assert now.date() == date(2027, 1, 1)
+    now = _ny(date(2027, 1, 1), 5).astimezone(ZoneInfo("Asia/Seoul"))
     world = World(monkeypatch, now, _frames(session, {"2026-12-31": 98.9}))
 
     tasks.task_fed_funds_futures()
@@ -85,13 +85,14 @@ def test_12월_31일_세션의_첫_달은_KST로_해가_넘어가도_12월(monke
 
 
 # ------------------------------------------------------------------ 때
-@pytest.mark.parametrize("now", [
-    _ny(MONDAY, 18), _ny(MONDAY, 19), _ny(MONDAY, 19, 59), _ny(date(2026, 12, 22), 5),
-    _ny(date(2026, 12, 19), 5),        # 금요일 세션의 다음 달력일 = 토요일
-    _ny(date(2026, 7, 1), 18),         # 서머타임
+@pytest.mark.parametrize("now, session", [
+    (_ny(TUESDAY, 5, 0), MONDAY), (_ny(TUESDAY, 5), MONDAY),
+    (_ny(TUESDAY, 6), MONDAY), (_ny(TUESDAY, 6, 59), MONDAY),        # 5시에 받지 못했거나 그 회차가 6시까지 밀림
+    (_ny(date(2026, 12, 19), 5), date(2026, 12, 18)),                # 금요일 세션의 다음 달력일 = 토요일
+    (_ny(date(2026, 12, 25), 5), date(2026, 12, 24)),                # 조기 폐장일 세션 — 다음 날이 휴장일이어도 물음
+    (_ny(date(2026, 7, 2), 5), date(2026, 7, 1)),                    # 서머타임
 ])
-def test_세션날_18시_19시와_다음_달력일_5시에만_묻는다(monkeypatch, now):
-    session = task_module.uscalendar.last_finished_session(now)
+def test_세션_다음_달력일_5시와_6시에_묻는다(monkeypatch, now, session):
     world = World(monkeypatch, now, _frames(session, {session.isoformat(): 98.9}))
     tasks.task_fed_funds_futures()
     assert len(world.asked) == 1 and list(world.saved) == [catalog.SNAP_FED_FUNDS_FUTURES]
@@ -99,11 +100,10 @@ def test_세션날_18시_19시와_다음_달력일_5시에만_묻는다(monkeypa
 
 
 @pytest.mark.parametrize("now", [
-    _ny(MONDAY, 17),
-    _ny(MONDAY, 20, 2),                # 19시 회차가 밀려 20시에 돎 — Yahoo의 끝 봉이 하루 뒤로 가는 때
-    _ny(MONDAY, 21), _ny(date(2026, 12, 22), 4), _ny(date(2026, 12, 22), 6),
+    _ny(MONDAY, 17), _ny(MONDAY, 18), _ny(MONDAY, 19), _ny(MONDAY, 21),     # 세션 날 저녁 — 종가가 아직 바뀜(QA-1154)
+    _ny(TUESDAY, 4, 59), _ny(TUESDAY, 7, 0),                                # 묻는 두 시각의 앞뒤
     _ny(date(2026, 12, 19), 18), _ny(date(2026, 12, 20), 5), _ny(date(2026, 12, 20), 18), _ny(MONDAY, 5),   # 주말과 월요일 새벽
-    _ny(date(2026, 12, 25), 18), _ny(date(2026, 12, 28), 5),                                                # 성탄절과 연휴 뒤
+    _ny(date(2026, 12, 25), 18), _ny(date(2026, 12, 26), 5), _ny(date(2026, 12, 28), 5),                    # 성탄절과 연휴 뒤
 ])
 def test_그_밖의_시각과_주말_휴장일은_한_번도_묻지_않고_정상으로_끝난다(monkeypatch, now):
     session = task_module.uscalendar.last_finished_session(now).isoformat()
@@ -113,14 +113,13 @@ def test_그_밖의_시각과_주말_휴장일은_한_번도_묻지_않고_정�
     assert (world.asked, world.fred_asked, world.saved) == ([], [], {})
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1154 — 세션 날 저녁에 받은 값이 그 뒤에 바뀌어도 그대로 남음")
 def test_QA_1154_저녁과_다음_날_새벽의_종가가_다르면_새벽_값이_남는다(monkeypatch):
     """
     Yahoo가 세션 날 저녁에 주는 종가는 그 뒤에도 바뀝니다(운영 12-23 세션: 18시 회차의 값이 다음 날 아침에 13개 달 가운데 9개 달에서 달랐음).
     한 세션은 한 번만 저장하므로, 저녁에 받으면 바뀌기 전의 값이 다음 세션까지 화면에 남습니다.
     """
     saved = {"session": "2026-12-18"}
-    for now, price in ((_ny(MONDAY, 18), 98.905), (_ny(MONDAY, 19), 98.905), (_ny(date(2026, 12, 22), 5), 98.9)):
+    for now, price in ((_ny(MONDAY, 18), 98.905), (_ny(MONDAY, 19), 98.905), (_ny(TUESDAY, 5), 98.9)):
         world = World(monkeypatch, now, _frames(MONDAY, {"2026-12-21": price}), stored=saved)
         try:
             tasks.task_fed_funds_futures()
@@ -133,10 +132,21 @@ def test_QA_1154_저녁과_다음_날_새벽의_종가가_다르면_새벽_값�
 
 @pytest.mark.parametrize("stored", ["2026-12-21", "2026-12-22"])
 def test_이미_받은_세션이나_더_새로운_저장본이면_묻지도_덮지도_않는다(monkeypatch, stored):
-    world = World(monkeypatch, _ny(MONDAY, 18), _frames(MONDAY, {"2026-12-21": 98.9}), stored={"session": stored})
+    world = World(monkeypatch, _ny(TUESDAY, 6), _frames(MONDAY, {"2026-12-21": 98.9}), stored={"session": stored})
     with pytest.raises(tasks.Idle, match="이미 받음"):
         tasks.task_fed_funds_futures()
     assert (world.asked, world.saved) == ([], {})
+
+
+def test_5시에_받지_못한_세션은_6시에_한_번_더_묻는다(monkeypatch):
+    world = World(monkeypatch, _ny(TUESDAY, 5), {}, stored={"session": "2026-12-18"}, error="시험 사유")
+    with pytest.raises(tasks.EmptyResult):
+        tasks.task_fed_funds_futures()
+    assert len(world.asked) == 1 and world.saved == {}
+
+    world = World(monkeypatch, _ny(TUESDAY, 6), _frames(MONDAY, {"2026-12-21": 98.9}), stored={"session": "2026-12-18"})
+    tasks.task_fed_funds_futures()
+    assert world.saved[catalog.SNAP_FED_FUNDS_FUTURES]["session"] == "2026-12-21"
 
 
 def test_할_일_없는_회차는_실행_기록에_정상으로_남는다(monkeypatch):
@@ -151,7 +161,7 @@ def test_할_일_없는_회차는_실행_기록에_정상으로_남는다(monkey
 # ------------------------------------------------------------------ 저장
 def test_저장본의_모양과_계산(monkeypatch):
     bars = {"2026-12-14": 98.8125, "2026-12-18": 98.85, "2026-12-21": 98.86000061035156, "2026-12-22": 50.0}
-    world = World(monkeypatch, _ny(MONDAY, 18), _frames(MONDAY, bars), stored={"session": "2026-12-18"})
+    world = World(monkeypatch, _ny(TUESDAY, 5), _frames(MONDAY, bars), stored={"session": "2026-12-18"})
 
     detail = tasks.task_fed_funds_futures()
 
@@ -163,7 +173,7 @@ def test_저장본의_모양과_계산(monkeypatch):
         "contract": 1, "source": "Yahoo Finance", "session": "2026-12-21",
         "policy": {"targetLow": 1.0, "targetHigh": 1.25, "targetAsOf": "2026-12-21", "effr": 1.14, "effrAsOf": "2026-12-18"},
     }
-    # 12-22 봉(18시에 열린 다음 세션 — 끝나지 않은 날)은 쓰지 않고, 일주일 전은 5거래일 앞(12-14) 종가입니다.
+    # 12-22 봉(전날 18시에 열린 다음 세션 — 끝나지 않은 날)은 쓰지 않고, 일주일 전은 5거래일 앞(12-14) 종가입니다.
     assert saved["months"][0] == {"month": "2026-12", "symbol": "ZQZ26.CBT", "price": 98.86, "impliedRate": 1.14,
                                   "impliedRateWeekAgo": 1.188, "meetings": ["2026-12-09"]}
     assert len(saved["months"]) == 13
@@ -182,7 +192,7 @@ def test_일주일_전은_휴장일을_건너뛴_5거래일_앞이고_그날_봉
 def test_세션의_봉이_있는_종목이_10개면_저장하고_없는_달은_모름으로_둔다(monkeypatch):
     frames = _frames(MONDAY, {"2026-12-18": 98.8})
     frames.update(_frames(MONDAY, {"2026-12-18": 98.8, "2026-12-21": 98.9}, count=10))
-    world = World(monkeypatch, _ny(MONDAY, 18), frames)
+    world = World(monkeypatch, _ny(TUESDAY, 5), frames)
     tasks.task_fed_funds_futures()
     rows = world.saved[catalog.SNAP_FED_FUNDS_FUTURES]["months"]
     assert [row["price"] for row in rows] == [98.9] * 10 + [None] * 3, "앞 세션의 종가로 채우지 않음"
@@ -193,7 +203,7 @@ def test_세션의_봉이_있는_종목이_9개면_저장하지_않는다(monkey
     # 끝 봉이 하루 뒤로 간 응답(QA-1054)이 이 모양입니다 — 앞 세션의 봉은 13개 모두 있습니다.
     frames = _frames(MONDAY, {"2026-12-18": 98.8})
     frames.update(_frames(MONDAY, {"2026-12-18": 98.8, "2026-12-21": 98.9}, count=9))
-    world = World(monkeypatch, _ny(MONDAY, 19), frames, stored={"session": "2026-12-18"}, error="시험 사유")
+    world = World(monkeypatch, _ny(TUESDAY, 6), frames, stored={"session": "2026-12-18"}, error="시험 사유")
     with pytest.raises(tasks.EmptyResult, match=r"9/13개.*저장본 세션 2026-12-18 / 기다리는 세션 2026-12-21.*시험 사유") as raised:
         tasks.task_fed_funds_futures()
     assert not isinstance(raised.value, tasks.Idle), "물었는데 받지 못한 회차는 실패로 적음"
@@ -219,7 +229,7 @@ def test_회의가_없는_달은_빈_목록이고_상수가_덮지_않는_달은
 # ------------------------------------------------------------------ FRED
 def test_FRED를_받지_못한_칸만_모름이고_선물은_저장한다(monkeypatch):
     fred = {"DFEDTARL": [{"date": "2026-12-20", "value": 1.0}, {"date": "2026-12-21", "value": 1.0}]}
-    world = World(monkeypatch, _ny(MONDAY, 18), _frames(MONDAY, {"2026-12-21": 98.9}), fred=fred)
+    world = World(monkeypatch, _ny(TUESDAY, 5), _frames(MONDAY, {"2026-12-21": 98.9}), fred=fred)
     detail = tasks.task_fed_funds_futures()
     saved = world.saved[catalog.SNAP_FED_FUNDS_FUTURES]
     assert saved["policy"] == {"targetLow": 1.0, "targetHigh": None, "targetAsOf": "2026-12-21", "effr": None, "effrAsOf": None}
