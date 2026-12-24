@@ -65,6 +65,7 @@ class FrameGraphServiceTest {
         assertThat(current().get("rev")).isEqualTo(0);
         assertThat(((JsonNode) current().get("body")).get("nodes")).isEmpty();
         assertThat(current().get("mapRendered")).isEqualTo("");
+        assertThat((List<?>) view.get("unreachableNodes")).as("빈 그래프는 모든 규칙이 늘 전문").isEmpty();
         assertThat((List<?>) view.get("textRefs")).hasSize(5);
         assertThat((Map<?, ?>) view.get("usage")).isEmpty();
         assertThat(graphs.revs).hasSize(1);
@@ -232,6 +233,7 @@ class FrameGraphServiceTest {
         assertThat(preview).extracting(r -> r.get("book") + " " + r.get("call") + " " + r.get("freeTiming"))
                 .containsExactly("claude DECISION false", "claude2 DECISION false", "kr_claude DECISION true", "kr_claude INTRADAY true",
                         "kr_claude2 DECISION false");
+        assertThat(service.view().get("unreachableNodes")).as("예산 0으로 잘린 E6-R1도, 결정 호출에만 싣는 E1-R4도 닿을 길은 있음").isEqualTo(List.of());
         Map<String, Object> decision = preview.get(2);
         Map<String, Object> intraday = preview.get(3);
         assertThat(decision).containsEntry("core", 5).containsEntry("linked", 0).containsEntry("cut", 1).containsEntry("stubs", 1)
@@ -322,7 +324,6 @@ class FrameGraphServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1134 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1134: 조건부로 내린 규칙을 번호로 부르던 문장이 프레임 판이 올라 사라지면 그 번호가 unreachableNodes에 나온다 — 그래프 판은 그대로라 "
             + "저장 검사도 지워진 노드 정리도 이 변화를 보지 않는다")
     void aRuleWhoseOnlyMentionIsGoneIsReportedAsUnreachable() {
@@ -340,7 +341,6 @@ class FrameGraphServiceTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1134 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1134: 조건부로 내린 두 규칙을 서로만 이으면 저장 검사는 지나지만(들어오는 링크가 있음) 어느 호출에도 전문으로 실리지 않는다 — 둘 다 unreachableNodes에 "
             + "본문 순서로 나온다")
     void twoLoweredRulesLinkedOnlyToEachOtherAreReportedAsUnreachable() {
@@ -365,6 +365,7 @@ class FrameGraphServiceTest {
         assertThat(view.get("graphReady")).isEqualTo(false);
         assertThat(view.get("current")).isNull();
         assertThat((List<?>) view.get("unmappedNodes")).as("그래프 판이 없으면 어긋남도 세지 않음").isEmpty();
+        assertThat((List<?>) view.get("unreachableNodes")).as("그래프 판이 없으면 모두 전체 로드").isEmpty();
         assertThat(service.save(FrameGraphTest.graph(), "고침", 0, null)).containsEntry("ok", false).containsEntry("graphReady", false);
         ObjectNode next = FrameGraphTest.frame().put("status", "USER");
         assertThat(framework.save(next, "그대로 다시 저장", framework.current().version()).get("ok")).isEqualTo(true);

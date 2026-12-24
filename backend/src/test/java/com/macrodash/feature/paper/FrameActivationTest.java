@@ -470,6 +470,85 @@ class FrameActivationTest {
         assertThat(checked).isEqualTo(2 * 40 * 2 * 2 * 3);
     }
 
+    // ------------------------------------------------------------------ 닿지 않는 규칙(QA-1134)
+    @Test
+    @DisplayName("QA-1134: 어느 호출에도 전문으로 실리지 않는 규칙 — 조건은 모두 켜진 것으로 보고(조건이 있는 규칙과 거기서 한 단계 닿는 규칙은 넣지 않음), "
+            + "두 단계째 규칙과 닿을 길이 없는 규칙만 본문 순서로 낸다. 그래프가 없거나 비었으면 빈 목록")
+    void unreachableTurnsEveryConditionOn() {
+        JsonNode frame = FrameGraphTest.frame();
+        assertThat(FrameActivation.unreachable(frame, null)).isEmpty();
+        assertThat(FrameActivation.unreachable(frame, bare())).isEmpty();
+
+        ObjectNode graph = bare();
+        put(graph, "E1-R4", "ON_TRIGGER");
+        put(graph, "E1-R3", "ON_TRIGGER", node -> ((ArrayNode) node.get("appliesWhen")).add("SYNTH_CODE"));
+        assertThat(FrameActivation.unreachable(frame, graph)).as("E1-R3은 조건이 켜지면 실림").containsExactly("E1-R4");
+        link(graph, "E1-R3", "E1-R4", "SUPPORTS", null);
+        assertThat(FrameActivation.unreachable(frame, graph)).as("근거 링크는 따라가지 않음").containsExactly("E1-R4");
+        link(graph, "E1-R3", "E1-R4", "PREMISE", null);
+        assertThat(FrameActivation.unreachable(frame, graph)).as("조건이 켜진 호출에서 E1-R3의 전제로 실림").isEmpty();
+
+        ObjectNode steps = bare();
+        put(steps, "E1-R2", "ON_TRIGGER");                     // E6-R2(CORE)의 문장이 번호로 적음 → 연결로 실림
+        put(steps, "E6-R1", "ON_TRIGGER");                     // E1-R2의 문장에서만 닿음 → 두 단계째
+        assertThat(FrameActivation.unreachable(frame, steps)).containsExactly("E6-R1");
+    }
+
+    @Test
+    @DisplayName("QA-1134: 범위 — 한 시장·한 호출 종류에만 싣는 규칙은 닿는 규칙이고, 부르는 쪽과 불리는 쪽의 범위가 겹치지 않거나 복기·브리핑에만 싣게 한 "
+            + "규칙은 지도 모드에서 전문이 될 수 없어 낸다(제목만 실려도 낸다)")
+    void unreachableNeedsTheSourceInTheSameCall() {
+        JsonNode frame = FrameGraphTest.frame();
+        ObjectNode graph = bare();
+        put(graph, "E1-R3", "CORE", node -> scope(node, List.of("KR"), List.of("DECISION")));
+        put(graph, "E1-R4", "ON_TRIGGER", node -> scope(node, List.of("KR"), FrameGraph.CALLS));
+        link(graph, "E1-R3", "E1-R4", "PREMISE", null);
+        assertThat(FrameActivation.unreachable(frame, graph)).as("한국 결정에서 둘 다 실림").isEmpty();
+
+        ObjectNode apart = bare();
+        put(apart, "E1-R3", "CORE", node -> scope(node, List.of("US"), FrameGraph.CALLS));
+        put(apart, "E1-R4", "ON_TRIGGER", node -> scope(node, List.of("KR"), FrameGraph.CALLS));
+        link(apart, "E1-R3", "E1-R4", "PREMISE", null);
+        put(apart, "E6-R2", "CORE", node -> scope(node, FrameGraph.MARKETS, List.of("REVIEW", "BRIEFING")));
+        assertThat(kr(apart, FrameActivation.CALL_DECISION, 8_000).stubs()).as("E1-R2의 문장이 적어 제목만 실림").containsExactly("E6-R2");
+        assertThat(FrameActivation.unreachable(frame, apart)).containsExactly("E1-R4", "E6-R2");
+    }
+
+    @Test
+    @DisplayName("QA-1134: 무작위 그래프에서도 실제로 보낼 글과 어긋나지 않는다 — 낸 규칙은 어떤 시장·호출 종류·예산·조건의 글에도 전문이 없고, 내지 않은 규칙은 "
+            + "예산이 넉넉하고 조건이 켜진 글 가운데 하나에는 전문이 있다")
+    void unreachableAgreesWithTheRenderedText() {
+        Random random = new Random(20261224);
+        int listed = 0;
+        for (JsonNode frame : List.of(FrameGraphTest.frame(), FrameworkService.interimBody(MAPPER))) {
+            for (int i = 0; i < 40; i++) {
+                ObjectNode graph = randomGraph(frame, random);
+                Set<String> ever = new LinkedHashSet<>();
+                Set<String> atBest = new LinkedHashSet<>();
+                for (String market : FrameGraph.MARKETS) {
+                    for (String call : List.of(FrameActivation.CALL_DECISION, FrameActivation.CALL_INTRADAY)) {
+                        for (int budget : new int[] {0, 60, 1_000_000}) {
+                            for (Set<String> triggers : List.of(Set.<String>of(), Set.of("SYNTH_CODE"))) {
+                                Set<String> full = parse(render(frame, graph, market, call, budget, triggers, null).text()).full();
+                                ever.addAll(full);
+                                if (budget == 1_000_000 && !triggers.isEmpty()) {
+                                    atBest.addAll(full);
+                                }
+                            }
+                        }
+                    }
+                }
+                List<String> unreachable = FrameActivation.unreachable(frame, graph);
+                List<String> expected = new ArrayList<>(FrameGraph.sentences(frame).keySet());
+                expected.removeAll(atBest);
+                assertThat(unreachable).as("그래프 " + i).isEqualTo(expected);
+                assertThat(java.util.Collections.disjoint(ever, unreachable)).as("그래프 " + i + " — 낸 규칙은 한 번도 전문이 아님").isTrue();
+                listed += unreachable.size();
+            }
+        }
+        assertThat(listed).as("낸 규칙이 있는 그래프가 섞여 있어야 뜻이 있음").isPositive();
+    }
+
     /** 검사를 거치지 않은 무작위 그래프 — 렌더링은 저장 검사가 막는 모양(닿지 못하는 ON_TRIGGER, 순환)도 견뎌야 합니다. */
     private static ObjectNode randomGraph(JsonNode frame, Random random) {
         List<String> ids = new ArrayList<>(FrameGraph.sentences(frame).keySet());

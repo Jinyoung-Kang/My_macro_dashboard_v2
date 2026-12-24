@@ -18,6 +18,7 @@ import {
   type FrameGraphNodeView,
   frameGraphOutline,
   frameGraphRevRows,
+  frameGraphUnreachable,
 } from "@/lib/paperFrameGraph";
 import type { PaperFrameGraphResponse, PaperFrameGraphSaveResult } from "@/lib/types/paper";
 
@@ -39,6 +40,7 @@ const COUNT = (value: number) => value.toLocaleString("ko-KR");
  * 저장은 '그 계좌의 입력이 바뀜'을 확인받습니다(서버의 boundaryAck).
  * 어긋남 줄(2026-12-14): 그래프는 프레임 판이 올라 원칙·규칙이 더해져도 따라가지 않으므로, 노드 없는 번호가 있으면 '프레임 v N · 그래프 기준 판 M —
  * 노드 없는 규칙 K개(번호들)'를 요약 아래에 보입니다(없으면 아무것도 없음 — 안내일 뿐 저장을 막지 않음).
+ * 닿지 않는 규칙 줄(2026-12-24, QA-1134): 지도 모드의 어느 호출에도 전문으로 실리지 않는 규칙이 있으면 따로 한 줄 — 노드는 다 있어도 생기는 일이라 어긋남 줄과 합치지 않습니다.
  */
 export function FrameGraphCard({
   graph,
@@ -88,6 +90,7 @@ function Body({
   // 옛 주석은 그 칸이 없는 응답(옛 백엔드)에서만 — 판이 달라도 노드는 다 있을 수 있고(문장만 고친 판), 판이 같아도 빠진 노드가 있을 수 있습니다.
   const drift = frameGraphDrift({ frameVersion: data.frameVersion, baseVersion: current?.baseVersion, unmappedNodes: data.unmappedNodes, graphEmpty: outline.empty });
   const behind = !Array.isArray(data.unmappedNodes) && current !== null && typeof data.frameVersion === "number" && current.baseVersion !== data.frameVersion;
+  const unreachable = frameGraphUnreachable(data.unreachableNodes);
   const report = frameActivationReport(data.activation);
   const mapping = data.boundaryAckRequired === true;
   const summary: PropertyItem[] = [
@@ -118,6 +121,7 @@ function Body({
     <div className="space-y-3">
       <PropertyList items={summary} dense />
       {drift ? <Callout tone="warn" title={drift.text}>{drift.note}</Callout> : null}
+      {unreachable ? <Callout tone="warn" title={unreachable.text}>{unreachable.note}</Callout> : null}
       {mapping ? (
         <Callout tone="warn">
           지도 모드로 보내는 계좌가 있습니다 — 그래프를 저장하면 그 계좌가 읽는 글이 다음 호출부터 바뀝니다(실험 조건의 경계). 프레임 판 번호는 그대로입니다.

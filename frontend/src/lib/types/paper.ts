@@ -1970,6 +1970,11 @@ export interface PaperFrameGraphResponse {
    * 카드가 이 어긋남을 한 줄로 알립니다. 노드 없는 번호는 늘 전문으로 읽혀 보내는 글은 같습니다. 옛 백엔드는 보내지 않습니다.
    */
   unmappedNodes?: string[];
+  /**
+   * 지도 모드의 어느 호출(두 시장 × 결정·장중 판단)에도 전문으로 실리지 않는 규칙 — 조건이 모두 켜지고 예산이 넉넉해도 그런 것만(본문 순서, 원칙 제외).
+   * 전체 로드로 보내는 호출에는 그대로 실립니다. 옛 백엔드는 보내지 않습니다.
+   */
+  unreachableNodes?: string[];
   revs?: { rev: number; baseVersion: number; mapTokensEst: number; changelog: string; sourceProposalId: number | null; createdAtKst: string | null }[];
   usage?: Record<string, PaperFrameNodeUsage>;
   textRefs?: { from: string; to: string }[];

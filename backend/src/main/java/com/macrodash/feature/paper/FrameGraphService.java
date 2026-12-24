@@ -79,8 +79,12 @@ public class FrameGraphService {
      * 그래프는 프레임 판이 올라도 따라가지 않아, 화면이 '프레임 v N · 그래프 기준 판 M — 노드 없는 규칙 K개'를 알리는 데 씁니다(읽기만 — 어떤 호출도
      * 바꾸지 않음). 그래프 판이 없으면(V48 전) 빈 목록입니다.
      *
+     * <p>{@code unreachableNodes}는 지도 모드의 어느 호출(두 시장 × 결정·장중 판단)에도 전문으로 실리지 않는 규칙입니다 — 조건이 모두 켜지고 예산이
+     * 넉넉해도({@link FrameActivation#unreachable} — 본문 순서, 원칙 제외). 저장 검사는 들어오는 링크·참조가 있는지만 보고 그 출발이 실리는지는
+     * 보지 않아 이런 그래프가 저장될 수 있고, 프레임 글이 바뀌면 저장 없이도 생기므로 읽을 때마다 셉니다. 그래프 판이 없거나 빈 그래프면 빈 목록입니다.
+     *
      * @return {@code {available, graphReady, frameVersion, current:{rev, baseVersion, body, bodyHash, mapRendered, mapTokensEst, changelog,
-     *         createdAtKst}, unmappedNodes:[번호], revs:[…], usage:{노드: {loadedDecisions, citedDecisions, lastCitedOn}}, textRefs:[{from, to}]}}
+     *         createdAtKst}, unmappedNodes:[번호], unreachableNodes:[번호], revs:[…], usage:{노드: {loadedDecisions, citedDecisions, lastCitedOn}}, textRefs:[{from, to}]}}
      */
     public Map<String, Object> view() {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -95,6 +99,7 @@ public class FrameGraphService {
         Optional<FrameGraphStore.Rev> rev = current();
         out.put("current", rev.map(FrameGraphService::revView).orElse(null));
         out.put("unmappedNodes", rev.map(r -> FrameGraph.unmapped(r.body(), frame.body())).orElse(List.of()));
+        out.put("unreachableNodes", rev.map(r -> FrameActivation.unreachable(frame.body(), r.body())).orElse(List.of()));
         List<Map<String, Object>> revs = new ArrayList<>();
         for (Map<String, Object> row : graphs.revSummaries(50)) {
             Map<String, Object> copy = new LinkedHashMap<>(row);

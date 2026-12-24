@@ -2,6 +2,7 @@
  * 프레임 그래프 카드의 어긋남 줄(2026-12-14) — 그래프는 프레임 판이 올라 원칙·규칙이 더해져도 따라가지 않습니다(지워진 것만 서버가 뺌). 12-14에 제안 승인으로
  * 프레임 v22(E6-R33)가 생겼는데 그래프는 기준 판 21 그대로였고 화면에는 판 번호만 견주는 작은 주석뿐이라 세션이 서버를 읽다가 찾았습니다.
  * 서버가 '본문에는 있는데 그래프에 노드가 없는 번호'(unmappedNodes)를 보내면 카드가 한 줄로 알리고, 0개·빈 그래프·칸 없는 응답에서는 그리지 않습니다.
+ * 닿지 않는 규칙 줄(QA-1134): 지도 모드의 어느 호출에도 전문으로 실리지 않는 규칙(unreachableNodes)은 노드가 다 있어도 생기므로 따로 한 줄로 알립니다.
  * 읽기 전용 안내입니다(편집·저장 단추는 그대로). 값은 모두 합성 값입니다.
  */
 import { cleanup, render, screen } from "@testing-library/react";
@@ -74,5 +75,31 @@ describe("프레임 그래프 카드 — 어긋남 줄", () => {
     show(graph());
     expect(screen.queryByText(/노드 없는/)).toBeNull();
     expect(screen.getByText(OLD_NOTE)).toBeTruthy();
+  });
+});
+
+describe("프레임 그래프 카드 — 닿지 않는 규칙 줄(QA-1134)", () => {
+  const LINE = "지도 모드의 결정·장중 판단 어디에도 전문으로 실리지 않는 규칙 2개(E1-R3 · E1-R4)";
+
+  it("노드가 다 있어 어긋남 줄이 없어도 따로 한 줄로 보이고, 편집 단추는 그대로다", () => {
+    show(graph({ unmappedNodes: [], unreachableNodes: ["E1-R3", "E1-R4"] }));
+    expect(screen.getByText(LINE)).toBeTruthy();
+    expect(screen.queryByText(/노드 없는/)).toBeNull();
+    expect((screen.getByRole("button", { name: "그래프 편집 시작(JSON)" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("어긋남 줄과 함께 있으면 두 줄이 따로 보인다", () => {
+    show(graph({ unmappedNodes: ["E6-R33"], unreachableNodes: ["E1-R3", "E1-R4"] }));
+    expect(screen.getByText("프레임 v22 · 그래프 기준 판 21 — 노드 없는 규칙 1개(E6-R33)")).toBeTruthy();
+    expect(screen.getByText(LINE)).toBeTruthy();
+  });
+
+  it("0개이거나 칸이 없는 응답(옛 백엔드)이면 아무것도 보이지 않는다", () => {
+    show(graph({ unmappedNodes: [], unreachableNodes: [] }));
+    expect(screen.queryByText(/전문으로 실리지 않는 규칙/)).toBeNull();
+    cleanup();
+    show(graph({ unmappedNodes: [] }));
+    expect(screen.queryByText(/전문으로 실리지 않는 규칙/)).toBeNull();
+    expect(screen.getByText("rev 4(프레임 v21 기준)")).toBeTruthy();
   });
 });

@@ -393,6 +393,39 @@ final class FrameActivation {
                 FrameworkService.tokensEst(text));
     }
 
+    /** 지도 모드로 보낼 수 있는 호출 종류 — 주간 복기·브리핑은 스위치가 어느 값이어도 전체 로드입니다(ADR 0057 결정 8). */
+    private static final List<String> MAP_CALLS = List.of(CALL_DECISION, CALL_INTRADAY);
+
+    /**
+     * 지도 모드의 어느 호출에도 전문으로 실리지 않는 규칙(본문 순서) — 두 시장 × 결정·장중 판단마다 그래프에 적힌 조건을 모두 켜고 예산 없이
+     * {@link #render}를 불러, 한 번도 전문({@link Rendered#full})이 아닌 번호만 남깁니다. 판정을 따로 만들지 않아 실제로 실리는 것과 어긋나지 않습니다.
+     * 예산을 늘리면 전문이 줄지 않고 예산이 넉넉하면 조건을 더 켜도 줄지 않으므로, 여기 나온 번호는 어떤 조건·예산에서도 전문이 아닙니다.
+     *
+     * <p>원칙은 늘 전문이라 넣지 않고, 예산 때문에 잘리는 규칙도 넣지 않습니다. 설정·계좌·스위치와 무관한 그래프의 성질입니다 — 전체 로드로 보내는
+     * 호출에는 이 규칙들도 그대로 실립니다. 저장 검사({@link FrameGraph#check})는 들어오는 링크·참조가 있는지만 보고 그 출발이 실리는지는 보지 않으며,
+     * 프레임 글이 바뀌어 부르던 번호가 사라져도 다시 돌지 않습니다(QA-1134).
+     *
+     * @param graph 그래프 문서(null이면 빈 문서 — 모든 규칙이 전문이라 빈 목록)
+     */
+    static List<String> unreachable(JsonNode frameBody, JsonNode graph) {
+        Set<String> left = new LinkedHashSet<>(FrameGraph.sentences(frameBody).keySet());
+        left.removeIf(id -> id.startsWith("P"));
+        Set<String> conditions = new LinkedHashSet<>();
+        for (JsonNode node : Json.array(graph, "nodes")) {
+            conditions.addAll(strings(node, "appliesWhen", List.of()));
+        }
+        for (String market : FrameGraph.MARKETS) {
+            for (String call : MAP_CALLS) {
+                if (left.isEmpty()) {
+                    return List.of();                         // 모두 한 번은 실림(내린 규칙이 없는 그래프는 첫 호출에서 끝남)
+                }
+                // 꼬리(하드 규칙·고정 문단)는 그루터기에만 영향을 주므로 비워 둡니다.
+                left.removeIf(render(new Input(frameBody, 0, graph, market, call, List.of(), "", null, conditions, Integer.MAX_VALUE))::full);
+            }
+        }
+        return List.copyOf(left);
+    }
+
     private static void reach(String target, int rank, Set<String> waiting, Set<String> outOfScope, Map<String, Integer> best,
                               Set<String> reachedOutOfScope) {
         if (outOfScope.contains(target)) {

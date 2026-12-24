@@ -7,6 +7,7 @@ import {
   frameGraphDrift,
   frameGraphOutline,
   frameGraphRevRows,
+  frameGraphUnreachable,
 } from "@/lib/paperFrameGraph";
 
 describe("프레임 그래프 — 인용 카드의 줄", () => {
@@ -278,5 +279,31 @@ describe("프레임 그래프 — 어긋남 줄(노드 없는 번호)", () => {
       .toBe("프레임 v22 · 그래프 기준 판 22 — 노드 없는 규칙 1개(E2-R5)");
     expect(frameGraphDrift({ frameVersion: undefined, baseVersion: null, graphEmpty: false, unmappedNodes: ["E2-R5", 7, null] })?.text)
       .toBe("노드 없는 규칙 1개(E2-R5)");
+  });
+});
+
+describe("프레임 그래프 — 닿지 않는 규칙 줄(QA-1134)", () => {
+  it("지도 모드의 어느 호출에도 전문이 없는 규칙이 있으면 개수와 번호를 한 줄로 — 전체 로드 호출에는 그대로 실린다고 함께 적는다", () => {
+    const line = frameGraphUnreachable(["E1-R3", "E1-R4"]);
+    expect(line?.text).toBe("지도 모드의 결정·장중 판단 어디에도 전문으로 실리지 않는 규칙 2개(E1-R3 · E1-R4)");
+    expect(line?.note).toContain("제목만 실리거나 아예 빠집니다(전체 로드로 보내는 호출에는 그대로 실림)");
+    expect(line?.note).toContain("바로 잇거나(연결로만 실리는 규칙에서 이으면 닿지 않음)");
+    expect(line?.count).toBe(2);
+  });
+
+  it("0개이거나 칸이 없거나(옛 백엔드) 목록이 아니면 아무것도 없다", () => {
+    expect(frameGraphUnreachable([])).toBeNull();
+    expect(frameGraphUnreachable(undefined)).toBeNull();
+    expect(frameGraphUnreachable(null)).toBeNull();
+    expect(frameGraphUnreachable("E1-R3")).toBeNull();
+    expect(frameGraphUnreachable([7, null])).toBeNull();
+  });
+
+  it("번호는 받은 순서로 12개까지 — 나머지는 '외 n개'", () => {
+    const many = frameGraphUnreachable(Array.from({ length: 16 }, (_, index) => `E3-R${index + 1}`));
+    expect(many?.count).toBe(16);
+    expect(many?.text).toContain("규칙 16개(E3-R1 · E3-R2 · ");
+    expect(many?.text).toContain("E3-R12 외 4개)");
+    expect(many?.text).not.toContain("E3-R13");
   });
 });

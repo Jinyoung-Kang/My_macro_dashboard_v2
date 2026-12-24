@@ -453,8 +453,14 @@ export function frameActivationReport(activation: unknown): FrameActivationRepor
   };
 }
 
-/** 어긋남 줄에 번호를 적는 최대 개수 — 넘는 만큼은 '외 n개'로 줄입니다. */
+/** 어긋남 줄과 닿지 않는 규칙 줄에 번호를 적는 최대 개수 — 넘는 만큼은 '외 n개'로 줄입니다. */
 export const FRAME_GRAPH_DRIFT_IDS_SHOWN = 12;
+
+/** 번호 목록을 괄호 안 글로 — 받은 순서로 {@link FRAME_GRAPH_DRIFT_IDS_SHOWN}개까지, 나머지는 '외 n개'. */
+function shownIds(ids: string[]): string {
+  const rest = ids.length - FRAME_GRAPH_DRIFT_IDS_SHOWN;
+  return `${ids.slice(0, FRAME_GRAPH_DRIFT_IDS_SHOWN).join(" · ")}${rest > 0 ? ` 외 ${COUNT_TEXT(rest)}개` : ""}`;
+}
 
 /** 그래프 어긋남 한 줄(카드 맨 위) — 무엇이 어긋났는지(`text`)와 그 뜻(`note`). */
 export interface FrameGraphDrift {
@@ -480,15 +486,37 @@ export function frameGraphDrift(input: {
   const ids = strings(input.unmappedNodes);
   if (ids.length === 0) return null;
   const kind = ids.some((id) => id.startsWith("P")) ? "원칙·규칙" : "규칙";
-  const shown = ids.slice(0, FRAME_GRAPH_DRIFT_IDS_SHOWN);
-  const rest = ids.length - shown.length;
   const frame = int(input.frameVersion);
   const base = int(input.baseVersion);
   const head = [frame === null ? null : `프레임 v${frame}`, base === null ? null : `그래프 기준 판 ${base}`].filter((part) => part !== null).join(" · ");
-  const body = `노드 없는 ${kind} ${COUNT_TEXT(ids.length)}개(${shown.join(" · ")}${rest > 0 ? ` 외 ${COUNT_TEXT(rest)}개` : ""})`;
+  const body = `노드 없는 ${kind} ${COUNT_TEXT(ids.length)}개(${shownIds(ids)})`;
   return {
     text: head ? `${head} — ${body}` : body,
     note: `노드 없는 ${kind}은 늘 전문으로 실려 Claude가 읽는 글은 같지만, 지도의 규칙 수·제목·링크에서는 빠집니다 — 아래 그래프 편집에서 노드를 더하면 맞춰집니다.`,
+    count: ids.length,
+  };
+}
+
+/** 지도 모드에서 닿지 않는 규칙 한 줄 — 어느 규칙인지(`text`)와 그 뜻(`note`). */
+export interface FrameGraphUnreachable {
+  text: string;
+  note: string;
+  /** 닿지 않는 규칙의 수. */
+  count: number;
+}
+
+/**
+ * 지도 모드의 어느 호출에도 전문으로 실리지 않는 규칙(서버의 `unreachableNodes` — 조건이 모두 켜지고 예산이 넉넉해도 그런 것만)을 한 줄로(QA-1134).
+ * 노드가 없는 번호를 알리는 어긋남 줄({@link frameGraphDrift})과는 다른 사실이라 따로 냅니다. 칸이 없거나(옛 백엔드) 0개면 null.
+ */
+export function frameGraphUnreachable(unreachableNodes: unknown): FrameGraphUnreachable | null {
+  const ids = strings(unreachableNodes);
+  if (ids.length === 0) return null;
+  return {
+    text: `지도 모드의 결정·장중 판단 어디에도 전문으로 실리지 않는 규칙 ${COUNT_TEXT(ids.length)}개(${shownIds(ids)})`,
+    note:
+      "조건이 모두 켜지고 펼치기 예산이 넉넉해도 그렇습니다 — 지도 모드로 보내는 계좌에는 제목만 실리거나 아예 빠집니다(전체 로드로 보내는 호출에는 그대로 실림). "
+      + "아래 그래프 편집에서 늘 전문으로 되돌리거나, 같은 시장·호출에 늘 전문으로 실리는 원칙·규칙에서 전제·구체화·반증 조건·긴장 링크를 바로 잇거나(연결로만 실리는 규칙에서 이으면 닿지 않음), 범위를 넓히면 없어집니다.",
     count: ids.length,
   };
 }
