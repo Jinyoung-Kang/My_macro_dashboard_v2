@@ -67,13 +67,13 @@ def _article(n: int) -> str:
             f'</article></main></body></html>')
 
 
-def _guru(name: str, stance: str, score: str, bull: int, neutral: int, bear: int) -> str:
+def _guru(name: str, stance: str, score: str, bull: int, neutral: int, bear: int, day: str = "2026-11-09") -> str:
     return (f'<details><summary title="거장 {name}"></summary><div class="guru-spectrum-detail"><div class="mt-2 p-3">'
             f'<div class="flex items-center gap-2 mb-1 flex-wrap"><img src="x.svg"/>'
             f'<span class="font-semibold text-sm">거장 {name}</span>'
             f'<span class="text-[11px] font-semibold px-2">{stance} {score}</span>'
             f'<span class="text-gray-400">강세 {bull} · 중립 {neutral} · 약세 {bear}</span>'
-            f'<span class="text-gray-400">· 최근 기사 7건 기준</span><span class="text-gray-400">· 2026-11-09</span></div>'
+            f'<span class="text-gray-400">· 최근 기사 7건 기준</span><span class="text-gray-400">· {day}</span></div>'
             f'<p class="whitespace-pre-wrap">{name}의 견해 요약.</p></div></div></details>')
 
 
@@ -334,6 +334,17 @@ def test_거장_견해는_이름으로_하나씩_점수_내림차순():
     assert beta["basisArticles"] == 7 and beta["asOf"] == "2026-11-09" and beta["summary"] == "Beta Lee의 견해 요약."
     assert parsed["counts"] == {"total": 3, "bull": 1, "neutral": 1, "bear": 1}
     assert parsed["asOf"] == "2026-11-09"
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1150 — 화면 머리글의 날짜를 그대로 씀")
+def test_QA1150_기준일은_머리글이_아니라_가장_최근_견해의_날짜다():
+    # 2026-12-24 08:34 수집본: 머리글은 2026-10-22인데 100명 가운데 34명의 견해가 그날(12-24) 것이었습니다.
+    header = '<div data-testid="guru-sentiment-spectrum"><span>· 거장 3명</span><span>· 2026-10-22</span>'
+    page = "<html><body>" + header + _guru("Alpha Kim", "중립", "+0", 30, 40, 30, "2026-10-22") \
+        + _guru("Beta Lee", "강세", "+80", 85, 10, 5, "2026-12-24") + _guru("Gamma Park", "약세", "-60", 10, 20, 70, "2026-12-23") \
+        + "</div></body></html>"
+
+    assert info_waedge.parse_gurus(page)["asOf"] == "2026-12-24"
 
 
 def test_거장_견해가_없으면_형식_바뀜():
