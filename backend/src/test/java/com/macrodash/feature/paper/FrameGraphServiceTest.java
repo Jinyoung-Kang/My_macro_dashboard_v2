@@ -322,6 +322,40 @@ class FrameGraphServiceTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("QA-1134 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1134: 조건부로 내린 규칙을 번호로 부르던 문장이 프레임 판이 올라 사라지면 그 번호가 unreachableNodes에 나온다 — 그래프 판은 그대로라 "
+            + "저장 검사도 지워진 노드 정리도 이 변화를 보지 않는다")
+    void aRuleWhoseOnlyMentionIsGoneIsReportedAsUnreachable() {
+        service.save(FrameGraphTest.graph(), "E6-R1은 ON_TRIGGER — E1-R2의 문장이 번호로 부름", 0, null);
+        assertThat(service.view().get("unreachableNodes")).as("부르는 문장이 있으면 연결로 실림").isEqualTo(List.of());
+
+        ObjectNode silent = FrameGraphTest.frame().put("status", "USER");
+        ((ObjectNode) silent.get("engines").get(0).get("rules").get(1)).put("text", "합성 규칙 나(E1-R1 보강).");
+        framework.save(silent, "E1-R2의 문장에서 E6-R1~E6-R2를 뺌", framework.current().version());
+
+        Map<String, Object> view = service.view();
+        assertThat(current().get("rev")).as("지워진 번호가 없어 그래프 판은 그대로").isEqualTo(1);
+        assertThat(view.get("unmappedNodes")).as("노드는 있으므로 어긋남 줄로는 알 수 없음").isEqualTo(List.of("P2", "E1-R2", "E1-R3", "E1-R4", "E6-R2"));
+        assertThat(view.get("unreachableNodes")).isEqualTo(List.of("E6-R1"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1134 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1134: 조건부로 내린 두 규칙을 서로만 이으면 저장 검사는 지나지만(들어오는 링크가 있음) 어느 호출에도 전문으로 실리지 않는다 — 둘 다 unreachableNodes에 "
+            + "본문 순서로 나온다")
+    void twoLoweredRulesLinkedOnlyToEachOtherAreReportedAsUnreachable() {
+        ObjectNode graph = FrameGraph.empty(MAPPER, 0);
+        ArrayNode nodes = (ArrayNode) graph.get("nodes");
+        nodes.add(FrameGraphTest.node("E1-R4", null, "ON_TRIGGER"));
+        nodes.add(FrameGraphTest.node("E1-R3", null, "ON_TRIGGER"));
+        ((ArrayNode) graph.get("links")).addObject().put("from", "E1-R4").put("to", "E1-R3").put("type", "TENSION").put("note", "합성 조정 문장");
+
+        assertThat(service.save(graph, "서로만 이은 두 규칙", 0, null).get("ok")).as("저장 검사는 조이지 않음").isEqualTo(true);
+
+        assertThat(service.view().get("unreachableNodes")).isEqualTo(List.of("E1-R3", "E1-R4"));
+    }
+
+    @Test
     @DisplayName("그래프 표가 없는 DB(V48 전): 보기는 graphReady:false로 답하고 저장은 ok:false — 프레임 저장은 그대로 된다")
     void withoutTheTablesOnlyTheGraphIsOff() {
         graphs.ready = false;
