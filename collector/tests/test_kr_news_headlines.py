@@ -165,6 +165,9 @@ ESCAPED_AGAIN = [
      "시험 지수는 100.0으로 1.1p 하락"),
     ("bok_press", "&lt;p&gt;가&amp;nbsp;나 &amp;amp; 다&lt;/p&gt;\r\n&lt;p&gt;라&lt;/p&gt;", "가 나 & 다\n\n라"),
     ("bok_press", "&lt;p&gt;&lt;br&gt;&lt;/p&gt;", None),
+    ("bok_press", "&lt;p&gt;보임&lt;/p&gt;&lt;p style=&quot;display:none&quot;&gt;숨김&lt;/p&gt;", "보임"),
+    # 태그가 있는 글 속의 꺾쇠 이름과 글자 '&amp;'도 한 겹만 벗깁니다 — 태그를 지우기 전에 다 풀면 이름이 사라집니다.
+    ("bok_press", "&lt;p&gt;시험은행은 &amp;lt;AB시험카드&amp;gt;와 가 &amp;amp;amp; 나&lt;/p&gt;", "시험은행은 <AB시험카드>와 가 &amp; 나"),
     # 연합뉴스 — 따옴표는 한 번, &·<·>는 두 번 감싸 옵니다.
     ("yna_market", "(서울=시험통신) 가나&amp;amp;다라(이하 가&amp;amp;다)는 &apos;시험 계약&apos;을 맺었다...", "(서울=시험통신) 가나&다라(이하 가&다)는 '시험 계약'을 맺었다..."),
     # 벗긴 꺾쇠는 태그가 아니라 글자입니다 — 태그로 읽어 지우면 회사 이름이 통째로 사라집니다.
@@ -194,6 +197,19 @@ def test_QA_1155_본문_칸도_같은_한_겹을_벗긴다():
            '<description><![CDATA[&lt;p&gt;짧은 요약&lt;/p&gt;]]></description>'
            '<content:encoded><![CDATA[&lt;p&gt;요약보다 긴 시험 본문 가&amp;amp;나&lt;/p&gt;]]></content:encoded></item></channel></rss>').encode("utf-8")
     assert _parse("bok_press", raw).items[0]["summary"] == "요약보다 긴 시험 본문 가&나"
+
+
+@pytest.mark.parametrize("key", ["bok_press", "yna_market"])
+def test_QA_1155_패킷이_읽는_제목과_그_해시는_벗기지_않는다(key):
+    """제목은 한국 결정 패킷(11b_events)에 실립니다 — 요약의 한 겹 벗기기가 제목까지 넓어지면 실험 조건과 중복을 가리는 해시가 바뀝니다."""
+    raw = ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>x</title><item><title>가나&amp;amp;다라 상승</title>'
+           '<link>https://example.com/a</link><pubDate>Mon, 26 Oct 2026 17:30:00 +0900</pubDate></item></channel></rss>').encode("utf-8")
+    item = _parse(key, raw).items[0]
+    assert item["title"] == "가나&amp;다라 상승" and item["entity"] == svc.title_entity("가나&amp;다라 상승")
+
+
+def test_QA_1155_풀_수_없는_숫자_참조가_있어도_피드를_버리지_않는다():
+    assert _summary("bok_press", f"&#{'9' * 5000}").startswith("&#999")
 
 
 def test_QA_1155_더_감싸_보내는_피드는_한국은행과_연합뉴스뿐이다():

@@ -7,7 +7,7 @@ tests/test_fed_funds_futures.py
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -101,6 +101,7 @@ def test_세션_다음_달력일_5시와_6시에_묻는다(monkeypatch, now, ses
 
 @pytest.mark.parametrize("now", [
     _ny(MONDAY, 17), _ny(MONDAY, 18), _ny(MONDAY, 19), _ny(MONDAY, 21),     # 세션 날 저녁 — 종가가 아직 바뀜(QA-1154)
+    _ny(MONDAY, 20, 2),                                                     # Yahoo의 끝 봉이 하루 뒤로 가는 때(QA-1054)
     _ny(TUESDAY, 4, 59), _ny(TUESDAY, 7, 0),                                # 묻는 두 시각의 앞뒤
     _ny(date(2026, 12, 19), 18), _ny(date(2026, 12, 20), 5), _ny(date(2026, 12, 20), 18), _ny(MONDAY, 5),   # 주말과 월요일 새벽
     _ny(date(2026, 12, 25), 18), _ny(date(2026, 12, 26), 5), _ny(date(2026, 12, 28), 5),                    # 성탄절과 연휴 뒤
@@ -111,6 +112,14 @@ def test_그_밖의_시각과_주말_휴장일은_한_번도_묻지_않고_정�
     with pytest.raises(tasks.Idle, match=f"저장본 세션 2026-12-01 / 기다리는 세션 {session}"):
         tasks.task_fed_funds_futures()
     assert (world.asked, world.fred_asked, world.saved) == ([], [], {})
+
+
+def test_열하루의_매시_가운데_묻는_때는_세션_다음_달력일_5시와_6시뿐이다():
+    """주말 둘과 성탄절(12-25 휴장)이 든 열하루 — 위의 두 목록에 없는 시각에 회차가 더해져도 걸립니다."""
+    start = datetime(2026, 12, 18, 0, 30, tzinfo=NEW_YORK)
+    hours = [start + timedelta(hours=n) for n in range(24 * 11)]
+    asked = [(f"{now:%m-%d}", now.hour) for now in hours if task_module.due(now, task_module.uscalendar.last_finished_session(now))]
+    assert asked == [(day, hour) for day in ("12-18", "12-19", "12-22", "12-23", "12-24", "12-25") for hour in (5, 6)]
 
 
 def test_QA_1154_저녁과_다음_날_새벽의_종가가_다르면_새벽_값이_남는다(monkeypatch):

@@ -246,6 +246,9 @@ def test_요약은_description만_300자이고_본문_칸은_쓰지_않는다():
     ("S&P 500 rose", "S&P 500 rose"),
     ("S&amp;P 500 rose", "S&P 500 rose"),
     ("It&#8217;s up&nbsp; again", "It’s up again"),
+    # 한 번만 풉니다 — 두 번 풀면 꺾쇠로 감싼 종목 코드가 태그로 읽혀 사라집니다(한 겹 더 벗기는 것은 QA-1155의 두 피드뿐).
+    ("Synthetic Corp &lt;SYNT.O&gt; rose", "Synthetic Corp <SYNT.O> rose"),
+    ("Write &amp;amp; in HTML", "Write &amp; in HTML"),
 ])
 def test_QA_1112_태그가_없는_요약도_특수문자를_푼다(description, expected):
     """'S&amp;P Global'로 저장되면 'S&P Global'을 요약에서 찾지 못합니다(운영 172행 — 2026-12-23)."""
