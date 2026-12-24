@@ -455,6 +455,29 @@ def test_QA_1139_Tailscale_올림이_실패하면_확인_넷이_맞아도_멈추
     _no_versions_or_secrets(maint)
 
 
+@pytest.mark.xfail(strict=True, reason="QA-1144 — 4단계가 보류 목록만 보고 꾸러미 상태는 보지 않음")
+@pytest.mark.parametrize("extra", [{}, {"FAKE_KSTA": "3"}], ids=["재부팅 필요 없음", "새 커널 대기"])
+def test_QA_1144_지난주에_덜_끝난_Tailscale은_올릴_것이_없어도_멈추고_재부팅하지_않는다(maint, extra):
+    """새 판이 이미 풀려 있어(half-configured) 보류 목록에는 나오지 않습니다 — '올릴 것 없음'으로 지나가면 덜 끝난 채 재부팅합니다."""
+    result = maint.run(FAKE_DPKG_UNFINISHED="tailscale", **extra)
+    assert result.returncode == 1, result.stdout
+    assert not [c for c in maint.calls() if c.startswith("systemctl reboot")], "설정이 덜 끝난 채로 재부팅하지 않음"
+    [msg] = maint.messages()
+    assert "✗ 4 Tailscale: 지난 올림이 덜 끝남, 확인 넷은 통과 — 재부팅하지 않음" in msg and "✓ 4 Tailscale" not in msg
+    assert "sudo dpkg --configure -a" in msg
+    _no_versions_or_secrets(maint)
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1144 — 2단계도 보류 목록만 봄")
+def test_QA_1144_지난주에_덜_끝난_Docker는_이미지를_다시_빌드하기_전에_멈춘다(maint):
+    result = maint.run(FAKE_DPKG_UNFINISHED="docker-ce containerd.io", FAKE_KSTA="3")
+    assert result.returncode == 1, result.stdout
+    assert not [c for c in maint.calls() if c.startswith(("compose build", "systemctl reboot"))]
+    [msg] = maint.messages()
+    assert "✗ 2 패키지: 지난 올림이 덜 끝난 꾸러미(docker-ce, containerd.io)" in msg and "sudo dpkg --configure -a" in msg
+    _no_versions_or_secrets(maint)
+
+
 @pytest.mark.parametrize("recovers", [True, False], ids=["복구됨", "복구 안 됨"])
 def test_QA_1139_올림이_실패해도_확인과_복구_한_번은_하고_나서_멈춘다(maint, recovers):
     """접속 통로라서 바로 멈추지 않습니다 — 올리다 만 채로 화면 프록시 줄이 빠졌으면 복구해 접속을 되살린 뒤 멈춥니다."""

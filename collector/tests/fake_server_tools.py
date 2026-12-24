@@ -136,6 +136,11 @@ esac
 _FAKE_DPKG_QUERY = """#!/usr/bin/env bash
 echo "dpkg-query $*" >> "$FAKE_LOG.host"
 case " ${FAKE_HOST_FAIL:-} " in *" dpkg-query "*) exit 2 ;; esac
+# 꾸러미 하나의 상태 — FAKE_DPKG_UNFINISHED에 이름이 있으면 설정이 덜 끝난 모양(진짜 dpkg의 세 낱말 그대로).
+if [ "${1:-}" = -W ] && [ "${2:-}" = '-f=${Status}' ]; then
+    case " ${FAKE_DPKG_UNFINISHED:-} " in *" ${3:-} "*) printf 'install ok half-configured' ;; *) printf 'install ok installed' ;; esac
+    exit 0
+fi
 printf 'ii \\tfake-ssl-lib\\t9.9.9-0fake1\\tfake-ssl\\n'
 printf 'ii \\tfake-shell\\t1:5.0-fake2\\tfake-shell\\n'
 printf 'rc \\tfake-removed\\t0.1-1\\tfake-removed\\n'
