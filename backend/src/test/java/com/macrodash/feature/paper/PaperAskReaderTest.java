@@ -434,7 +434,7 @@ class PaperAskReaderTest {
     }
 
     @Test
-    @DisplayName("QA-1152 한국의 대기 주문은 밤에 체결을 적기 전이라는 한 줄을 결정·장중 판단·대기 주문에 붙인다 — 대기가 없거나 미국이면 붙이지 않는다")
+    @DisplayName("QA-1152 한국: 밤 처리를 기다리는 대기 주문이 있으면 아직 적기 전이라는 한 줄을 결정·장중 판단·대기 주문에 붙인다 — 대기가 없거나 미국이면 붙이지 않는다")
     void koreanPendingOrdersCarryTheLedgerNote() {
         Order stop = krStopDay();
         decide("kr_claude", KR_THU, RuleBookService.INTRADAY_1, "2026-10-30T05:50:00Z", "NO_TRADE", "{}", null);
