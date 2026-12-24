@@ -326,7 +326,8 @@ public class PaperAskReader {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("산 뒤 최고가", "highWatermark");
         fields.put("스탑 가격", "stopPrice");
-        fields.put("스탑이 걸린 가격(체결가 아님)", "observedPrice");
+        // 미국의 시간별 스탑은 그 관측가에 슬리피지를 얹어 바로 체결합니다. 나머지는 뒤의 시각에 팔아 체결가가 따로 있습니다.
+        fields.put(PaperBooks.IMMEDIATE.equals(o.timing()) ? "스탑이 걸린 가격(슬리피지를 얹어 바로 체결)" : "스탑이 걸린 가격(체결가 아님)", "observedPrice");
         fields.forEach((name, field) -> {
             Double value = Json.asDouble(o.reason(), field);
             if (value != null) {
@@ -500,6 +501,8 @@ public class PaperAskReader {
             row.put("까닭", text(lockout.get("reason")));
             lockouts.add(row);
         }
+        // 지난 금지도 표에 남아 쌓입니다(종목 순) — 길이를 넘으면 뒤의 줄부터 빠지므로 최근에 체결된 스탑을 앞에 둡니다.
+        lockouts.sort(Comparator.comparing(row -> row.get("다시 사지 않는 마지막 거래일").toString(), Comparator.reverseOrder()));
         body.put(LOCKOUTS, lockouts.isEmpty() ? NONE : lockouts);
         return Optional.of(source("holdings", view, book, "보유와 스탑", state.lastObservedAt(), "holdings", false, body));
     }
@@ -523,7 +526,7 @@ public class PaperAskReader {
             stop(book, o, row);
             row.put("감지한 시각", stamp(o.createdAt()));
             if (PaperBooks.ORDER_PENDING.equals(o.status())) {
-                row.put("체결을 적는 때", recordedWhen(view, o));
+                row.put("체결 여부를 적는 때", recordedWhen(view, o));
             }
             return row;
         }).toList();
@@ -538,7 +541,7 @@ public class PaperAskReader {
         return PaperBooks.SOURCE_STOP.equals(o.source()) && PaperBooks.SELL.equals(o.side());
     }
 
-    /** 대기 스탑의 체결을 장부가 적는 때 — 미국은 시세를 받는 매시, 한국은 겨눈 세션의 밤(장중 감시 스탑만 장중에 먼저 적힐 수 있음, ADR 0045). */
+    /** 대기 스탑의 체결 여부를 장부가 적는 때 — 미국은 시세를 받는 매시, 한국은 겨눈 세션의 밤(장중 감시 스탑만 장중에 먼저 적힐 수 있음, ADR 0045). */
     private static String recordedWhen(View view, Order o) {
         if (!view.korea()) {
             return "다음 장부 처리 때(시세를 한 시간마다 받은 뒤)";

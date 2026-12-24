@@ -181,7 +181,8 @@ class PaperAskReaderTest {
         assertThat(rows(source, "결정 없이 코드가 낸 주문(스탑 등)")).singleElement()
                 .satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("크기", "3주").containsEntry("상태", "체결")
                         .containsEntry("스탑이 걸린 날", MON.toString()).containsEntry("체결한 날", MON.toString())
-                        .containsEntry("스탑 가격", "$92").containsEntry("스탑이 걸린 가격(체결가 아님)", "$91.5").doesNotContainKeys("근거", "산 뒤 최고가"));
+                        .containsEntry("스탑 가격", "$92").containsEntry("스탑이 걸린 가격(슬리피지를 얹어 바로 체결)", "$91.5")
+                        .doesNotContainKeys("근거", "산 뒤 최고가"));
         assertThat(source.body().toString()).doesNotContain("오류글표식", "장중 요약", "OLD");
     }
 
@@ -345,7 +346,7 @@ class PaperAskReaderTest {
         assertThat(rows(source, STOPS)).singleElement().satisfies(row -> assertThat(row).containsEntry("종목", "가상전자(005930)").containsEntry("상태", "대기")
                 .containsEntry("시점", "장중 시장가 10:21 KST").containsEntry("스탑이 걸린 날", "2026-10-30").containsEntry("감지한 시각", "2026-10-30 10:20 KST")
                 .containsEntry("스탑 가격", "50,600원").containsEntry("스탑이 걸린 가격(체결가 아님)", "50,100원")
-                .containsEntry("체결을 적는 때", "2026-10-30 20:30 KST 뒤 장부 처리 때(장중 기록 설정을 켰으면 그보다 먼저 적힐 수 있음)"));
+                .containsEntry("체결 여부를 적는 때", "2026-10-30 20:30 KST 뒤 장부 처리 때(장중 기록 설정을 켰으면 그보다 먼저 적힐 수 있음)"));
         assertThat(rows(source, "보유 종목")).as("장부에는 아직 보유").singleElement().satisfies(row -> assertThat(row).containsEntry("스탑 가격 대비 마지막 가격", "+4.74%"));
         assertThat(source.body().get("참고(대기 스탑)").toString()).contains("체결을 적을 때까지 '보유 종목'에 남음", "지난 장부 처리 때 값");
         assertThat(source.body()).containsEntry("재진입 금지", "없음");
@@ -359,11 +360,12 @@ class PaperAskReaderTest {
         store.markOrderFilled(stop.id(), Instant.parse("2026-10-30T12:05:00Z"));
         store.deletePosition("kr_claude", "005930");
         store.upsertLockout(new Lockout("kr_claude", "005930", LocalDate.of(2026, 11, 27), PaperLedgerService.stopLockoutText(stop, KR_FRI, 49_850)));
+        store.upsertLockout(new Lockout("kr_claude", "000270", KR_THU, "지난 스탑"));
 
         AskSource source = ask.holdings("KR").get(0);
 
         assertThat(source.body()).containsEntry(STOPS, "없음(끝난 것은 2026-10-29 세션부터 봄)").containsEntry("보유 종목", "없음").doesNotContainKey("참고(대기 스탑)");
-        assertThat(rows(source, "재진입 금지")).singleElement().satisfies(row -> assertThat(row).containsEntry("종목", "가상전자(005930)")
+        assertThat(rows(source, "재진입 금지")).as("최근 것이 앞 — 길이를 넘으면 뒤의 줄부터 빠짐").hasSize(2).first().satisfies(row -> assertThat(row).containsEntry("종목", "가상전자(005930)")
                 .hasEntrySatisfying("까닭", text -> assertThat(text.toString()).contains("장중 감시", "2026-10-30 체결 49850")));
     }
 
@@ -378,10 +380,10 @@ class PaperAskReaderTest {
 
         List<Map<String, Object>> stops = rows(ask.holdings("KR").get(0), STOPS);
         assertThat(stops).filteredOn(row -> "가상전자(005930)".equals(row.get("종목"))).singleElement().satisfies(row -> assertThat(row).containsEntry("상태", "만료")
-                .containsEntry("만료 사유", "NO_SESSION_BARS — 그 세션의 봉이 없음").containsEntry("스탑 가격", "50,600원").doesNotContainKeys("거절 사유", "체결을 적는 때"));
+                .containsEntry("만료 사유", "NO_SESSION_BARS — 그 세션의 봉이 없음").containsEntry("스탑 가격", "50,600원").doesNotContainKeys("거절 사유", "체결 여부를 적는 때"));
         assertThat(stops).filteredOn(row -> "000270".equals(row.get("종목"))).singleElement().satisfies(row -> assertThat(row).containsEntry("상태", "취소")
                 .containsEntry("취소 사유", "STOP_NOT_CONFIRMED — 확정 종가가 스탑가 위")
-                .doesNotContainKeys("거절 사유", "스탑 가격", "스탑이 걸린 가격(체결가 아님)", "산 뒤 최고가", "체결을 적는 때"));
+                .doesNotContainKeys("거절 사유", "스탑 가격", "스탑이 걸린 가격(체결가 아님)", "산 뒤 최고가", "체결 여부를 적는 때"));
         assertThat(ask.holdings("KR").get(0).body()).as("대기가 없음").doesNotContainKey("참고(대기 스탑)");
 
         decide("kr_claude", KR_FRI, RuleBookService.SCHEDULED, "2026-11-01T22:50:00Z", "NO_TRADE", "{}", null);
@@ -413,7 +415,7 @@ class PaperAskReaderTest {
 
         assertThat(rows(source, STOPS)).singleElement().satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("시점", "장중 시장가 10:36 ET")
                 .containsEntry("스탑이 걸린 날", "2026-10-27").containsEntry("감지한 시각", "2026-10-27 23:35 KST").containsEntry("스탑이 걸린 가격(체결가 아님)", "$91.5")
-                .containsEntry("체결을 적는 때", "다음 장부 처리 때(시세를 한 시간마다 받은 뒤)"));
+                .containsEntry("체결 여부를 적는 때", "다음 장부 처리 때(시세를 한 시간마다 받은 뒤)"));
         assertThat(rows(source, "재진입 금지")).singleElement().satisfies(row -> assertThat(row).containsEntry("종목", "YYY"));
     }
 
