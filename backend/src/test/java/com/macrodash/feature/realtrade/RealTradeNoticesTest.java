@@ -118,6 +118,16 @@ class RealTradeNoticesTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("QA-1153 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1153: 스탑 매도 글의 '덜 체결 n'은 있을 때만 붙음(0이면 예전 글 그대로) — 뿌리 번호는 적지 않음")
+    void stopSellUnfilled() {
+        assertThat(text(event("STOP_SELL", Map.of("sent", 0, "blocked", 0, "missed", 1, "unfilled", 1, "roots", List.of(901, 902)))))
+                .isEqualTo("[실제 매매] 스탑 매도\n\n보냄 0 · 막힘 0 · 놓침 1 · 덜 체결 1");
+        assertThat(text(event("STOP_SELL", Map.of("sent", 1, "blocked", 0, "missed", 0, "unfilled", 0))))
+                .isEqualTo("[실제 매매] 스탑 매도\n\n보냄 1 · 막힘 0 · 놓침 0");
+    }
+
+    @Test
     @DisplayName("창 요약의 줄임 구절(ADR 0028 덧붙임 2026-11-27) — 줄임이 0이거나 칸이 없으면 예전 글 그대로, 1 이상이면 건수와 순자산 대비 부족 %만")
     void windowSummaryReducedPhrase() {
         String plain = "[실제 매매] 개장 10분 뒤 맞추기\n\n접수 3 · 체결 0 · 놓침 0\n건너뜀 0 · 막힘 0 · 미룸 0";
