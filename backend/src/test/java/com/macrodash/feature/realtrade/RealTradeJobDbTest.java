@@ -1638,7 +1638,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 놓침인지 정하는 읽기의 실패가 주기를 끊음, 다음 커밋에서 고침")
     @DisplayName("QA-1145: 창이 끝난 스탑이 놓침인지 정하려고 읽는 주문 행을 한 번 읽지 못해도 같은 주기의 다른 스탑은 그대로 팜 — 그 주기에는 세지 않고 다음 주기에 놓침 1")
     void qa1145FailedReadForTheNoticeDoesNotStopOtherOrders() {
         stopOnAnUnfilledBuy();
