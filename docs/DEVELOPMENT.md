@@ -822,7 +822,7 @@ journalctl -t my-macro-restore-check --since '8 days ago'   # 결과(실패는 e
 - 손으로 보기: `bash scripts/vultr/restore-check.sh --file backups/<파일>.sql` — 받지 않고 그 파일을 확인합니다(알리지 않고 기록을 읽지도 쓰지도 않음, 덤프 시각은
   파일 시각). PC에서는 `RESTORE_CHECK_IMAGE=postgres:16-alpine`으로 이미지를 주고, 옛 덤프면 `RESTORE_CHECK_FRESH_HOURS`로 허용 폭을 넓힙니다.
 - 남는 한계: 보는 것은 '읽히고 최근 자료가 있음'까지입니다 — 값이 옳은지, `make restore`의 뒤처리(실제 매매 멈춤 등), 앱 기동은 보지 않습니다.
-  장 시간 변경일의 옮긴 거래 창은 보지 않습니다(cron은 토요일). 버킷 자체가 지워지는 것은 막지 못합니다(계획 D-6 — 버킷 버전 관리·삭제 거부 정책은 AWS 설정).
+  장 시간 변경일의 옮긴 거래 창은 보지 않습니다(cron은 토요일). 버킷은 버전 관리와 버킷 삭제 거부 정책이 켜져 있습니다(2026-12-24 — [ADR 0023](adr/0023-vultr-deployment.md) 끝, 되살리는 법도 거기).
 
 ### 날마다 볼 것
 
