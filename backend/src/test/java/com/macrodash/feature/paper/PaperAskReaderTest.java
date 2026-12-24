@@ -8,6 +8,7 @@ import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.Decision;
 import com.macrodash.store.PaperStore.Fill;
 import com.macrodash.store.PaperStore.IntradayPlan;
+import com.macrodash.store.PaperStore.Lockout;
 import com.macrodash.store.PaperStore.Order;
 import com.macrodash.store.PaperStore.Position;
 import com.macrodash.store.PaperStore.Review;
@@ -310,6 +311,149 @@ class PaperAskReaderTest {
 
         assertThat(ask.heldNames("KR")).containsExactly(Map.entry("005930", "가상전자"));
         assertThat(ask.heldNames("US")).containsOnlyKeys("AAA", "NEW").containsEntry("AAA", "AAA");
+    }
+
+    // ------------------------------------------------------------------ QA-1152 보유 자료의 스탑 매도
+    /** 보유 자료에서 장부에 체결로 적히지 않은 스탑 매도의 칸. */
+    private static final String STOPS = "대기 중이거나 체결 없이 끝난 스탑 매도(체결된 것은 '재진입 금지'에)";
+    private static final LocalDate KR_FRI = LocalDate.of(2026, 10, 30);
+
+    /** 한국 금요일 세션 — 아침 정기 결정 뒤 10:20에 장중 감시가 스탑을 냄({@link PaperStopWatchJob}이 적는 모양). 보유의 가격은 전날 밤 것이라 스탑보다 위입니다. */
+    private Order krStopDay() {
+        book("kr_claude", PaperBooks.KIND_CLAUDE, "한국 Claude 계좌1", Book.MARKET_KR, PaperBooks.ACTIVE);
+        store.upsertPosition(new Position("kr_claude", "005930", 100, 48_000, FRI, FRI_CLOSE, 55_000, FRI_CLOSE, 53_000.0, FRI_CLOSE, false, KR_THU, 53_000, null));
+        decide("kr_claude", KR_THU, RuleBookService.SCHEDULED, "2026-10-29T22:50:00Z", "NO_TRADE", "{}", null);
+        long id = store.insertOrder(new Order(0, "kr_claude", null, "005930", "SELL", null, null, null, PaperBooks.MARKET, PaperBooks.SOURCE_STOP,
+                PaperBooks.ORDER_PENDING, null, json("{\"stopMode\":\"" + PaperStopWatchJob.STOP_MODE + "\",\"stopPct\":8,\"highWatermark\":55000,"
+                + "\"stopPrice\":50600,\"observedPrice\":50100,\"barDate\":\"2026-10-30\",\"note\":\"장중 감시 트레일링 스탑\"}"), KR_THU,
+                Instant.parse("2026-10-30T01:20:40Z"), KR_FRI, null));
+        return store.orders.get(id);
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1152 보유: 장중에 걸려 밤 장부를 기다리는 스탑을 보유 종목보다 앞에 싣고, 걸린 가격이 체결가가 아니라는 것과 체결을 적는 때를 밝힌다")
+    void waitingStopIsInHoldings() {
+        krStopDay();
+        // 거절된 주문이 쌓여도 대기 스탑이 '없음'이 되지 않습니다(최근 주문 수로 자르지 않음).
+        for (int i = 0; i < 60; i++) {
+            store.insertOrder(new Order(0, "kr_claude", null, "000660", "BUY", null, 5.0, null, PaperBooks.MARKET, "CLAUDE", "REJECTED", "현금 부족", null, KR_THU,
+                    Instant.parse("2026-10-30T05:50:00Z"), KR_FRI, null));
+        }
+
+        AskSource source = ask.holdings("KR").get(0);
+
+        assertThat(rows(source, STOPS)).singleElement().satisfies(row -> assertThat(row).containsEntry("종목", "가상전자(005930)").containsEntry("상태", "대기")
+                .containsEntry("시점", "장중 시장가 10:21 KST").containsEntry("스탑이 걸린 날", "2026-10-30").containsEntry("감지한 시각", "2026-10-30 10:20 KST")
+                .containsEntry("스탑 가격", "50,600원").containsEntry("스탑이 걸린 가격(체결가 아님)", "50,100원")
+                .containsEntry("체결을 적는 때", "2026-10-30 20:30 KST 뒤 장부 처리 때(장중 기록 설정을 켰으면 그보다 먼저 적힐 수 있음)"));
+        assertThat(rows(source, "보유 종목")).as("장부에는 아직 보유").singleElement().satisfies(row -> assertThat(row).containsEntry("스탑 가격 대비 마지막 가격", "+4.74%"));
+        assertThat(source.body().get("참고(대기 스탑)").toString()).contains("체결을 적을 때까지 '보유 종목'에 남음", "지난 장부 처리 때 값");
+        assertThat(source.body()).containsEntry("재진입 금지", "없음");
+        assertThat(source.body().keySet().stream().toList()).as("길이를 넘으면 뒤의 줄부터 빠짐").containsSubsequence(STOPS, "참고(대기 스탑)", "보유 종목");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1152 보유: 체결로 적힌 스탑은 재진입 금지 줄에만 있고, 스탑 칸은 체결된 것을 빼고 본 '없음'이라고 적는다")
+    void recordedStopIsOnlyInLockouts() {
+        Order stop = krStopDay();
+        store.markOrderFilled(stop.id(), Instant.parse("2026-10-30T12:05:00Z"));
+        store.deletePosition("kr_claude", "005930");
+        store.upsertLockout(new Lockout("kr_claude", "005930", LocalDate.of(2026, 11, 27), PaperLedgerService.stopLockoutText(stop, KR_FRI, 49_850)));
+
+        AskSource source = ask.holdings("KR").get(0);
+
+        assertThat(source.body()).containsEntry(STOPS, "없음(끝난 것은 2026-10-29 세션부터 봄)").containsEntry("보유 종목", "없음").doesNotContainKey("참고(대기 스탑)");
+        assertThat(rows(source, "재진입 금지")).singleElement().satisfies(row -> assertThat(row).containsEntry("종목", "가상전자(005930)")
+                .hasEntrySatisfying("까닭", text -> assertThat(text.toString()).contains("장중 감시", "2026-10-30 체결 49850")));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1152 보유: 만료·취소로 끝난 스탑은 상태에 맞는 이름의 까닭과 함께 결정 자료와 같은 세션까지 싣고, 적히지 않을 체결의 때와 모르는 값은 적지 않는다")
+    void closedStopsFollowTheDecisionWindow() {
+        Order stop = krStopDay();
+        store.markOrderStatus(stop.id(), PaperBooks.ORDER_EXPIRED, "NO_SESSION_BARS — 그 세션의 봉이 없음");
+        store.insertOrder(new Order(0, "kr_claude", null, "000270", "SELL", null, null, null, PaperBooks.NEXT_OPEN, PaperBooks.SOURCE_STOP, PaperBooks.ORDER_CANCELLED,
+                "STOP_NOT_CONFIRMED — 확정 종가가 스탑가 위", json("{\"barDate\":\"2026-10-29\"}"), KR_THU, Instant.parse("2026-10-29T12:06:00Z"),
+                LocalDate.of(2026, 11, 3), null));
+
+        List<Map<String, Object>> stops = rows(ask.holdings("KR").get(0), STOPS);
+        assertThat(stops).filteredOn(row -> "가상전자(005930)".equals(row.get("종목"))).singleElement().satisfies(row -> assertThat(row).containsEntry("상태", "만료")
+                .containsEntry("만료 사유", "NO_SESSION_BARS — 그 세션의 봉이 없음").containsEntry("스탑 가격", "50,600원").doesNotContainKeys("거절 사유", "체결을 적는 때"));
+        assertThat(stops).filteredOn(row -> "000270".equals(row.get("종목"))).singleElement().satisfies(row -> assertThat(row).containsEntry("상태", "취소")
+                .containsEntry("취소 사유", "STOP_NOT_CONFIRMED — 확정 종가가 스탑가 위")
+                .doesNotContainKeys("거절 사유", "스탑 가격", "스탑이 걸린 가격(체결가 아님)", "산 뒤 최고가", "체결을 적는 때"));
+        assertThat(ask.holdings("KR").get(0).body()).as("대기가 없음").doesNotContainKey("참고(대기 스탑)");
+
+        decide("kr_claude", KR_FRI, RuleBookService.SCHEDULED, "2026-11-01T22:50:00Z", "NO_TRADE", "{}", null);
+        assertThat(rows(ask.holdings("KR").get(0), STOPS)).as("다음 정기 결정 뒤에도 어제 것은 남음").hasSameSizeAs(krStops()).hasSize(2);
+        decide("kr_claude", LocalDate.of(2026, 11, 2), RuleBookService.SCHEDULED, "2026-11-02T22:50:00Z", "NO_TRADE", "{}", null);
+        assertThat(ask.holdings("KR").get(0).body()).containsEntry(STOPS, "없음(끝난 것은 2026-11-02 세션부터 봄)");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1152 보유: 스탑이 없으면 두 칸 모두 '없음'이고, 정기 결정이 없는 계좌는 대기만 봤다고 적는다")
+    void noStops() {
+        assertThat(ask.holdings("US").get(0).body()).containsEntry(STOPS, "없음(정기 결정이 없어 대기만 봄)").containsEntry("재진입 금지", "없음");
+        decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE", "{}", null);
+        store.insertOrder(order("claude", null, "AAA", "BUY", null, 7.0, "MANUAL", PaperBooks.ORDER_PENDING, null, null, MON));
+        assertThat(ask.holdings("US").get(0).body()).as("스탑이 아닌 대기 주문은 싣지 않음").containsEntry(STOPS, "없음(끝난 것은 2026-10-26 세션부터 봄)");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1152 보유: 미국 스탑은 한 시간마다 적힌다고 밝히고, 관측가로 바로 판 스탑은 재진입 금지 줄에만 있다")
+    void usStops() {
+        decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "NO_TRADE", "{}", null);
+        store.insertOrder(new Order(0, "claude", null, "ZZZ", "SELL", null, null, null, PaperBooks.MARKET, PaperBooks.SOURCE_STOP, PaperBooks.ORDER_PENDING, null,
+                json("{\"stopMode\":\"" + PaperStopWatchJob.STOP_MODE + "\",\"stopPrice\":92,\"observedPrice\":91.5,\"barDate\":\"2026-10-27\"}"), MON,
+                Instant.parse("2026-10-27T14:35:20Z"), TUE, null));
+        filled(order("claude", null, "YYY", "SELL", 3, null, PaperBooks.SOURCE_STOP, "FILLED", null, "{\"stopPrice\":10,\"observedPrice\":9.5}", TUE), TUE);
+        store.upsertLockout(new Lockout("claude", "YYY", LocalDate.of(2026, 11, 3), "트레일링 스탑 −8%: 최고가 $10.87 → 관측가 $9.5 (2026-10-27)"));
+
+        AskSource source = ask.holdings("US").get(0);
+
+        assertThat(rows(source, STOPS)).singleElement().satisfies(row -> assertThat(row).containsEntry("종목", "ZZZ").containsEntry("시점", "장중 시장가 10:36 ET")
+                .containsEntry("스탑이 걸린 날", "2026-10-27").containsEntry("감지한 시각", "2026-10-27 23:35 KST").containsEntry("스탑이 걸린 가격(체결가 아님)", "$91.5")
+                .containsEntry("체결을 적는 때", "다음 장부 처리 때(시세를 한 시간마다 받은 뒤)"));
+        assertThat(rows(source, "재진입 금지")).singleElement().satisfies(row -> assertThat(row).containsEntry("종목", "YYY"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1152 결정: 취소·만료의 까닭을 '거절 사유'라고 적지 않는다")
+    void reasonIsNamedByStatus() {
+        long id = decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "OK", "{}", null);
+        store.insertOrder(order("claude", id, "AAA", "BUY", null, 7.0, "CLAUDE", PaperBooks.ORDER_CANCELLED, "다음 결정이 대신함", null, MON));
+        store.insertOrder(order("claude", id, "BBB", "BUY", null, 7.0, "CLAUDE", PaperBooks.ORDER_EXPIRED, "그 세션에 체결되지 못함", null, MON));
+        store.insertOrder(order("claude", id, "CCC", "BUY", null, 7.0, "CLAUDE", "REJECTED", "현금 부족", null, MON));
+        List<Map<String, Object>> orders = rows(ask.decisions("US").get(0), "주문");
+        assertThat(orders.get(0)).containsEntry("상태", "취소").containsEntry("취소 사유", "다음 결정이 대신함").doesNotContainKey("거절 사유");
+        assertThat(orders.get(1)).containsEntry("상태", "만료").containsEntry("만료 사유", "그 세션에 체결되지 못함").doesNotContainKey("거절 사유");
+        assertThat(orders.get(2)).containsEntry("상태", "검증에서 거절").containsEntry("거절 사유", "현금 부족");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1152 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1152 한국의 대기 주문은 밤에 체결을 적기 전이라는 한 줄을 결정·장중 판단·대기 주문에 붙인다 — 대기가 없거나 미국이면 붙이지 않는다")
+    void koreanPendingOrdersCarryTheLedgerNote() {
+        Order stop = krStopDay();
+        decide("kr_claude", KR_THU, RuleBookService.INTRADAY_1, "2026-10-30T05:50:00Z", "NO_TRADE", "{}", null);
+        for (AskSource source : List.of(ask.decisions("KR").get(0), ask.intraday("KR").get(0), ask.orders("KR").get(0))) {
+            assertThat(source.body().get("참고")).as(source.title()).isEqualTo("한국 장부는 체결을 거래일 20:30 KST 뒤에 한꺼번에 적음(장중 감시 스탑은 장중 기록 설정을 켰으면 먼저 적힐 수 있음)"
+                    + " — 시각이 지난 주문의 '대기'는 아직 적지 않은 것이고, 체결되지 않았다는 뜻이 아님");
+            assertThat(source.body().keySet().stream().toList()).as("주문보다 앞").startsWith("계좌", "참고");
+        }
+        store.markOrderFilled(stop.id(), Instant.parse("2026-10-30T12:05:00Z"));
+        for (AskSource source : List.of(ask.decisions("KR").get(0), ask.intraday("KR").get(0), ask.orders("KR").get(0))) {
+            assertThat(source.body()).as(source.title()).doesNotContainKey("참고");
+        }
+        long id = decide("claude", MON, RuleBookService.SCHEDULED, "2026-10-27T13:46:00Z", "OK", "{}", null);
+        store.insertOrder(order("claude", id, "AAA", "BUY", null, 7.0, "CLAUDE", PaperBooks.ORDER_PENDING, null, null, MON));
+        assertThat(ask.decisions("US").get(0).body()).as("미국은 매시 적음").doesNotContainKey("참고");
     }
 
     @Test
