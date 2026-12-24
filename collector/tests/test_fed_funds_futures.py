@@ -113,6 +113,24 @@ def test_그_밖의_시각과_주말_휴장일은_한_번도_묻지_않고_정�
     assert (world.asked, world.fred_asked, world.saved) == ([], [], {})
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1154 — 세션 날 저녁에 받은 값이 그 뒤에 바뀌어도 그대로 남음")
+def test_QA_1154_저녁과_다음_날_새벽의_종가가_다르면_새벽_값이_남는다(monkeypatch):
+    """
+    Yahoo가 세션 날 저녁에 주는 종가는 그 뒤에도 바뀝니다(운영 12-23 세션: 18시 회차의 값이 다음 날 아침에 13개 달 가운데 9개 달에서 달랐음).
+    한 세션은 한 번만 저장하므로, 저녁에 받으면 바뀌기 전의 값이 다음 세션까지 화면에 남습니다.
+    """
+    saved = {"session": "2026-12-18"}
+    for now, price in ((_ny(MONDAY, 18), 98.905), (_ny(MONDAY, 19), 98.905), (_ny(date(2026, 12, 22), 5), 98.9)):
+        world = World(monkeypatch, now, _frames(MONDAY, {"2026-12-21": price}), stored=saved)
+        try:
+            tasks.task_fed_funds_futures()
+        except tasks.Idle:
+            pass
+        saved = world.saved.get(catalog.SNAP_FED_FUNDS_FUTURES, saved)
+    assert saved["session"] == "2026-12-21"
+    assert [row["price"] for row in saved["months"]] == [98.9] * 13
+
+
 @pytest.mark.parametrize("stored", ["2026-12-21", "2026-12-22"])
 def test_이미_받은_세션이나_더_새로운_저장본이면_묻지도_덮지도_않는다(monkeypatch, stored):
     world = World(monkeypatch, _ny(MONDAY, 18), _frames(MONDAY, {"2026-12-21": 98.9}), stored={"session": stored})
