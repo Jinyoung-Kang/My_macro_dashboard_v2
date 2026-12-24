@@ -1564,6 +1564,47 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @DisplayName("QA-1145: 놓침으로 알린 뒤 백엔드를 다시 띄우고 그 매수가 취소로 끝나도 STOP_SELL 놓침 1(다시 알리지 않음)·장중 창 요약 놓침 1 — 다시 띄우지 않은 날과 같음")
+    void qa1145CountedMissStaysInTheSummaryAfterARestart() {
+        stopOnAnUnfilledBuy();
+        run("09:12:05");
+        run("09:15:05");
+        assertStopMissedOnce("창이 끝남");
+
+        job = restartedJob();
+        tossOrderOfA("CANCELED", "0");
+        run("09:16");
+        run("15:19:40");
+
+        assertThat(store.unfinishedOrders("KR")).isEmpty();
+        assertStopMissedOnce("알린 뒤에 매수가 취소돼도 또 알리지 않음");
+        assertMirrorSummaryMissedOne();
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
+    }
+
+    @Test
+    @DisplayName("QA-1145: 첫 매수가 취소로 끝나 다시 낸 두 번째 매수(시도 2)가 끝나지 않은 채 그 종목의 스탑 창이 끝나도 STOP_SELL 놓침 1·장중 창 요약 놓침 1")
+    void qa1145SecondAttemptBuyCounts() {
+        timedBuyBesideAKeptHolding();
+        tossOrderOfA("CANCELED", "0");
+        run("09:10:40");   // 맞추기 창 안이라 같은 매수를 한 번 더 냄(T-2)
+        assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20", "BUY " + A + " DAY 20");
+        CollectorTradeClient.BrokerOrder second = broker("T-2", A, "BUY", "DAY", "PENDING", "20", null, clock.now, null);
+        when(client.order("T-2")).thenReturn(Reply.of(second));
+        when(client.openOrders()).thenReturn(Reply.of(List.of(second)));
+        stopOnA();
+        run("09:12:05");
+        assertThat(events("STOP_SELL")).as("창 안에서는 매수가 끝나기를 기다림").isEmpty();
+        run("09:15:05");
+        run("15:19:40");
+
+        assertThat(store.unfinishedOrders("KR")).singleElement().satisfies(r -> assertThat(r.attempt()).isEqualTo(2));
+        assertStopMissedOnce("창이 끝남 — 두 번째 매수는 아직 진행 중");
+        assertMirrorSummaryMissedOne();
+        assertThat(sentSummaries()).as("매도는 없음").hasSize(2);
+    }
+
+    @Test
     @DisplayName("QA-1145: 그 매수가 장 끝까지 한 주도 체결되지 않아도 STOP_SELL 놓침 1·장중 창 요약 놓침 1 — 팔 것이 없던 날의 알림이 될 수 있음을 받아들인 것")
     void qa1145StopMissStaysWhenTheBuyNeverFills() {
         stopOnAnUnfilledBuy();
