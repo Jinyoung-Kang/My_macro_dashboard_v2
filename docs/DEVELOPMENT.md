@@ -539,7 +539,7 @@ printf 'COMPOSE_FILE=docker-compose.yml:compose.vultr.yml\nAWS_BACKUP_BUCKET=%s\
   서버 전용 이름은 서버의 지금 값을 그대로 이어 붙이므로, 실제 매매를 켠 채 다시 전달해도 서버 스위치·한도·토스 키가 그대로입니다
   (예전 절차는 서버 `.env`를 통째로 덮어써, 로컬의 빈 줄 때문에 토스 키가 빈 값이 되면 수집기가 알림 없이 키 없음(`not-configured`)으로 주문 전에 막힐 수 있었음).
 - 텔레그램 봇은 다섯 개입니다(알림 넷 2026-11-08, 문답 하나 2026-12-22) — 운영 `TELEGRAM_BOT_TOKEN`, 미국 모의 `TELEGRAM_US_BOT_TOKEN`, 한국 모의 `TELEGRAM_KR_BOT_TOKEN`, 실제 계좌·ISA `TELEGRAM_ACCOUNT_BOT_TOKEN`, 문답 `TELEGRAM_ASK_BOT_TOKEN`. 대화방은 `TELEGRAM_CHAT_ID` 하나를 함께 쓰고, 토큰이 빈 알림은 운영 봇으로 갑니다. 문답 봇만 글을 받으며(`TELEGRAM_ASK_ENABLED=true`일 때), 토큰이 비면 운영 봇으로 넘어가지 않고 받지 않습니다. 새 봇은 텔레그램에서 시작(Start)을 눌러 둬야 메시지를 받습니다.
-- 문답 켜기([ADR 0059](adr/0059-ask.md)·[ADR 0060](adr/0060-ask-account-cards.md) — 스위치마다 따로, 그때 사용자 확인): 서버 `.env`에 적고 `deploy.sh`.
+- 문답 켜기([ADR 0059](adr/0059-ask.md)·[ADR 0060](adr/0060-ask-account-cards.md) · 순서와 볼 것은 [켜기 절차](specs/2026-12-24-ask-enable.md) — 스위치마다 따로, 그때 사용자 확인): 서버 `.env`에 적고 `deploy.sh`.
   - 웹 문답 `ASK_ENABLED=true`.
   - 텔레그램 문답: BotFather에서 새 봇을 만들고(그룹 초대 끔) 그 봇에서 Start를 누른 뒤 `TELEGRAM_ASK_BOT_TOKEN`과 `TELEGRAM_ASK_ENABLED=true`. 로그의 '텔레그램 문답 켜짐'을 확인하고 도움말(`/help`)부터 보냅니다.
     켜기 10분 전보다 먼저 보낸 글(Start 포함)에는 답하지 않고, 자유 질문은 `ASK_ENABLED`도 켜져 있어야 답합니다. 같은 토큰을 다른 곳에서 받으면 409로 서로 끊기고, 2분을 넘기면 운영 봇이 한 번 알립니다.
