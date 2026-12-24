@@ -32,6 +32,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 
 /**
@@ -46,6 +50,9 @@ import java.util.regex.Pattern;
  *   <li>수집기가 돌려준 outcome(ACCEPTED·REJECTED·UNKNOWN·NOT_SENT)은 그대로</li>
  * </ul>
  * 수집기 안의 재시도는 401 뒤 같은 키 한 번뿐이고, 이 클래스는 다시 보내지 않습니다(재전송은 실행기 한 곳 — 명세 §4).
+ *
+ * <p><b>시한은 답의 본문까지</b> 듣습니다(QA-1151) — 읽기 시간 초과 안에 머리글이 오지 않거나, 본문이 그보다 {@link #BODY_GRACE} 넘게 늦으면 끊고 같은 읽기 시간
+ * 초과(UNKNOWN, {@code collector-timeout})로 봅니다.
  *
  * <p><b>로그·값</b>: 로그에는 경로 이름(주문 번호 자리는 {@code {orderId}}로)·상태 코드·예외 클래스 이름만 남깁니다 — 오류 응답 본문·요청 본문·주문 번호·
  * 계좌 값은 남기지 않습니다(Spring은 4xx·5xx 본문을 예외 메시지에 넣으므로 이 클래스는 JDK {@link HttpClient}로 직접 부르고 본문을 로그에 쓰지
@@ -73,6 +80,11 @@ public class CollectorTradeClient {
     static final Duration STATUS_READ_TIMEOUT = Duration.ofSeconds(5);
     /** 사전 조회(보유·매수 가능·매도 가능·현재가·상한가 — 캐시 없이 여러 호출)의 읽기 시간 초과. */
     static final Duration PREFLIGHT_READ_TIMEOUT = Duration.ofSeconds(40);
+    /**
+     * 읽기 시간 초과 뒤 본문이 끝나기를 더 기다리는 여유. 0이면 안 됩니다 — 상태 조회는 연결과 읽기의 시간 초과가 둘 다 5초라, 바깥 시한이 먼저 끝나 연결 시간 초과
+     * ({@code collector-unreachable})가 읽기 시간 초과({@code collector-timeout})로 바뀝니다.
+     */
+    private static final Duration BODY_GRACE = Duration.ofSeconds(1);
 
     /** 사유 코드 — 수집기 계약(명세 §5.2)과 같은 모양만 받습니다. */
     private static final Pattern CODE = Pattern.compile("^[a-z0-9-]{1,40}$");
@@ -473,10 +485,9 @@ public class CollectorTradeClient {
         String label = "POST /toss/trading/orders";
         HttpResponse<String> response;
         try {
-            response = http.send(authorized(HttpRequest.newBuilder(uri("/toss/trading/orders")))
+            response = exchange(authorized(HttpRequest.newBuilder(uri("/toss/trading/orders")))
                     .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8))
-                    .timeout(orderReadTimeout).build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    .POST(HttpRequest.BodyPublishers.ofString(requestBody, StandardCharsets.UTF_8)), orderReadTimeout);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.warn("수집기 호출 중단 ({}): {}", label, e.getClass().getSimpleName());
@@ -559,9 +570,8 @@ public class CollectorTradeClient {
         String label = "POST /toss/trading/orders/{orderId}/cancel";
         HttpResponse<String> response;
         try {
-            response = http.send(authorized(HttpRequest.newBuilder(uri("/toss/trading/orders/" + orderId + "/cancel")))
-                    .POST(HttpRequest.BodyPublishers.noBody())
-                    .timeout(orderReadTimeout).build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            response = exchange(authorized(HttpRequest.newBuilder(uri("/toss/trading/orders/" + orderId + "/cancel")))
+                    .POST(HttpRequest.BodyPublishers.noBody()), orderReadTimeout);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.warn("수집기 호출 중단 ({}): {}", label, e.getClass().getSimpleName());
@@ -689,7 +699,7 @@ public class CollectorTradeClient {
         }
         HttpResponse<String> response;
         try {
-            response = http.send(authorized(builder).timeout(timeout).build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            response = exchange(authorized(builder), timeout);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.warn("수집기 호출 중단 ({}): {}", label, e.getClass().getSimpleName());
@@ -717,6 +727,49 @@ public class CollectorTradeClient {
             return Reply.failed(reason == null ? "collector-not-ok" : reason);
         }
         return Reply.of(body);
+    }
+
+    /**
+     * 요청 하나를 한 번 보내고 답의 본문까지 받습니다. {@link HttpRequest}의 시한은 머리글이 올 때까지만 들어, {@link HttpClient#send}로 부르면 본문이 멎은 답에서
+     * 부른 스레드(실제 매매 주기)가 돌아오지 않습니다(QA-1151).
+     *
+     * <ul>
+     *   <li><b>연결·머리글</b>은 요청의 시한이 그대로 맡습니다 — 아직 연결 전이었는지(NOT_SENT)는 그쪽만 압니다. 바깥 시한은 {@link #BODY_GRACE}만큼 늦게 끝나
+     *       본문이 멎은 답만 끊습니다.</li>
+     *   <li><b>던지는 예외</b>는 {@code HttpClient.send}와 같은 모양입니다({@link #sendFailure}) — 부르는 쪽의 결과 분류가 그대로여야 합니다. 바깥 시한은
+     *       연결 시한 예외가 아닌 {@link HttpTimeoutException}이라 늘 UNKNOWN입니다.</li>
+     *   <li>이미 중단된 스레드면 보내지 않습니다({@code HttpClient.send}와 같음). {@code sendAsync}는 이것을 보지 않아, 이 검사를 빼면 바로 취소해도 부하 속에서 가끔
+     *       요청이 나갑니다 — 시험은 그 경합을 늘 잡지 못합니다.</li>
+     *   <li>시한이나 중단으로 그만두면 취소해 그 연결을 버립니다(HTTP/1.1). 끝난 요청에는 취소가 아무 일도 하지 않습니다.</li>
+     * </ul>
+     */
+    private HttpResponse<String> exchange(HttpRequest.Builder builder, Duration timeout) throws IOException, InterruptedException {
+        if (Thread.interrupted()) {
+            throw new InterruptedException();
+        }
+        CompletableFuture<HttpResponse<String>> pending = http.sendAsync(builder.timeout(timeout).build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        try {
+            return pending.get(timeout.plus(BODY_GRACE).toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            throw new HttpTimeoutException("답의 본문이 시한 안에 끝나지 않음");
+        } catch (ExecutionException e) {
+            throw sendFailure(e.getCause());
+        } finally {
+            pending.cancel(true);
+        }
+    }
+
+    /**
+     * {@code sendAsync}의 실패 원인을 {@code HttpClient.send}가 던지는 모양으로 바꿉니다 — 시한 초과(연결 시한 포함)와 연결 실패는 그 종류 그대로, 나머지는
+     * {@link Error}까지 IOException으로 감쌉니다. {@link #classify}는 감싼 예외를 한 겹만 보므로, 다른 IOException을 감싸지 않고 넘기면 그 안쪽의 원인으로
+     * NOT_SENT가 될 수 있습니다.
+     */
+    static IOException sendFailure(Throwable cause) {
+        if (cause instanceof HttpTimeoutException || cause instanceof ConnectException) {
+            return (IOException) cause;
+        }
+        return new IOException(cause);
     }
 
     private HttpRequest.Builder authorized(HttpRequest.Builder builder) {

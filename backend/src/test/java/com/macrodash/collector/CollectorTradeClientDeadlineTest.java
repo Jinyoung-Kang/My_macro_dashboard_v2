@@ -4,8 +4,8 @@ import com.macrodash.collector.CollectorTradeClient.Outcome;
 import com.macrodash.config.AppProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -13,11 +13,15 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -175,7 +179,6 @@ class CollectorTradeClientDeadlineTest {
 
     @ParameterizedTest
     @EnumSource(Place.class)
-    @Disabled("QA-1151 재현 — 본문이 멎으면 끝나지 않음, 다음 커밋에서 고침")
     @DisplayName("QA-1151: 머리글 200 뒤 본문이 멎음 — 시한에 끊고 결과 모름(collector-timeout), 요청은 한 번, 그 연결은 버리고 다음 요청은 나간다")
     void stalledBodyIsUnknownTimeout(Place place) throws Exception {
         CollectorTradeClient client = client(SHORT);
@@ -273,5 +276,25 @@ class CollectorTradeClientDeadlineTest {
         assertThat(place.call(client)).isEqualTo(place.expect(Outcome.ACCEPTED, null));
         assertThat(requestBodies).as("뒤에 부른 한 번만 나감").hasSize(1);
         assertThat(connections).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("보내기 실패의 원인마다 분류와 사유 코드가 HttpClient.send로 부를 때와 같다 — Error도 감싸서 돌려준다")
+    void failureCausesKeepTheirClassification() {
+        assertThat(classified(new HttpConnectTimeoutException("connect"))).isEqualTo(new Result(Outcome.NOT_SENT, "collector-unreachable"));
+        assertThat(classified(new ConnectException("refused"))).isEqualTo(new Result(Outcome.NOT_SENT, "collector-unreachable"));
+        assertThat(classified(new UnresolvedAddressException())).isEqualTo(new Result(Outcome.NOT_SENT, "collector-unreachable"));
+        assertThat(classified(new HttpTimeoutException("read"))).isEqualTo(new Result(Outcome.UNKNOWN, "collector-timeout"));
+        Result io = new Result(Outcome.UNKNOWN, "collector-io");
+        assertThat(classified(new IOException("reset"))).isEqualTo(io);
+        assertThat(classified(new IOException("wrapped", new ConnectException("inner")))).as("안쪽 원인으로 NOT_SENT가 되지 않음").isEqualTo(io);
+        assertThat(classified(new IllegalArgumentException("x"))).isEqualTo(io);
+        assertThat(classified(new IllegalStateException("x"))).isEqualTo(io);
+        assertThat(classified(new StackOverflowError())).isEqualTo(io);
+    }
+
+    private static Result classified(Throwable cause) {
+        IOException thrown = CollectorTradeClient.sendFailure(cause);
+        return new Result(CollectorTradeClient.classify(thrown), CollectorTradeClient.transportCode(thrown));
     }
 }
