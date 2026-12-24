@@ -148,6 +148,35 @@ def test_연합뉴스_합성_고정본도_rfc822로_읽는다():
     ]
 
 
+# ==============================================================================
+# 2-1. 요약 — 출처가 HTML을 한 번 더 감싸(이스케이프해) 보내는 두 피드 (QA-1155, 글은 모두 지어낸 값)
+# ==============================================================================
+def _summary(key: str, description: str) -> str | None:
+    raw = ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>x</title><item><title>시험 제목</title>'
+           '<link>https://example.com/a</link><pubDate>Mon, 26 Oct 2026 17:30:00 +0900</pubDate>'
+           f'<description><![CDATA[{description}]]></description></item></channel></rss>').encode("utf-8")
+    return _parse(key, raw).items[0].get("summary")
+
+
+ESCAPED_AGAIN = [
+    # 한국은행 — 벗기면 HTML이라 태그까지 지웁니다. 꾸밈 칸(style)의 글자가 요약에 남지 않습니다.
+    ("bok_press", "&lt;p style=&quot;font-family: &#39;시험체&#39;, sans-serif;&quot;&gt;&lt;span&gt;시험 지수는 100.0으로 &lt;/span&gt;&lt;b&gt;1.1p 하락&lt;/b&gt;&lt;/p&gt;",
+     "시험 지수는 100.0으로 1.1p 하락"),
+    ("bok_press", "&lt;p&gt;가&amp;nbsp;나 &amp;amp; 다&lt;/p&gt;\r\n&lt;p&gt;라&lt;/p&gt;", "가 나 & 다\n\n라"),
+    ("bok_press", "&lt;p&gt;&lt;br&gt;&lt;/p&gt;", None),
+    # 연합뉴스 — 따옴표는 한 번, &·<·>는 두 번 감싸 옵니다.
+    ("yna_market", "(서울=시험통신) 가나&amp;amp;다라(이하 가&amp;amp;다)는 &apos;시험 계약&apos;을 맺었다...", "(서울=시험통신) 가나&다라(이하 가&다)는 '시험 계약'을 맺었다..."),
+    # 벗긴 꺾쇠는 태그가 아니라 글자입니다 — 태그로 읽어 지우면 회사 이름이 통째로 사라집니다.
+    ("yna_market", "&amp;lt;AB시험카드&amp;gt;", "<AB시험카드>"),
+]
+
+
+@pytest.mark.parametrize("key, description, expected", ESCAPED_AGAIN)
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="QA-1155 — 한 번 더 감싼 요약을 한 번만 풀어 태그와 특수문자가 남음")
+def test_QA_1155_출처가_한_번_더_감싼_요약도_글자만_남긴다(key, description, expected):
+    assert _summary(key, description) == expected
+
+
 @pytest.mark.parametrize("raw, time_format, expected", [
     # 시간대 없는 rfc822는 naive_tz(KST)로 봅니다.
     ("Mon, 26 Oct 2026 17:30:00", "rfc822", (datetime(2026, 10, 26, 8, 30, tzinfo=timezone.utc), date(2026, 10, 26), "second")),
