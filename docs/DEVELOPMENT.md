@@ -630,7 +630,7 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
   창이 지난 뒤 다시 돌리고, 알고 진행할 때만 `REALTRADE_DEPLOY_OK=1 bash scripts/vultr/deploy.sh`. 상태는 postgres의 `real_trade_config`를 읽기만 하고(표가 없으면 통과, 읽지 못하면 경고만), 꺼져 있지 않으면
   창 밖에서도 '참고' 한 줄을 찍습니다 — 장중 따라 하기 주문은 정규장 어느 시각에도 있을 수 있어 정규장 밖 배포가 낫습니다.
   다시 만들 때 백엔드는 150초·수집기는 30초까지 정상 종료를 기다립니다(`compose.vultr.yml`의 `stop_grace_period` — 웹 서버 종료 단계 30초, 백엔드 종료 훅이 진행 중인 주기를 60초까지,
-  그 안의 주문 읽기 상한 25초, ISA 정기 작업 종료 대기 30초, 수집기 주문 한 건 예산 20초. 기본 10초면 보내던 주문이 SIGKILL로 잘려 결과 모름이 됨 — OPS-2·QA-257).
+  그 안의 주문 읽기 상한 26초, ISA 정기 작업 종료 대기 30초, 수집기 주문 한 건 예산 20초. 기본 10초면 보내던 주문이 SIGKILL로 잘려 결과 모름이 됨 — OPS-2·QA-257).
   열린 실시간 시세 연결(SSE)은 종료가 시작되면 바로 닫으므로 평소에는 종료 단계 30초를 다 쓰지 않습니다.
 - 정리(성공한 배포의 끝에서만): 매달린 이미지를 지우고, 빌드 캐시는 크기 상한까지만 줄입니다 — `docker builder prune -f --max-used-space <상한>`,
   상한은 `BUILD_CACHE_MAX`(환경변수 → 서버 `.env` → 기본 15GB, 예 `BUILD_CACHE_MAX=25GB bash scripts/vultr/deploy.sh`). 그 정리가 실패하면

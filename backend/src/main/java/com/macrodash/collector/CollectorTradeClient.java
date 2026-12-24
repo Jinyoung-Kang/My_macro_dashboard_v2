@@ -735,7 +735,7 @@ public class CollectorTradeClient {
      *
      * <ul>
      *   <li><b>연결·머리글</b>은 요청의 시한이 그대로 맡습니다 — 아직 연결 전이었는지(NOT_SENT)는 그쪽만 압니다. 바깥 시한은 {@link #BODY_GRACE}만큼 늦게 끝나
-     *       본문이 멎은 답만 끊습니다.</li>
+     *       본문이 멎은 답과, 요청의 시한 뒤에도 끝나지 않는 주소 풀이(DNS)를 끊습니다 — 뒤쪽은 연결 전이어도 UNKNOWN입니다(보낸 요청을 안 보냈다고 하지 않는 쪽).</li>
      *   <li><b>던지는 예외</b>는 {@code HttpClient.send}와 같은 모양입니다({@link #sendFailure}) — 부르는 쪽의 결과 분류가 그대로여야 합니다. 바깥 시한은
      *       연결 시한 예외가 아닌 {@link HttpTimeoutException}이라 늘 UNKNOWN입니다.</li>
      *   <li>이미 중단된 스레드면 보내지 않습니다({@code HttpClient.send}와 같음). {@code sendAsync}는 이것을 보지 않아, 이 검사를 빼면 바로 취소해도 부하 속에서 가끔

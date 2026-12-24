@@ -1370,13 +1370,19 @@ def _duration_seconds(value: str) -> float:
     return int(match.group(1) or 0) * 60 + int(match.group(2) or 0)
 
 
+def _order_wait_seconds(client: str) -> int:
+    """백엔드가 주문 POST 하나를 기다리는 가장 긴 시간 — 읽기 상한 + 답의 본문을 더 기다리는 여유(QA-1151)."""
+    read = int(re.search(r"\bORDER_READ_SECONDS\s*=\s*(\d+)\s*;", client).group(1))
+    return read + int(re.search(r"\bBODY_GRACE\s*=\s*Duration\.ofSeconds\((\d+)\)\s*;", client).group(1))
+
+
 def test_OPS2_Vultr_덧붙임은_백엔드와_수집기가_보내던_실제_주문을_끝낼_때까지_정지를_기다린다():
     services = yaml.safe_load((ROOT / "compose.vultr.yml").read_text(encoding="utf-8"))["services"]
     job = (ROOT / "backend/src/main/java/com/macrodash/feature/realtrade/RealTradeJob.java").read_text(encoding="utf-8")
     client = (ROOT / "backend/src/main/java/com/macrodash/collector/CollectorTradeClient.java").read_text(encoding="utf-8")
     trade = (ROOT / "collector/app/services/toss_trade.py").read_text(encoding="utf-8")
     shutdown_wait = int(re.search(r"\bSHUTDOWN_WAIT_SECONDS\s*=\s*(\d+)\s*;", job).group(1))
-    order_read = int(re.search(r"\bORDER_READ_SECONDS\s*=\s*(\d+)\s*;", client).group(1))
+    order_read = _order_wait_seconds(client)
     order_budget = float(re.search(r"^ORDER_BUDGET_SECONDS\s*=\s*([\d.]+)", trade, re.M).group(1))
 
     backend = _duration_seconds(str(services["backend"].get("stop_grace_period", "10s")))
@@ -1400,7 +1406,7 @@ def test_QA257_Vultr_덧붙임의_백엔드_정지_유예는_종료_단계와_�
     shutdown_phase = _duration_seconds(str(phase)) if phase else 30      # 스프링 부트 기본값
     real_trade_wait = int(re.search(r"\bSHUTDOWN_WAIT_SECONDS\s*=\s*(\d+)\s*;", job).group(1))
     isa_wait = int(re.search(r"\bSHUTDOWN_WAIT_SECONDS\s*=\s*(\d+)\s*;", isa).group(1))
-    order_read = int(re.search(r"\bORDER_READ_SECONDS\s*=\s*(\d+)\s*;", client).group(1))
+    order_read = _order_wait_seconds(client)
 
     backend = _duration_seconds(str(services["backend"].get("stop_grace_period", "10s")))
 

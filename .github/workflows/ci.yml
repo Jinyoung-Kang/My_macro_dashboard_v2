@@ -258,7 +258,7 @@ jobs:
             echo "::error::PUBLIC_ORIGIN이 비어도 해석됨 — 화면 주소 없이 떠 로그인할 수 없음"; exit 1
           fi
           jq -e '.services.postgres | (.image | startswith("postgres:")) and .stop_grace_period == "30s"' "$RUNNER_TEMP/vultr.json"
-          # 실제 매매(ADR 0028) — 백엔드는 웹 서버 종료 단계 30초 + 종료 훅 60초 + 주문 읽기 25초 + ISA 종료 대기 30초, 수집기는 주문 예산 20초보다
+          # 실제 매매(ADR 0028) — 백엔드는 웹 서버 종료 단계 30초 + 종료 훅 60초 + 주문 읽기 26초 + ISA 종료 대기 30초, 수집기는 주문 예산 20초보다
           # 길게(compose는 150s를 2m30s로 풂, OPS-2·QA-257)
           jq -e '.services.backend.stop_grace_period == "2m30s" and .services.collector.stop_grace_period == "30s"' "$RUNNER_TEMP/vultr.json"
           jq -e '.services.backend.environment | .COOKIE_SECURE == "true" and .DASHBOARD_LOCAL_NO_LOGIN == "false" and .MAIL_HOST == ""' "$RUNNER_TEMP/vultr.json"

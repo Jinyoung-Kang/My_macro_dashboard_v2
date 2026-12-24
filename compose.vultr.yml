@@ -86,9 +86,9 @@ services:
 
   backend:
     # 실제 매매(ADR 0028)의 종료 훅(RealTradeJob.stop)은 새 전송을 막고 진행 중인 주기를 60초(SHUTDOWN_WAIT_SECONDS)까지 기다립니다 — 그 안의
-    # 주문 POST 읽기 상한은 25초(CollectorTradeClient.ORDER_READ_SECONDS). 기본 10초면 그 전에 SIGKILL을 맞아 보내던 주문의 결과를 기록하지
+    # 주문 POST를 기다리는 상한은 26초(CollectorTradeClient.ORDER_READ_SECONDS 25초 + 본문 여유 BODY_GRACE 1초). 기본 10초면 그 전에 SIGKILL을 맞아 보내던 주문의 결과를 기록하지
     # 못하고 다음 기동 때 결과 모름(UNKNOWN)으로 정리됩니다. 그 앞에는 웹 서버의 정상 종료 단계(끝나지 않은 요청을 최대 30초 기다림 — 설정이
-    # 없으면 스프링 기본값)가, 뒤에는 ISA 정기 작업의 종료 대기 30초(ManualAccountJob)가 같은 유예를 나눠 씁니다. 넷의 합(145초)보다 길게
+    # 없으면 스프링 기본값)가, 뒤에는 ISA 정기 작업의 종료 대기 30초(ManualAccountJob)가 같은 유예를 나눠 씁니다. 넷의 합(146초)보다 길게
     # 줍니다(OPS-2·QA-257 — 대조 시험이 Java 상수와 비교).
     stop_grace_period: 150s
     environment:
