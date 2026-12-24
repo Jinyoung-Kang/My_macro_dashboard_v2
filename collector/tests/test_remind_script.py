@@ -363,10 +363,10 @@ def test_알림_글_폴더에는_이름_꼴이_맞는_글만_있다():
 @pytest.mark.parametrize("path", _texts(), ids=lambda p: p.name)
 def test_알림_글은_기한과_하는_법을_적고_비밀값과_이모지가_없다(path):
     text = path.read_text(encoding="utf-8")
-    assert text.startswith("[할 일 알림] "), "첫 줄은 알림 머리"
+    assert text.startswith("[할 일] "), "첫 줄은 알림 머리(2026-12-22에 다른 알림과 모양을 맞춤 — remind.sh 머리 설명)"
     assert 0 < len(text.strip()) <= 3900, "텔레그램 한 통(4096자)에 들어가야 합니다 — 스크립트 상한 3900자"
-    assert "\n언제까지: " in text, "언제까지 해야 하는지"
-    assert "\n하는 법" in text and "\n1. " in text, "어떻게 하는지(차례)"
+    assert "\n언제까지\n" in text, "언제까지 해야 하는지"
+    assert "\n할 일\n1. " in text, "어떻게 하는지(차례)"
     assert not _EMOJI_RE.search(text), "이모지를 쓰지 않습니다"
     assert not _BANNED_RE.search(text), "주소·tailnet 이름·IP·비밀값 이름을 넣지 않습니다"
     assert "\t" not in text and "\r" not in text
