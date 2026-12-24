@@ -1777,15 +1777,16 @@ class RealTradeJob {
             boolean deferred = DEFERRED_SKIPS.stream().anyMatch(reason -> windowSkips.getOrDefault(reason, Set.of()).contains("root:" + root));
             if (win == null || c.now.isAfter(win.end())) {
                 if (rows.isEmpty() && !c.day.handledRoots.contains(root)) {
-                    if (stop && !c.day.stopMissCounted.contains(root)) {
+                    if (stop && !c.day.stopMissCounted.contains(root) && stopAlreadyFlat(c, o, upcoming, ended)) {
                         Set<String> buying = ownBuysNow(c);
                         if (buying == null) {
                             continue;   // 놓침인지 아직 모름 — 다음 주기에 다시 봄(창이 끝나 보낼 것은 없음)
                         }
-                        if (!buying.contains(o.ticker()) && stopAlreadyFlat(c, o, upcoming, ended)) {
-                            c.day.handledRoots.add(root);   // 팔 보유가 없음 — 묶음이 팔았거나 처음부터 없음(다시 띄운 뒤에도 놓침이 아님, QA-321)
+                        c.day.handledRoots.add(root);   // 팔 보유가 없음 — 묶음이 팔았거나 처음부터 없음(다시 띄운 뒤에도 놓침이 아님, QA-321)
+                        if (!buying.contains(o.ticker())) {
                             continue;
                         }
+                        // 이 기능의 매수가 아직 끝나지 않음 — 그날 닫는 것은 같고, 아래에서 놓침으로 세어 알리기만 함(QA-1145)
                     }
                     if (!deferred) {
                         c.day.miss(window, "root:" + root);   // 미룬 뿌리는 창 요약이 '미룸'으로 셈(두 번 세지 않음)
@@ -1938,7 +1939,7 @@ class RealTradeJob {
      * 맞음입니다(그날 시각 맞추기 묶음이 목표 0으로 팔았거나 처음부터 들지 않음). 그 판단은 메모리({@code handledRoots})에만 있어 백엔드를 다시 띄우면 사라져,
      * 예전에는 다시 띄운 첫 주기가 묶음이 이미 판 스탑을 놓침으로 알렸습니다. 계좌는 그 주기에 한 번만 읽고(창이 끝난 스탑 종목만 — 매도 가능 수량은 묻지
      * 않음), 읽지 못하면 오늘 그 종목 매도 행이 그 스탑 기준 시각 뒤에 체결됐는지로 봅니다. 보유가 남았으면(하루 한도로 미룬 채 끝남 등) 예전처럼 놓침입니다.
-     * 이 기능의 매수가 아직 끝나지 않은 종목은 부르는 쪽이 먼저 가려 이 판정을 하지 않습니다({@link #ownBuys}).
+     * 보유가 없어도 이 기능의 매수가 아직 끝나지 않은 종목은 부르는 쪽이 놓침으로 셉니다({@link #ownBuys}).
      */
     private boolean stopAlreadyFlat(Cycle c, DueOrder o, List<DueOrder> upcoming, EndedStops ended) {
         if (o.ticker() == null) {

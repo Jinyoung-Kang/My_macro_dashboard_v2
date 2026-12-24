@@ -1549,7 +1549,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 창이 끝나 놓침으로 알린 스탑을 닫지 않아 시계가 되돌아가면 팔림, 다음 커밋에서 고침")
     @DisplayName("QA-1145: 창이 끝나 놓침으로 알린 스탑도 예전처럼 그날 닫음 — 서버 시계가 창 안으로 되돌아간 사이 매수가 체결돼도 없던 매도가 나가지 않음(알림만 더함)")
     void qa1145MissAtTheWindowEndStillClosesTheStop() {
         stopOnAnUnfilledBuy();
