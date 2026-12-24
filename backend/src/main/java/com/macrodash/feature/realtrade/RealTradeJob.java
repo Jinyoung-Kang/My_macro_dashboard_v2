@@ -1702,7 +1702,8 @@ class RealTradeJob {
      * 끝났는데 새 계획에 아직 1주 이상 팔 것이 남으면(1건 상한) 시도 2를 새로 읽은 수량으로 냅니다(뿌리당 최대 2 — DB 그대로). 매수 멈춤과 상관없습니다.
      * 주기마다 보냄·막힘·놓침이 있으면 스탑 매도 이벤트(건수만 — 알림)를 남깁니다 — 놓침은 창이 끝나도록 행이 없는 뿌리(하루 한도로 미룬 채 끝난 것
      * 포함 — 창 요약은 그것을 미룸으로만 셈), 막힘은 토스 거절·안 보냄과, 팔 보유가 있는데 구조적 건너뜀(매도 가능 수량 0 등)으로 그날 닫은 뿌리입니다
-     * (놓침과 구조적 막힘은 뿌리마다 한 번 — QA-303).
+     * (놓침과 구조적 막힘은 뿌리마다 한 번 — QA-303). 이 기능의 오늘 매수가 아직 끝나지 않은 종목을 주문 없이 닫은 것도 놓침입니다 — 지금 보유가 없어도
+     * 이 뒤에 체결되는 몫을 그날 팔지 않습니다({@link #ownBuyUnfinished}, QA-1145).
      *
      * <p>매수를 보내기 직전에는 따라 하는 책의 오늘 대기 STOP 종목을 다시 읽어 그 종목 매수를 보내지 않습니다(ADR 0033 결정 4).
      */
@@ -1776,7 +1777,8 @@ class RealTradeJob {
             boolean deferred = DEFERRED_SKIPS.stream().anyMatch(reason -> windowSkips.getOrDefault(reason, Set.of()).contains("root:" + root));
             if (win == null || c.now.isAfter(win.end())) {
                 if (rows.isEmpty() && !c.day.handledRoots.contains(root)) {
-                    if (stop && !c.day.stopMissCounted.contains(root) && stopAlreadyFlat(c, o, upcoming, ended)) {
+                    if (stop && !c.day.stopMissCounted.contains(root) && !ownBuyUnfinished(c, o.ticker())
+                            && stopAlreadyFlat(c, o, upcoming, ended)) {
                         c.day.handledRoots.add(root);   // 팔 보유가 없음 — 묶음이 팔았거나 처음부터 없음(다시 띄운 뒤에도 놓침이 아님, QA-321)
                         continue;
                     }
@@ -1848,6 +1850,12 @@ class RealTradeJob {
                     if (stop && stopBlocked(plan, f.account(), o.ticker()) && c.day.stopMissCounted.add(root)) {
                         tally.blocked++;   // 팔 보유가 있는데 구조적 건너뜀으로 그날 닫은 스탑은 막힘으로 알림(QA-303)
                         tally.roots.add(root);
+                    } else if (stop && ownBuyUnfinished(c, o.ticker())) {
+                        c.day.miss(x.window(), key);   // 보유가 없어 닫지만 이 기능의 매수가 아직 끝나지 않음 — 놓침으로 알림(QA-1145)
+                        if (c.day.stopMissCounted.add(root)) {
+                            tally.missed++;
+                            tally.roots.add(root);
+                        }
                     }
                 }
                 continue;
@@ -1925,6 +1933,7 @@ class RealTradeJob {
      * 맞음입니다(그날 시각 맞추기 묶음이 목표 0으로 팔았거나 처음부터 들지 않음). 그 판단은 메모리({@code handledRoots})에만 있어 백엔드를 다시 띄우면 사라져,
      * 예전에는 다시 띄운 첫 주기가 묶음이 이미 판 스탑을 놓침으로 알렸습니다. 계좌는 그 주기에 한 번만 읽고(창이 끝난 스탑 종목만 — 매도 가능 수량은 묻지
      * 않음), 읽지 못하면 오늘 그 종목 매도 행이 그 스탑 기준 시각 뒤에 체결됐는지로 봅니다. 보유가 남았으면(하루 한도로 미룬 채 끝남 등) 예전처럼 놓침입니다.
+     * 이 기능의 매수가 아직 끝나지 않은 종목은 부르는 쪽이 먼저 가려 이 판정을 하지 않습니다({@link #ownBuyUnfinished}).
      */
     private boolean stopAlreadyFlat(Cycle c, DueOrder o, List<DueOrder> upcoming, EndedStops ended) {
         if (o.ticker() == null) {
@@ -1944,6 +1953,17 @@ class RealTradeJob {
         return store.ordersOn(MARKET, c.today).stream().anyMatch(row -> RealTradePlanner.SELL.equals(row.side())
                 && o.ticker().equals(row.symbol()) && row.filledQuantity() != null && row.filledQuantity().signum() > 0
                 && (from == null || row.createdAt() == null || !row.createdAt().isBefore(from)));
+    }
+
+    /**
+     * 오늘 이 기능이 낸 그 종목 매수가 아직 끝나지 않았는가(QA-1145) — 그러면 지금 보유가 없어도 '팔 것이 없음'이 아닙니다. 이 뒤에 체결되면 들고 있게 되는데
+     * 주문 없이 닫은 스탑은 그날 다시 보지 않으므로, 부르는 쪽이 놓침으로 셉니다(알림만 — 주문은 바꾸지 않음). 토스 미체결 목록이 아니라 이 기능의 행으로
+     * 봅니다: 전송 결과를 모르는 매수, 접수 직후라 아직 목록에 없는 매수, 보유와 목록을 읽는 사이에 체결된 매수는 목록에 없습니다. 매도 행은 보지 않고(묶음이
+     * 판 종목의 매도 행이 늦게 끝나도 놓침이 아님), 지난 세션의 남은 행도 보지 않습니다(오늘 체결될 수 없음).
+     */
+    private boolean ownBuyUnfinished(Cycle c, String symbol) {
+        return symbol != null && store.ordersOn(MARKET, c.today).stream().anyMatch(row -> !row.terminal()
+                && RealTradePlanner.BUY.equals(row.side()) && symbol.equals(row.symbol()));
     }
 
     /** 따라 하는 책의 오늘 대기 STOP 종목인가 — 보내기 직전마다 다시 읽음(ADR 0033 결정 4). */

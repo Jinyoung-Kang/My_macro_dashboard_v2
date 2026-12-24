@@ -1522,7 +1522,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1145: 이 기능의 매수가 한 주도 체결되지 않은 채 그 종목의 스탑 창이 끝나면 STOP_SELL 놓침 1(다시 띄워도 한 번만)·장중 창 요약 놓침 1 — "
             + "보유가 없어도 '팔 것이 없음'이 아님(뒤에 체결되는 몫은 그날 팔지 않음)")
     void qa1145StopWindowEndsWhileTheBuyIsUnfilled() {
@@ -1545,7 +1544,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1145: 스탑 창 안에서 이 기능의 매수가 토스 미체결 목록에 보이지 않아(접수 직후·조회 사이 체결) '이미 맞음'으로 그날 닫으면 그때 STOP_SELL 놓침 1 — "
             + "다시 띄워 같은 자리에서 또 닫아도 한 번만")
     void qa1145StopClosedInsideTheWindowWhileTheBuyIsUnfinished() {
@@ -1557,12 +1555,13 @@ class RealTradeJobDbTest {
         job = restartedJob();
         run("09:12:40");
         run("09:15:05");
+        run("15:19:40");
         assertStopMissedOnce("그날 센 뿌리는 이벤트에서 되살림");
+        assertMirrorSummaryMissedOne();
         assertThat(sentSummaries()).containsExactly("BUY " + A + " DAY 20");
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1145 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1145: 매수 전송의 결과를 모르는 채 스탑이 오면 STOP_SELL 놓침 1·장중 창 요약 놓침 1 — 같은 키로 다시 보낸 매수가 뒤에 접수되고 체결될 수 있음")
     void qa1145StopWhileTheBuyOutcomeIsUnknown() {
         when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
