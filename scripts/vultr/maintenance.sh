@@ -12,13 +12,14 @@
 #   1 S3 백업(backup-s3.sh)
 #   2 apt-get update 뒤 Docker 출처(docker-ce·docker-ce-cli·docker-ce-rootless-extras·docker-compose-plugin·containerd.io·docker-buildx-plugin)와
 #     Git PPA(git·git-man) 가운데 보류된 것만 --only-upgrade. 그 밖의 보류는 올리지 않고 이름만 보고(배포판 보안 수정은 자동 업데이트가 맡음).
+#     그 꾸러미의 설치가 덜 끝나 있으면(지난 올림이 설정 단계에서 실패 — 보류 목록에는 안 나옴) 아무것도 올리지 않고 멈춤(QA-1144).
 #   3 이미지 다시 빌드·기동 — deploy.sh --no-fetch(코드를 받지 않음: 날짜를 정해 배포하기로 한 main의 변경이 저절로 나가지 않게) +
 #     OS_PKG_REFRESH=그날 날짜(이미지 안 OS 패키지 층을 새로 만듦)
 #   4 Tailscale — 보류가 있으면 다른 것을 다 올린 뒤·재부팅 앞에 따로 올림. 그다음 확인 넷(tailscaled 동작·tailnet 연결 Running·serve의
 #     https:443 → 127.0.0.1:8201 줄·이름 조회와 /etc/resolv.conf가 Tailscale 리졸버가 아님). 어긋나면 복구 한 번(sudo bash
 #     scripts/vultr/tailscale-up.sh — 이미 tailnet에 있으면 키를 읽지 않음, stdin은 /dev/null — + 앱 컨테이너 재시작) 뒤 다시 확인,
 #     그래도 어긋나면 멈춤(재부팅하지 않음). 올림이 실패했으면 확인 넷이 맞아도 멈춤(재부팅하지 않음 — 옛 프로그램이 돌고 있어 확인은
-#     통과함, QA-1139). 로그아웃·재가입·키·방화벽으로는 고치지 않습니다.
+#     통과함, QA-1139). 지난 올림이 덜 끝나 있을 때도 같음(QA-1144). 로그아웃·재가입·키·방화벽으로는 고치지 않습니다.
 #   5 재부팅 — /var/run/reboot-required가 있거나 needrestart(-b)가 커널·서비스 재시작을 말할 때만. 표시 파일(backups/.maintenance-reboot)을
 #     남기고 재부팅하면 @reboot cron이 --after-reboot로 6·7을 마저 합니다(표시가 2시간보다 오래됐으면 무시 — 손으로 한 재부팅에서 돌지 않게).
 #   6 확인 — Tailscale 넷(이름 조회 포함 — 재부팅 뒤 어긋나면 같은 복구 한 번)·컨테이너 모두 동작·건강·백엔드 /api/health·스키마 번호·
@@ -159,6 +160,15 @@ guard_ok() {   # 실제 매매 가드 — 걸리면 1. 출력은 로그로.
 
 upgradable_names() {   # apt list --upgradable의 이름만(마지막으로 받은 목록)
     (apt list --upgradable 2>/dev/null || true) | awk -F/ 'index($0, "/") > 0 { print $1 }' | sort -u
+}
+
+unfinished_pkgs() {   # 설치가 덜 끝난 꾸러미 이름만(없으면 빈 값). 올림이 설정 단계에서 실패하면 새 판은 이미 풀려 있어 보류 목록에 나오지 않습니다(QA-1144)
+    local name state out=""
+    for name in "$@"; do
+        state="$(dpkg-query -W '-f=${Status}' "$name" 2>/dev/null)" || continue      # 설치하지 않은 꾸러미
+        case "${state##* }" in half-installed | unpacked | half-configured | triggers-awaited | triggers-pending) out+="$name " ;; esac
+    done
+    printf '%s' "${out% }"
 }
 
 pick() {   # $1 = 보류 이름(줄마다), 나머지 = 고를 이름 — 겹치는 것만 공백으로
@@ -399,6 +409,7 @@ if [ "$mode" = dry ]; then
     upg="$(upgradable_names)"
     targets="$(pick "$upg" "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}")"
     ts_pending="$(pick "$upg" tailscale)"
+    unfinished="$(unfinished_pkgs "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}" tailscale)"
     others=""
     for name in $upg; do
         case " ${DOCKER_PKGS[*]} ${GIT_PKGS[*]} tailscale " in *" $name "*) ;; *) others+="$name " ;; esac
@@ -410,6 +421,7 @@ if [ "$mode" = dry ]; then
     [ ! -s "$unsent" ] || echo "   참고: 지난 보고를 보내지 못한 기록이 있음(다음 보고에 붙여 보냄)"
     echo "1 S3 백업: bash scripts/vultr/backup-s3.sh"
     echo "2 패키지(apt 목록은 마지막으로 받은 것 — 미리 보기는 apt-get update를 하지 않음): Docker·Git 보류 $(join_names "$targets")"
+    [ -z "$unfinished" ] || echo "   ✗ 지난 올림이 덜 끝난 꾸러미: $(join_names "$unfinished") — 실행하면 그 단계에서 멈춥니다(먼저 sudo dpkg --configure -a)"
     echo "3 이미지: deploy.sh --no-fetch(코드를 받지 않음, OS_PKG_REFRESH=$(date -u +%F))"
     if ts="$(ts_failures)" && [ -z "$ts" ]; then ts_now="확인 넷 ✓"; else ts_now="지금 어긋남: $ts"; fi
     echo "4 Tailscale: 보류 ${ts_pending:-없음} · $ts_now"
@@ -440,6 +452,12 @@ log "2 apt-get update · Docker·Git 보류"
 guard_ok || fail_stop "✗ 2 패키지: 실제 매매 가드에 걸림" "한국 거래 창이 지난 뒤 손으로 다시 실행(sudo systemd-run … maintenance.sh)"
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get update -q ||
     fail_stop "✗ 2 패키지: apt-get update 실패" "원인 보기${NL}cd ~/My_macro_dashboard_v2 && tail -n 50 ${log_file#"$PROJECT_ROOT"/}" "고친 뒤 손으로 다시 실행"
+# 지난주에 여기서 멈춘 것을 아무도 고치지 않았으면 다시 멈춥니다 — 그대로 두면 '올릴 것 없음'으로 지나가 재부팅까지 갑니다(QA-1144).
+unfinished="$(unfinished_pkgs "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}")"
+[ -z "$unfinished" ] ||
+    fail_stop "✗ 2 패키지: 지난 올림이 덜 끝난 꾸러미($(join_names "$unfinished"))" \
+        "마저 끝내기${NL}sudo dpkg --configure -a" \
+        "다시 띄우기${NL}cd ~/My_macro_dashboard_v2 && bash scripts/vultr/deploy.sh --no-fetch"
 upg="$(upgradable_names)"
 targets="$(pick "$upg" "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}")"
 if [ -n "$targets" ]; then
@@ -486,6 +504,12 @@ if [ -n "$(pick "$(upgradable_names)" tailscale)" ]; then
         ts_failed=1
     fi
 fi
+if [ -z "$ts_failed" ] && [ -n "$(unfinished_pkgs tailscale)" ]; then
+    # 옛 프로그램이 돌고 있어 확인 넷은 통과합니다 — 올림 실패와 같이 확인과 복구 한 번 뒤에 멈춥니다(QA-1144).
+    log "경고: Tailscale 꾸러미의 설치가 덜 끝나 있습니다 — 확인 넷을 본 뒤 멈춥니다."
+    ts_did="지난 올림이 덜 끝남"
+    ts_failed=1
+fi
 if ! ts_out="$(ts_check_wait 6)"; then
     log "Tailscale 확인이 어긋남: $ts_out"
     guard_ok || fail_stop "✗ 4 Tailscale: 어긋났고($ts_out) 실제 매매 가드에 걸려 복구하지 않음" "한국 거래 창이 지난 뒤 DEVELOPMENT §7 '재부팅 뒤 확인'대로 복구"
@@ -498,7 +522,7 @@ if ! ts_out="$(ts_check_wait 6)"; then
             "DEVELOPMENT §7 '재부팅 뒤 확인'과 ADR 0023 개정 2026-11-12(QA-415)를 따라 손으로 고침"
 fi
 [ -z "$ts_failed" ] ||
-    fail_stop "✗ 4 Tailscale: 올림 실패, 확인 넷은 통과${recovered:+(복구 한 번 씀)} — 재부팅하지 않음" \
+    fail_stop "✗ 4 Tailscale: ${ts_did}, 확인 넷은 통과${recovered:+(복구 한 번 씀)} — 재부팅하지 않음" \
         "원인 보기${NL}cd ~/My_macro_dashboard_v2 && tail -n 80 ${log_file#"$PROJECT_ROOT"/}" \
         "고치고 다시 올리기(올리는 동안 Tailscale SSH가 끊김 — 비상용 셸에서)${NL}sudo dpkg --configure -a${NL}sudo apt-get install --only-upgrade tailscale"
 step "✓ 4 Tailscale: ${ts_did}, 확인 넷 통과${recovered:+(복구 한 번 씀)}"
