@@ -798,11 +798,12 @@ export function eventKindLabel(kind: string | null | undefined): string {
 
 /** 창 요약 건수(명세 §7.3 — 접수·체결·놓침·건너뜀·막힘·미룸) — detail 키와 이름표. */
 const EVENT_COUNTS: readonly [string, string][] = [
-  // 스탑 매도(STOP_SELL — ADR 0033) 보냄·막힘·놓침
+  // 스탑 매도(STOP_SELL — ADR 0033) 보냄·막힘·놓침·덜 체결(백엔드가 있을 때만 보내는 칸 — QA-1153)
   ["sent", "보냄"],
   ["accepted", "접수"],
   ["filled", "체결"],
   ["missed", "놓침"],
+  ["unfilled", "덜 체결"],
   ["skipped", "건너뜀"],
   ["blocked", "막힘"],
   ["deferred", "미룸"],

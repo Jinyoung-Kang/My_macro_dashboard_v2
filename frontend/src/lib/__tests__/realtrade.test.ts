@@ -441,8 +441,8 @@ describe("표기", () => {
   });
 
   // QA-1153 — 낸 매도가 전량 체결되지 않은 채 창이 끝나고 보유가 남은 스탑은 STOP_SELL의 새 칸 unfilled로 온다. 화면이 이 칸을 몰라 텔레그램은 '덜 체결 1'인데
-  // 이벤트 표는 '보냄 0 · 놓침 0 · 막힘 0'으로만 보였다.
-  it.fails("QA-1153: 스탑 매도의 덜 체결 건수를 그린다 — 칸이 없는 이벤트(예전 것 포함)는 지금 글 그대로", () => {
+  // 이벤트 표는 '보냄 0 · 놓침 0 · 막힘 0'으로만 보였다(재현 커밋에서는 it.fails).
+  it("QA-1153: 스탑 매도의 덜 체결 건수를 그린다 — 칸이 없는 이벤트(예전 것 포함)는 지금 글 그대로", () => {
     expect(eventDetailText({ sent: 1, blocked: 0, missed: 0, date: "2026-11-10" }, "STOP_SELL")).toBe("보냄 1 · 놓침 0 · 막힘 0");
     expect(eventDetailText({ sent: 0, blocked: 0, missed: 0, unfilled: 1, date: "2026-11-10", roots: [901] }, "STOP_SELL")).toBe(
       "보냄 0 · 놓침 0 · 덜 체결 1 · 막힘 0",
