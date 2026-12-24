@@ -306,6 +306,8 @@ def _launch_through(launcher: subprocess.Popen, argument: str) -> int:
     launcher.stdin.write(argument + "\n")
     launcher.stdin.flush()
     assert launcher.stdout.readline().strip() == "launched"
+    # 띄웠다는 줄은 fork 직후에 옵니다 — 자식이 exec를 마치기 전에는 /proc의 명령줄이 드라이버의 것이거나 비어 있어 찾지 못합니다(QA-1143).
+    assert _settled(lambda: _pids_with(argument), seconds=10.0), "드라이버 대역이 띄운 브라우저를 프로세스 표에서 찾지 못함"
     return _pids_with(argument)[0]
 
 
