@@ -531,6 +531,8 @@ class RealTradeJob {
         final String bookKind;
         /** 가장 최근 사전 조회 때 걸려 있던 형식 밖 종목의 진행 중 매수({@link DailyRoom#unpriced} — 평소 빈 집합). 그 뒤의 전송이 봅니다({@link #send}). */
         Set<String> unpriced = Set.of();
+        /** 이 주기에 가장 나중에 읽은 계좌({@link #fresh}·{@link #readHoldings}, 없으면 null) — 창이 끝난 스탑의 알림 판정에만 씁니다(QA-1158). */
+        Account lastRead;
 
         Cycle(Instant now, DayState day, Config cfg, Limits limits, Collection<String> cashLike, String bookKind) {
             this.now = now;
@@ -1758,8 +1760,6 @@ class RealTradeJob {
     private static final class EndedStops {
         boolean read;
         Account account;
-        /** 이 주기에 낼 주문을 정하려고 읽은 보유(읽지 않았거나 못 읽었으면 null) — 있으면 판정이 그대로 써서 따로 읽지 않음(QA-1158). */
-        Account orderAccount;
         final List<EndedStop> stops = new ArrayList<>();
     }
 
@@ -1853,7 +1853,6 @@ class RealTradeJob {
         if (f == null || !lossCheck(c, f)) {
             return;
         }
-        ended.orderAccount = f.account();   // 창이 끝난 다른 스탑의 판정에도 씀(judgeEndedStops) — 아래 주문에는 쓰지 않음
         Set<String> blocked = new HashSet<>(f.blocked());
         BigDecimal reserved = f.reserved();
         int ordersLeft = f.daily().orders();
@@ -1981,7 +1980,7 @@ class RealTradeJob {
         if (o.ticker() == null) {
             return false;
         }
-        readHoldings(upcoming, ended);
+        readHoldings(c, upcoming, ended);
         if (ended.account != null) {
             return !stillHeld(ended.account, o.ticker());
         }
@@ -1992,7 +1991,7 @@ class RealTradeJob {
     }
 
     /** 창이 끝난 스탑의 판정에 쓸 실제 계좌 보유 — 한 주기에 한 번만 읽고, 읽지 못하면 {@code account}가 null(그 주기에 다시 읽지 않음). */
-    private void readHoldings(List<DueOrder> upcoming, EndedStops ended) {
+    private void readHoldings(Cycle c, List<DueOrder> upcoming, EndedStops ended) {
         if (ended.read) {
             return;
         }
@@ -2000,7 +1999,10 @@ class RealTradeJob {
         Set<String> symbols = new TreeSet<>();
         upcoming.stream().filter(DueOrder::stop).map(DueOrder::ticker).filter(Objects::nonNull).forEach(symbols::add);
         Reply<Preflight> reply = client.preflight(symbols, Set.of());
-        ended.account = reply.ok() ? RealTradePlanner.account(reply.value(), List.of()) : null;
+        if (reply.ok()) {
+            ended.account = RealTradePlanner.account(reply.value(), List.of());
+            c.lastRead = ended.account;
+        }
     }
 
     /** 그 종목의 정수 보유가 남았는가(1주 이상). */
@@ -2013,9 +2015,9 @@ class RealTradeJob {
      * 낸 주문이 전량 체결되지 않은 것은 덜 체결({@code unfilled}, QA-1153). 스탑을 닫는 것·다시 내는 것({@code handledRoots}·시도 번호)은 바꾸지 않습니다.
      *
      * <p><b>다른 주문을 늦추지 않게</b>(QA-1158) 봅니다 — 정기 작업은 한 스레드이고 사전 조회는 길면 41초라, 그동안 다음 주문이 나가지 못합니다. 이 주기의 주문을 다
-     * 낸 뒤에 부르고, 이 주기에 이미 읽은 보유(주문을 정하려고 읽은 것이 먼저)가 있으면 그것으로 판정합니다. 없으면 낼 주문이 남지 않았을 때만
-     * ({@link #ordersMayFollow}) 따로 읽습니다. 그래서 알림은 길면 그 주문들의 창이 끝날 때까지 늦습니다. 이 기능이 방금 냈거나({@link #justSent}) 곧 낼
-     * 종목은 어느 쪽으로도 판정하지 않고 미룹니다 — 막 판 것이 남은 것으로 보일 수 있습니다.
+     * 낸 뒤에 부르고, 이 주기에 이미 읽은 보유(묶음이나 장중 주문을 정하려고 읽은 것 — 여럿이면 나중 것)가 있으면 그것으로 판정합니다. 없으면 낼 주문이
+     * 남지 않았을 때만({@link #ordersMayFollow}) 따로 읽습니다. 그래서 알림은 길면 그 주문들의 창이 끝날 때까지 늦습니다. 이 기능이 방금 냈거나
+     * ({@link #justSent}) 곧 낼 종목은 어느 쪽으로도 판정하지 않고 미룹니다 — 막 판 것이 남은 것으로 보일 수 있습니다.
      *
      * <p>어떤 실패도 밖으로 던지지 않습니다(같은 주기의 '보냄' 이벤트와 창 요약이 사라지지 않게). 보유를 읽지 못하면 판정하지 않고, 읽기가 끝난 때부터
      * {@link #RETRY_SPACING}이 지나야 다시 읽습니다. 오늘 체결로 어림하지 않는 것은({@link #stopAlreadyFlat}의 대체 판정) 앱에서 판 것을 몰라 거짓 놓침이 되기
@@ -2035,16 +2037,15 @@ class RealTradeJob {
             if (open.isEmpty()) {
                 return;
             }
-            if (ended.orderAccount == null && !ended.read) {
+            if (c.lastRead == null && !ended.read) {
                 boolean spaced = c.day.stopHoldingsRetryAt != null && c.now.isBefore(c.day.stopHoldingsRetryAt);
                 if (spaced || ordersMayFollow(c, pending)) {
                     return;
                 }
-                readHoldings(upcoming, ended);
+                readHoldings(c, upcoming, ended);
             }
-            Account known = ended.orderAccount != null ? ended.orderAccount : ended.account;
-            if (known != null) {
-                open.forEach(s -> judge(c, s, known, tally));
+            if (c.lastRead != null) {
+                open.forEach(s -> judge(c, s, c.lastRead, tally));
                 return;
             }
             log.warn("창이 끝난 스탑의 보유를 읽지 못해 놓침·덜 체결을 판정하지 않음 — {}초 뒤, 낼 주문이 없을 때 다시", RETRY_SPACING.toSeconds());
@@ -2246,6 +2247,7 @@ class RealTradeJob {
             return null;
         }
         Account account = RealTradePlanner.account(reply.value(), open.value());
+        c.lastRead = account;   // 창이 끝난 스탑의 알림 판정에도 씀(judgeEndedStops) — 주문은 이 칸을 보지 않음
         Map<String, CollectorTradeClient.Quote> fetched = new HashMap<>();
         Optional<DailyRoom> daily = dailyRoom(c.limits, account, open.value(), today.value(), fetched);
         if (daily.isEmpty()) {

@@ -2741,7 +2741,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 서킷브레이커로 묶음을 쉬어 맞추기 창이 09:55까지 늘어난 날 — 그동안에도 묶음을 정하려고 30초마다 읽는 보유로 판정해, 스탑의 창이 끝난 09:13 무렵 놓침 1·덜 체결 1을 "
             + "알림(거래가 다시 시작되는 09:41까지 미루지 않음)")
     void qa1158JudgesWhileTheBatchWaitsForTheMarket() {
@@ -2781,7 +2780,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: VI 종목을 기다려 맞추기 창이 09:22까지 늘어난 날도 묶음을 정하려고 읽은 보유로 판정 — 스탑의 창이 끝난 09:13 무렵 놓침 1, 따로 읽지 않음")
     void qa1158JudgesWithTheHoldingsReadForTheBatch() {
         batchWaitsForVi();
@@ -2797,19 +2795,12 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @DisplayName("QA-1158: 묶음이 VI 종목을 기다려 늘어난 맞추기 창(09:22까지)에서는 읽지 않음 — 그 창이 끝나면 놓침 1")
+    @DisplayName("QA-1158: 늘어난 맞추기 창(09:22까지)에서 묶음의 사전 조회가 이어서 실패하면 알림용으로 따로 읽지 않음 — 그 창이 끝나면 한 번 읽어 놓침 1")
     void qa1158WaitsForTheExtendedSyncWindow() {
-        RealTradeFixtures.live(store, true, d("6000000"));
-        timedTargets(Map.of(B, 10.0), List.of(), List.of(641L));
-        preflight("1000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
-        dueList(stopDue(641, A, "AT_MINUTE", SYNC_AT));
-        restrictions(Set.of(B), null);
-        run("09:10:05");   // A 매도(T-1)만 나감, B는 VI라 기다림
-        CollectorTradeClient.BrokerOrder pending = broker("T-1", A, "SELL", "DAY", "PENDING", "100", "0", clock.now, null);
-        when(client.order("T-1")).thenReturn(Reply.of(pending));
-        openAtToss(pending);
-        run("09:12:30");
-        AtomicInteger judged = judgingReads(heldNow());
+        batchWaitsForVi();
+        Reply<Preflight> held = heldNow();
+        when(client.preflight(any(), any())).thenReturn(Reply.failed("collector-timeout"));
+        AtomicInteger judged = judgingReads(held);
         run("09:13:10");   // 스탑 창이 끝남
         run("09:15:10");
         run("09:21:50");
