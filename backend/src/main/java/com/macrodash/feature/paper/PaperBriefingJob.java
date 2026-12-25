@@ -321,25 +321,32 @@ public class PaperBriefingJob {
                     .map(Order::id).toList();
             List<DecisionSummary> decisions = store.decisions(code, DECISION_SCAN).stream()
                     .filter(d -> previous.equals(d.asOfTradingDate())).sorted(Comparator.comparingLong(DecisionSummary::id)).toList();
+            Carried carried = carried(code, decisions, Book.MARKET_KR.equals(book.market()));
             out.add(new Briefing.BookData(book, store.state(code).orElse(null), store.navSeries(code), store.positions(code), fills,
-                    stops, store.ordersByStatus(code, PaperBooks.ORDER_PENDING), decisions, conditions(code, decisions), intradayStops));
+                    stops, store.ordersByStatus(code, PaperBooks.ORDER_PENDING), decisions, carried.conditions(), carried.decided(),
+                    intradayStops));
         }
         return out;
     }
 
-    /** 그 세션을 목표로 한 결정 가운데 판단이 남은 가장 늦은 정기·수동 결정이 남긴 조건(없으면 빈 목록). */
-    private List<CarriedConditions.Condition> conditions(String code, List<DecisionSummary> decisions) {
+    /** 그 세션 결정이 남긴 조건과, 그 결정의 패킷에 있던 하루 한 번 자료의 값(QA-1159). */
+    private record Carried(List<CarriedConditions.Condition> conditions, Map<String, Double> decided) {
+    }
+
+    /** 그 세션을 목표로 한 결정 가운데 판단이 남은 가장 늦은 정기·수동 결정이 남긴 조건(없으면 빈 목록)과 그 결정 때의 값. */
+    private Carried carried(String code, List<DecisionSummary> decisions, boolean korea) {
         for (int i = decisions.size() - 1; i >= 0; i--) {
             DecisionSummary d = decisions.get(i);
             if (!PacketBuilder.priorDecisionKind(code, d.kind())) {
                 continue;
             }
-            JsonNode response = store.decision(d.id()).map(Decision::response).orElse(null);
+            Decision decision = store.decision(d.id()).orElse(null);
+            JsonNode response = decision == null ? null : decision.response();
             if (response != null && response.isObject() && response.has("schemaVersion")) {
-                return Continuity.conditions(response);
+                return new Carried(Continuity.conditions(response), IntradayValues.decided(decision.packet(), korea));
             }
         }
-        return List.of();
+        return new Carried(List.of(), Map.of());
     }
 
     private static String clip(String text) {

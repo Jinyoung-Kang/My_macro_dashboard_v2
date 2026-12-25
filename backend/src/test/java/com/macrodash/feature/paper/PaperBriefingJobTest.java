@@ -10,7 +10,6 @@ import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.NavRow;
 import com.macrodash.store.Snapshot;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
@@ -370,7 +369,6 @@ class PaperBriefingJobTest {
     }
 
     @Test
-    @Disabled("QA-1159 — 고치기 전에는 '평가 불가'")
     @DisplayName("QA-1159 매크로 카드에 없는 하루 한 번 자료(미국 하이일드 스프레드·한국 외국인 순매수)에 걸린 조건도 그 세션 결정 때의 값으로 매긴다 — 결정 패킷은 "
             + "그 이름으로 조건을 매기는데 브리핑만 날마다 '평가 불가'였음")
     void conditionsOnDailyDataUseTheDecisionValue() {

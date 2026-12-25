@@ -145,7 +145,7 @@ class BriefingTest {
         BookState state = new BookState(PaperBooks.KR_RULES, 5_700_000, 5_700_000, 0, 0, CLOSE, CLOSE, PREVIOUS, CLOSE);
         List<NavRow> nav = List.of(new NavRow(PaperBooks.KR_RULES, PREVIOUS, 5_000_000, 4_300_000, 700_000, 14.0, true));
         Briefing.BookData recorded = new Briefing.BookData(rules, state, nav, List.of(), List.of(stop), List.of(7L), List.of(), List.of(), List.of(),
-                List.of(7L));
+                Map.of(), List.of(7L));
         Briefing.BookData night = new Briefing.BookData(rules, state, nav, List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         JsonNode on = MAPPER.valueToTree(Briefing.facts("KR", SESSION, PREVIOUS, CLOSE, NOW, List.of(), List.of(recorded), true));
         JsonNode off = MAPPER.valueToTree(Briefing.facts("KR", SESSION, PREVIOUS, CLOSE, NOW, List.of(), List.of(night), true));
@@ -244,6 +244,29 @@ class BriefingTest {
                         "us30y " + CarriedConditions.MET + " 5.2", "usdkrw " + CarriedConditions.MET + " 1410.0");
         assertThat(book.get("conditions").get(11).get("isStale").asBoolean()).as("이어받은 카드의 조건은 이전 값(QA-1121)").isTrue();
         assertThat(book.get("conditions").get(12).has("isStale")).isFalse();
+    }
+
+    @Test
+    @DisplayName("QA-1159 하루 한 번 자료의 조건은 그 세션 결정 때의 값으로 매기고 valueFrom=DECISION·'(결정 때 …)'로 밝힘 — 지금 값이 있으면 지금 값이 먼저이고 표시가 "
+            + "없으며, 결정 때 값이 없는 이름은 평가 불가 그대로")
+    void dailyDataConditionsSayTheyUseTheDecisionValue() {
+        Book claude = new Book(PaperBooks.CLAUDE, PaperBooks.KIND_CLAUDE, "Claude 계좌", 100_000, PREVIOUS, PaperBooks.ACTIVE, CLOSE);
+        List<CarriedConditions.Condition> conditions = List.of(
+                new CarriedConditions.Condition("hyOas", CarriedConditions.ABOVE, 3.5, "노출 축소 검토"),
+                new CarriedConditions.Condition("HYOAS", CarriedConditions.BELOW, 3.0, "매도 검토", "AAA"),
+                new CarriedConditions.Condition("us10y", CarriedConditions.ABOVE, 5.1, "금리 확인"),
+                new CarriedConditions.Condition("cpi", CarriedConditions.ABOVE, 3.0, "직접 확인"));
+        JsonNode facts = MAPPER.valueToTree(Briefing.facts("US", SESSION, PREVIOUS, CLOSE, NOW, List.of(card("us10y", "미 10년", 5.125, 0.5)),
+                List.of(new Briefing.BookData(claude, null, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), conditions,
+                        Map.of("hyOas", 2.91, "us10y", 4.9), List.of())), false));
+
+        JsonNode rows = facts.get("books").get(0).get("conditions");
+        assertThat(rows).extracting(c -> c.get("status").asString() + " " + c.get("current") + " " + c.path("valueFrom").asString("-"))
+                .containsExactly(CarriedConditions.NOT_MET + " 2.91 DECISION", CarriedConditions.MET + " 2.91 DECISION", CarriedConditions.MET + " 5.125 -",
+                        CarriedConditions.UNEVALUABLE + " null -");
+        assertThat(Briefing.message(facts, null, null, null))
+                .contains(PaperTelegram.sub("hyOas > 3.5 — 미충족(결정 때 2.91)")).contains(PaperTelegram.sub("[AAA] HYOAS < 3 — 충족(결정 때 2.91)"))
+                .contains(PaperTelegram.sub("us10y > 5.1 — 충족(지금 5.125)")).contains(PaperTelegram.sub("cpi > 3 — 평가 불가"));
     }
 
     private static ObjectNode opinion() {

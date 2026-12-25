@@ -192,6 +192,14 @@ final class IntradayValues {
         return new Table(live, only(decided, KR_DECISION_NAMES), source);
     }
 
+    /**
+     * 그 세션 결정 패킷에서 읽은 '결정 때 값'만 — {@link #us}·{@link #kr}가 쓰는 것과 같은 이름·같은 자리. 마감 브리핑이 장중 값 없이 씁니다(QA-1159 — 스위치와
+     * 상관없음: 브리핑은 모의 매매의 입력이 아님). 패킷이 없으면 빈 표.
+     */
+    static Map<String, Double> decided(JsonNode packet, boolean korea) {
+        return korea ? kr(Map.of(), KrCards.NONE, packet, null).decision() : us(Map.of(), packet, null, null).decision();
+    }
+
     private static Map<String, Object> decisionSource(Long decisionId, List<String> names) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("decisionId", decisionId);

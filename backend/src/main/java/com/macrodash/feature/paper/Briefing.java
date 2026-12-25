@@ -54,6 +54,8 @@ final class Briefing {
     static final int MAX_POSITIONS = 8;
     /** 이번 수집에 실패해 이어받은 값이라는 표시(카드·조건) — 참일 때만 칸이 있습니다. */
     static final String STALE = "isStale";
+    /** 조건을 매긴 값의 출처 — 결정 때 값({@link IntradayValues#DECISION})일 때만 칸이 있습니다(지금 값이면 없음). */
+    static final String VALUE_FROM = "valueFrom";
     /** 결정 요약의 글자 상한. */
     static final int SUMMARY_CHARS = 240;
 
@@ -82,6 +84,7 @@ final class Briefing {
             - 자료의 숫자와 문장만 근거로 쓴다. 자료에 없는 사실(기억하는 시세·뉴스)은 쓰지 않고, 값이 null이면 자료 없음이다 — 0으로 읽지 않는다.
             - 숫자를 다시 나열하지 않는다. 시장 값·계좌별 순자산·체결·조건의 상태는 코드가 글머리에 따로 붙인다 — 너는 그 사실의 해석과 판단만 쓴다.
             - 아래 프레임의 판단 기준으로 쓴다. 해석에는 어떤 자료가 나오면 틀렸다고 볼지(반증 조건)를 붙이고, 단정적인 가격 예측을 하지 않는다.
+            - 조건의 valueFrom이 DECISION이면 current는 그 세션 결정 때의 값이다(하루 한 번 나오는 자료) — 오늘 장에서 새로 확인된 것으로 쓰지 않는다.
             - 자료의 notes에 적힌 한계(예: 한국 장부가 그 세션을 아직 처리하지 않음)를 넘어 짐작하지 않는다.
             ## 칸
             - headline: 오늘 한 줄(120자 이내).
@@ -126,16 +129,18 @@ final class Briefing {
      * @param pending   대기 주문
      * @param decisions 그 세션을 목표로 한 결정(기준 거래일 = 그 세션 전 거래일 — 정기·수동·장중 판단), 낸 순
      * @param conditions 그 세션 결정이 남긴 조건(없으면 빈 목록 — Claude 계좌의 이어받기 판만)
+     * @param decided   그 조건을 남긴 결정의 패킷에서 읽은 하루 한 번 자료의 값({@link IntradayValues#decided}) — 매크로 카드에 없는 이름(미국 하이일드
+     *                  스프레드·한국 외국인 순매수)에 걸린 조건을 매김(QA-1159). 없으면 빈 표
      * @param intradayStops 그 체결 가운데 장중에 장부에 적은 감시 스탑 주문의 id(ADR 0045 — 근거 {@code intradayFill.mode = ON}, 없으면 빈 목록)
      */
     record BookData(Book book, BookState state, List<NavRow> nav, List<Position> positions, List<Fill> fills,
                     List<Long> stopOrders, List<Order> pending, List<DecisionSummary> decisions,
-                    List<CarriedConditions.Condition> conditions, List<Long> intradayStops) {
+                    List<CarriedConditions.Condition> conditions, Map<String, Double> decided, List<Long> intradayStops) {
 
-        /** 장중 기록 스탑이 없는 계좌(예전 재료 그대로). */
+        /** 결정 때 값도 장중 기록 스탑도 없는 계좌(예전 재료 그대로). */
         BookData(Book book, BookState state, List<NavRow> nav, List<Position> positions, List<Fill> fills, List<Long> stopOrders,
                  List<Order> pending, List<DecisionSummary> decisions, List<CarriedConditions.Condition> conditions) {
-            this(book, state, nav, positions, fills, stopOrders, pending, decisions, conditions, List.of());
+            this(book, state, nav, positions, fills, stopOrders, pending, decisions, conditions, Map.of(), List.of());
         }
     }
 
@@ -282,9 +287,12 @@ final class Briefing {
             b.positions().stream().filter(p -> p.qty() > 0 && p.lastPrice() != null)
                     .forEach(p -> values.putIfAbsent(p.ticker(), p.lastPrice()));
         }
-        Map<String, Double> indexed = CarriedConditions.index(values);
+        // 결정 패킷은 매기는데 카드에는 없는 이름(하루 한 번 자료)은 그 세션 결정 때의 값으로 매기고 valueFrom으로 밝힙니다(QA-1159 — 장중 판단의 값 채우기
+        // ADR 0056과 같은 이름·같은 표기). 지금 값이 있으면 지금 값이 먼저입니다. 결정 때의 종목 가격으로는 채우지 않습니다(판 종목의 조건은 평가 불가 그대로).
         Map<String, Double> staleIndexed = CarriedConditions.index(staleValues);
         for (int i = 0; i < books.size(); i++) {
+            IntradayValues.Table table = new IntradayValues.Table(values, books.get(i).decided(), Map.of());
+            Map<String, Double> indexed = CarriedConditions.index(table.merged());
             List<Map<String, Object>> conditions = new ArrayList<>();
             for (CarriedConditions.Evaluated e : CarriedConditions.evaluate(books.get(i).conditions(), indexed)) {
                 Map<String, Object> c = new LinkedHashMap<>();
@@ -297,6 +305,9 @@ final class Briefing {
                 }
                 c.put("current", e.current());
                 c.put("status", e.status());
+                if (e.current() != null && IntradayValues.DECISION.equals(table.from(e.condition().metric()))) {
+                    c.put(VALUE_FROM, IntradayValues.DECISION);
+                }
                 if (CarriedConditions.evaluate(e.condition(), staleIndexed).current() != null) {
                     c.put(STALE, true);
                 }
@@ -476,7 +487,8 @@ final class Briefing {
             conditions.add((holding == null ? "" : "[" + holding + "] ") + Json.asText(c, "metric") + (CarriedConditions.ABOVE.equals(Json.asText(c, "op")) ? " > " : " < ")
                     + number(Json.asDouble(c, "level")) + " — " + Json.asText(c, "status")
                     + (Json.asDouble(c, "current") == null ? ""
-                            : (Json.asBoolean(c, STALE) ? "(이전 값 " : "(지금 ") + number(Json.asDouble(c, "current")) + ")"));
+                            : (Json.asBoolean(c, STALE) ? "(이전 값 " : IntradayValues.DECISION.equals(Json.asText(c, VALUE_FROM)) ? "(결정 때 "
+                                    : "(지금 ") + number(Json.asDouble(c, "current")) + ")"));
         }
         group(lines, "조건", conditions);
         return PaperTelegram.section(Json.asText(book, "label"), lines);
