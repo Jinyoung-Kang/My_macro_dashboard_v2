@@ -120,6 +120,8 @@ record Claude2Settings(boolean enabled, int maxCallsPerCycle, int barsWaitMinute
         out.put("riskProfile", DEFAULTS.riskProfile());
         // 자유 시점 판(ADR 0027) — 꺼짐(FreeTimingSettings가 읽음).
         out.put("freeTiming", FreeTimingSettings.DEFAULT);
+        // 손절 뒤 다시 들어오는 길 — 꺼짐(ReturnPath가 읽음).
+        out.put("returnPath", ReturnPath.Mode.DEFAULT.name());
         return out;
     }
 

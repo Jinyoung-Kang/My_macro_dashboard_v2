@@ -583,9 +583,9 @@ class PaperSettingsServiceTest {
     void claude2Keys() {
         JsonNode defaults = service.defaultsJson().path("claude2");
         assertThat(defaults.toString()).isEqualTo("{\"enabled\":false,\"maxCallsPerCycle\":2,\"barsWaitMinutes\":15,"
-                + "\"executionRecord\":true,\"checkpoints\":false,\"riskProfile\":\"공격투자형\",\"freeTiming\":false}");
+                + "\"executionRecord\":true,\"checkpoints\":false,\"riskProfile\":\"공격투자형\",\"freeTiming\":false,\"returnPath\":\"OFF\"}");
         List<String> keys = List.of("claude2.enabled", "claude2.maxCallsPerCycle", "claude2.barsWaitMinutes",
-                "claude2.executionRecord", "claude2.checkpoints", "claude2.riskProfile", "claude2.freeTiming");
+                "claude2.executionRecord", "claude2.checkpoints", "claude2.riskProfile", "claude2.freeTiming", "claude2.returnPath");
         for (String key : keys) {
             PaperSettingKeys.Spec spec = PaperSettingKeys.find(key).orElseThrow();
             assertThat(spec.scope()).as(key).isEqualTo(PaperSettingKeys.Scope.CLAUDE2);
@@ -615,7 +615,8 @@ class PaperSettingsServiceTest {
         assertThat(old.maxCallsPerCycle()).isEqualTo(2);
         assertThat(old.barsWaitMinutes()).isEqualTo(15);
         assertThat(old.riskProfile()).as("키가 없는 옛 행도 기본 성향(사용자 결정 2026-11-01, 11-02에 공격투자형으로)").isEqualTo("공격투자형");
-        assertThat(old.fallbacks()).as("자유 시점 판 스위치(claude2.freeTiming)는 FreeTimingSettings가 읽음 — 없으면 꺼짐, 여기 남기지 않음")
+        assertThat(old.fallbacks()).as("자유 시점 판 스위치(claude2.freeTiming)는 FreeTimingSettings가, 손절 뒤 다시 들어오는 길(claude2.returnPath)은 "
+                + "ReturnPath가 읽음 — 없으면 꺼짐, 여기 남기지 않음")
                 .containsExactlyElementsOf(keys.subList(0, 6));
         assertThat(FreeTimingSettings.from(body())).isEqualTo(FreeTimingSettings.OFF);
         Map<String, Object> switches = new LinkedHashMap<>();

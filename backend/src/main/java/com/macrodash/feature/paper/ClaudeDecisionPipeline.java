@@ -934,12 +934,16 @@ final class ClaudeDecisionPipeline {
     /**
      * 결정 기록의 측정 태그(2단계 명세 §6, {@link DecisionMeasure}) — 그 결정의 패킷에 일정(1b)·사건·서프라이즈가 있었는지. 패킷을
      * 보낸 결정이면 정기·수동·초기·미리보기·실패 모두 같은 자리({@code response.measure})에 남깁니다. 패킷을 만들지 않은 결정(일시정지·
-     * 호출 상한 — {@link #recordSkipped})에는 없습니다 — "패킷이 없었다"와 "섹션이 비었다"가 섞이지 않게.
+     * 호출 상한 — {@link #recordSkipped})에는 없습니다 — "패킷이 없었다"와 "섹션이 비었다"가 섞이지 않게. 되돌릴 몫({@link ReturnPath} — 스위치가
+     * SHADOW인 계좌2의 정기·수동 결정)도 같은 자리({@code response.returnPath})에 남기고, 세지 않은 결정에는 그 칸이 없습니다.
      */
     private void putMeasure(ObjectNode response, Attempt attempt) {
         DecisionMeasure measure = attempt.packet().measure();
         if (measure != null) {
             response.set(DecisionMeasure.KEY, mapper.valueToTree(measure.toMap()));
+        }
+        if (attempt.packet().returnPath() != null) {
+            response.set(ReturnPath.KEY, mapper.valueToTree(attempt.packet().returnPath()));
         }
     }
 
@@ -947,6 +951,9 @@ final class ClaudeDecisionPipeline {
         DecisionMeasure measure = attempt.packet().measure();
         if (measure != null) {
             response.put(DecisionMeasure.KEY, measure.toMap());
+        }
+        if (attempt.packet().returnPath() != null) {
+            response.put(ReturnPath.KEY, attempt.packet().returnPath());
         }
     }
 

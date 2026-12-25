@@ -1342,6 +1342,60 @@ class KrPacketBuilderTest {
     }
 
     @Test
+    @DisplayName("손절 뒤 다시 들어오는 길(kr.claude2.returnPath) — SHADOW·ON·키 없음의 한국 계좌2 패킷 글이 OFF와 바이트까지 같고, 센 값은 SHADOW인 계좌2의 "
+            + "패킷 옆에만 있다. 현금성(153130)은 위험에서 빼고, 거래일은 그 실행의 한국 달력으로 센다")
+    void returnPathShadowLeavesThePacketAlone() {
+        clock.set(READ_D);
+        activeClaude();
+        String code = PaperBooks.KR_CLAUDE2;
+        store.books.put(code, new Book(code, PaperBooks.KIND_CLAUDE, PaperBooks.KR_CLAUDE2_LABEL, 100_000_000, S, PaperBooks.ACTIVE, null,
+                Book.MARKET_KR, Book.CURRENCY_KRW));
+        store.states.put(code, new BookState(code, 50_000_000, 100_000_000, 50_000_000, 50.0, kst("2026-11-03T21:57"), kst("2026-11-03T21:57"),
+                D, kst("2026-11-03T22:10")));
+        for (Object[] p : new Object[][]{{"005930", 300, 100_000.0}, {"153130", 200, 100_000.0}}) {
+            store.upsertPosition(new Position(code, (String) p[0], (Integer) p[1], (Double) p[2], S, READ_S, (Double) p[2], READ_S, (Double) p[2],
+                    READ_S, false, S, (Double) p[2], null));
+        }
+        ReturnPathTest.nav(store, code, LocalDate.of(2026, 10, 30), 80_000_000);
+        ReturnPathTest.stop(store, code, "000660", D1, 4_000_000);
+        ObjectNode kr = (ObjectNode) store.settings.body().get("kr");
+        kr.put("continuity", true);
+        ObjectNode claude2 = (ObjectNode) kr.get("claude2");
+        Map<String, Packet> packets = new LinkedHashMap<>();
+        for (String mode : List.of("OFF", "SHADOW", "ON")) {
+            claude2.put("returnPath", mode);
+            packets.put(mode, builder.forFree(code).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D));
+        }
+        claude2.put("returnPath", "SHADOW");
+        for (KrPacketBuilder other : List.of(builder.forFree(PaperBooks.KR_CLAUDE), builder.forBook(code))) {
+            assertThat(other.build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D).returnPath()).as("계좌1·끈 판 계좌2").isNull();
+        }
+        claude2.remove("returnPath");
+        packets.put("키 없음", builder.forFree(code).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D));
+
+        Packet off = packets.get("OFF");
+        packets.forEach((mode, packet) -> {
+            assertThat(packet.text()).as(mode).isEqualTo(off.text());
+            assertThat(packet.sha256()).as(mode).isEqualTo(off.sha256());
+            assertThat(packet.measure()).as(mode).isEqualTo(off.measure());
+            assertThat(packet.returnPath() != null).as(mode).isEqualTo("SHADOW".equals(mode));
+        });
+        assertThat(off.text()).doesNotContain("returnPath").doesNotContain("returnNowPct");
+
+        JsonNode counted = MAPPER.valueToTree(packets.get("SHADOW").returnPath());
+        assertThat(counted.has("failed")).isFalse();
+        assertThat(counted.get("asOf").asString()).isEqualTo(D.toString());
+        assertThat(counted.get("nextSession").asString()).isEqualTo("2026-11-04");
+        assertThat(counted.get("riskPct").asDouble()).as("300 × 100,000 ÷ 1억 — 153130의 20%는 빠짐").isEqualTo(30);
+        assertThat(counted.get("basePct").asDouble()).isEqualTo(80);
+        assertThat(counted.get("waitingPct").asDouble()).as("4,000,000 ÷ 80,000,000(11-02의 앞 거래일 10-30)").isEqualTo(5);
+        assertThat(counted.get("returnNowPct").asDouble()).isEqualTo(45);
+        assertThat(counted.get("stops").get(0).get("navDate").asString()).isEqualTo("2026-10-30");
+        assertThat(counted.get("stops").get(0).get("lockedUntil").asString()).isEqualTo(com.macrodash.analytics.TrailingStop.lockoutUntil(
+                KrRulesFixtures.CALENDAR, D1, 20).toString());
+    }
+
+    @Test
     @DisplayName("한국 장중 스탑 감시 ON(kr.stopWatch.mode — ADR 0032): 한국 결정 패킷(켠 판·끈 판)에 1_basis.stopWatch와 12_hardRules의 스탑 줄(5분 감시·"
             + "두 번·장중 시장가·종가 단일가 뒤 종가·밤 대체 개장 10분 뒤)이 실리고 대기 감시 STOP 종목(밤 대체 포함)은 lockedOut — 그 밖은 바이트 그대로. "
             + "SHADOW는 예전 고정본 그대로")

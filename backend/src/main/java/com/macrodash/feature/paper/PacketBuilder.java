@@ -145,10 +145,18 @@ public class PacketBuilder {
      * @param noteIds 섹션 11에 넣은 메모 번호(결정 기록의 {@code note_ids}, 최신 순 — 없으면 빈 목록)
      * @param measure 결정 기록의 측정 태그(2단계 명세 §6 — {@link DecisionMeasure}). 패킷 본문(text)에는 넣지 않습니다 — Claude에게
      *                보낼 자료가 아니라 기록용이고, 본문에 두면 같은 섹션을 두 번 세는 글자가 됩니다. 모르면 null(시험용 가짜 패킷)
+     * @param returnPath 결정 기록에 남길 되돌릴 몫({@link ReturnPath} — 스위치가 SHADOW인 계좌2의 정기·수동 결정만). 이것도 본문(text)에는 넣지
+     *                않습니다. 그 밖은 null
      */
-    public record Packet(JsonNode body, String text, String sha256, List<Long> noteIds, DecisionMeasure measure) {
+    public record Packet(JsonNode body, String text, String sha256, List<Long> noteIds, DecisionMeasure measure,
+                         Map<String, Object> returnPath) {
         public Packet {
             noteIds = noteIds == null ? List.of() : List.copyOf(noteIds);
+        }
+
+        /** 되돌릴 몫을 세지 않은 패킷. */
+        public Packet(JsonNode body, String text, String sha256, List<Long> noteIds, DecisionMeasure measure) {
+            this(body, text, sha256, noteIds, measure, null);
         }
     }
 
@@ -734,7 +742,9 @@ public class PacketBuilder {
                     target);
         }
         return new Packet(body, text, sha256(text), in.notes().ids(),
-                calendar.measure().withEvents(events.result()).withEarnings(fundamentals.earnings()));
+                calendar.measure().withEvents(events.result()).withEarnings(fundamentals.earnings()),
+                initial ? null : ReturnPath.record(store, UsMarketCalendar.CALENDAR, book.code(), book.freeTiming(), in.settingsBody(),
+                        in.paper(), asOf, kind, new ReturnPath.Ledger(ledger.exists() ? ledger.nav() : null, ledger.positions())));
     }
 
     /**

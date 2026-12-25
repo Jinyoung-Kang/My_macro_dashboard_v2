@@ -697,6 +697,8 @@ public class PaperSettingsService {
         claude2.put("checkpoints", Claude2Settings.DEFAULT_KR_CHECKPOINTS);
         // 자유 시점 판(ADR 0027) — 한국 Claude 두 계좌 모두 꺼짐.
         claude2.put("freeTiming", FreeTimingSettings.DEFAULT);
+        // 손절 뒤 다시 들어오는 길 — 미국 키와 따로 켬.
+        claude2.put("returnPath", ReturnPath.Mode.DEFAULT.name());
         kr.put("claude2", claude2);
         kr.put("claude", Map.of("freeTiming", FreeTimingSettings.DEFAULT));
         kr.put("intradayMaxPerSession", FreeTimingSettings.DEFAULT_INTRADAY_MAX);

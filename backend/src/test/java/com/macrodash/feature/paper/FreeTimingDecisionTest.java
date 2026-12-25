@@ -367,6 +367,54 @@ class FreeTimingDecisionTest {
     }
 
     @Test
+    @DisplayName("손절 뒤 다시 들어오는 길 — 패킷 옆의 센 값(ReturnPath)은 요청에 실리지 않고 계좌2 결정 기록의 응답 JSON에만 남는다: 정상 결정·형식 오류·API 오류 "
+            + "모두 같은 자리. 세지 않은 패킷이면 그 칸이 없다")
+    void returnPathIsWrittenToTheDecisionRecordOnly() {
+        active(PaperBooks.CLAUDE2);
+        set("claude2", "freeTiming", true);
+        PacketBuilder.Packet plain = packet(golden("packet-us-ft-claude2-scheduled.json"));
+        java.util.Map<String, Object> counted = new java.util.LinkedHashMap<>();
+        counted.put("mode", "SHADOW");
+        counted.put("returnNowPct", null);
+        counted.put("gapPct", 12.5);
+        PacketBuilder.Packet withCount = new PacketBuilder.Packet(plain.body(), plain.text(), plain.sha256(), plain.noteIds(), null, counted);
+
+        answerJson(decision(buy("AAA", 5, "AT_MINUTE", "10:47")));
+        Decision off = decideClaude2(MON);
+        assertThat(off.status()).isEqualTo("OK");
+        assertThat(off.response().has(ReturnPath.KEY)).isFalse();
+        JsonNode offRequest = requests.get(requests.size() - 1);
+
+        when(packets.assemble(any(), eq(ClaudeBookProfile.US_CLAUDE2_FT), anyString(), any())).thenReturn(withCount);
+        store.decisions.clear();
+        store.orders.clear();
+        answerJson(decision(buy("AAA", 5, "AT_MINUTE", "10:47")));
+        Decision ok = decideClaude2(MON);
+        assertThat(ok.status()).isEqualTo("OK");
+        assertThat(requests.get(requests.size() - 1)).as("요청 본문 전체가 그대로").isEqualTo(offRequest);
+        JsonNode recorded = MAPPER.readTree("{\"mode\":\"SHADOW\",\"returnNowPct\":null,\"gapPct\":12.5}");
+        assertThat(ok.response().get(ReturnPath.KEY)).isEqualTo(recorded);
+
+        store.decisions.clear();
+        store.orders.clear();
+        answerJson("{\"schemaVersion\":2}");
+        Decision malformed = decideClaude2(MON);
+        assertThat(malformed.status()).isEqualTo(ClaudeBookService.STATUS_FORMAT_ERROR);
+        assertThat(malformed.response().get(ReturnPath.KEY)).isEqualTo(recorded);
+
+        store.decisions.clear();
+        Decision failed = decideClaude2(MON);          // 줄 세운 응답이 없음 — API 오류 500
+        assertThat(failed.status()).isEqualTo(ClaudeBookService.STATUS_API_ERROR);
+        assertThat(failed.response().get(ReturnPath.KEY)).isEqualTo(recorded);
+        assertThat(store.ordersOf(PaperBooks.CLAUDE2)).isEmpty();
+    }
+
+    private Decision decideClaude2(LocalDate asOf) {
+        return service().decideClaude2(MarketRun.of(UsPaperMarket.INSTANCE, store), asOf, RuleBookService.SCHEDULED, true, null, null, true)
+                .decision();
+    }
+
+    @Test
     @DisplayName("재실행 대조 도구(FrameReplay)가 보내는 요청은 운영 경로가 보낸 것과 같다 — 미국 계좌1의 자유 시점 판·이어받기 정기 결정을 가짜 API "
             + "서버가 받은 요청 본문으로 견줌(모델·시스템 블록·패킷·스키마·effort·출력 한도 — 본문 전체)")
     void frameReplayToolSendsWhatThePipelineSends() {

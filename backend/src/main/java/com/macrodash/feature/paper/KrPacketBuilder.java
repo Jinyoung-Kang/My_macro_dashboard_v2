@@ -504,7 +504,9 @@ final class KrPacketBuilder {
         DecisionMeasure measure = new DecisionMeasure(calendarSection.available(),
                 calendarSection.available() ? calendarSection.rows() : null, eventCount,
                 eventCount == null ? null : events.result().eventIds(), null, null);
-        return new Packet(node, text, PacketBuilder.sha256(text), packetNotes.ids(), measure);
+        return new Packet(node, text, PacketBuilder.sha256(text), packetNotes.ids(), measure,
+                initial ? null : ReturnPath.record(store, calendar, book, free, body, paper, asOf, kind,
+                        new ReturnPath.Ledger(ledger.exists() ? ledger.nav() : null, ledger.positions())));
     }
 
     /** 8_prices·8b의 재료(크기 예산으로 U 줄을 자를 때 다시 만듦). */

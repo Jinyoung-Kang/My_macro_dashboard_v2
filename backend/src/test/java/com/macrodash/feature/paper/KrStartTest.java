@@ -52,6 +52,8 @@ class KrStartTest {
     private final AtomicBoolean failShortBond = new AtomicBoolean();
     /** 심는 쓰기 실패(DB 순간 장애) — 참이면 장중 판단 계획 행의 DONE 표시가 한 번 실패합니다(QA-363). */
     private final AtomicBoolean failIntradayDone = new AtomicBoolean();
+    /** 심는 읽기 실패 — 참이면 되돌릴 몫({@link ReturnPath})이 읽는 체결 기록이 실패합니다(결정 경로에서 이 읽기를 쓰는 곳은 그 계산뿐). */
+    private final AtomicBoolean failReturnPath = new AtomicBoolean();
     private KrRulesFixtures rulesData;
     /** 실제 한국 Claude 경로({@link #realClaude})의 출발 재시도 전 기다림 — 실제로 기다리지 않고 시계를 옮기며 남김(사용자 결정 w12). */
     private KrClaudeFixtures.FakeSleeper sleeper;
@@ -86,6 +88,14 @@ class KrStartTest {
                     throw new org.springframework.dao.TransientDataAccessResourceException("시험: DONE 쓰기 중 DB 순간 장애");
                 }
                 return super.markIntradayPlan(code, session, slot, fromStatus, status, reason, intradayDecisionId, lagSeconds, calledAt);
+            }
+
+            @Override
+            public List<com.macrodash.store.PaperStore.OrderFill> fillsWithOrders(String code) {
+                if (failReturnPath.get()) {
+                    throw new org.springframework.dao.TransientDataAccessResourceException("시험: 체결 기록 읽기 중 DB 순간 장애");
+                }
+                return super.fillsWithOrders(code);
             }
         };
         reader = PaperFixtures.quietReader();
@@ -1872,6 +1882,124 @@ class KrStartTest {
         assertThat(decided.status()).isEqualTo("OK");
         assertThat(store.ordersByDecision(decided.id())).isNotEmpty();
         assertThat(graphs.refs(decided.id())).isEmpty();
+    }
+
+    // ------------------------------------------------------------------ 손절 뒤 다시 들어오는 길(설정 kr.claude2.returnPath)
+    /** 이어받기 판 응답 — 자유 시점 판 응답에 이어받기 세 칸을 더함(조건 하나 — 다음 패킷의 10b_carried·3c_carried가 읽는 칸). */
+    private static String withContinuity(String decision) {
+        return decision.replace(",\"watchlist\":", ",\"desiredEquityExposurePct\":60,\"exposurePlan\":\"수급을 보고 나눠 늘린다\",\"conditions\":"
+                + "[{\"metric\":\"kospiForeignNet\",\"op\":\"ABOVE\",\"level\":0,\"then\":\"비중 확대 검토\",\"ticker\":\"\"}],\"watchlist\":");
+    }
+
+    /** 한 장면의 결과 — 첫 밤 결정 둘, 한국 계좌2의 다음 날 09:10 장중 판단, 둘째 밤 결정 둘의 요청(부른 순서)과 그 결정들. */
+    private record ReturnRun(List<KrClaudeFixtures.Request> requests, Decision first1, Decision first2, Decision intraday, Decision second2,
+                             List<Order> orders) {
+    }
+
+    /**
+     * 같은 장면을 그 스위치 값으로 처음부터 다시 돌립니다 — 한국 계좌2에 스탑 체결 하나(11-30)와 그 앞 거래일의 순자산 줄을 심고, 밤 결정 → 다음 날 장중 판단 →
+     * 다음 밤 결정까지. 스위치만 다른 두 장면의 요청을 글자로 견줍니다.
+     */
+    private ReturnRun returnRun(String mode) {
+        setUp();
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        startWithFreeTiming(fake);
+        tools.jackson.databind.node.ObjectNode kr = (tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr");
+        kr.put("continuity", true);
+        ((tools.jackson.databind.node.ObjectNode) kr.get("claude2")).put("returnPath", mode);
+        ReturnPathTest.nav(store, PaperBooks.KR_CLAUDE2, PREV, 100_000_000);
+        ReturnPathTest.stop(store, PaperBooks.KR_CLAUDE2, "000660", S, 7_000_000);
+        int from = fake.requests.size();
+        fake.answer(withContinuity(KrClaudeFixtures.decision(8, "관망")))
+                .answer(withContinuity(withCheckpoints(KrClaudeFixtures.decision(15, null,
+                                KrClaudeFixtures.freeOrder("005380", "BUY", 6.0, null, PaperBooks.AT_MINUTE, "13:30")),
+                        "[{\"at\":\"09:10\",\"watch\":[\"005930\"],\"question\":\"시가 갭이 유지되나\"}]")));
+        sessionData(NEXT, S, everyCodeOn(NEXT));
+        assertThat(runAt("2026-12-01T22:30").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+        Decision first1 = store.decisionFor(PaperBooks.KR_CLAUDE, NEXT, RuleBookService.SCHEDULED).orElseThrow();
+        Decision first2 = store.decisionFor(PaperBooks.KR_CLAUDE2, NEXT, RuleBookService.SCHEDULED).orElseThrow();
+        List<Order> orders = store.ordersByDecision(first2.id());
+
+        watchKrPlans(kst("2026-12-02T09:10:40"), PaperBooks.KR_CLAUDE2 + " 09:10 1");
+        clock.set(kst("2026-12-02T09:14"));
+        store.dbNow = kst("2026-12-02T09:14");
+        fake.answer(intradayReply("KEEP", null));
+        intradayJob().run();
+        Decision intraday = store.decisionFor(PaperBooks.KR_CLAUDE2, NEXT, RuleBookService.INTRADAY_1).orElseThrow();
+
+        // 둘째 밤 — 13:30 주문은 1분봉 없이 기다리면 게이트 ①이 결정을 막으므로(QA-173) 취소해 둡니다. 두 장면이 똑같이 합니다.
+        orders.forEach(o -> store.markOrderStatus(o.id(), PaperBooks.ORDER_CANCELLED, "시험: 둘째 밤 준비"));
+        store.dbNow = kst("2026-12-02T22:30");
+        fake.answer(withContinuity(KrClaudeFixtures.decision(8, "관망"))).answer(withContinuity(KrClaudeFixtures.decision(10, "관망")));
+        eNightData();
+        assertThat(runAt("2026-12-02T22:30").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+        assertThat(fake.requests).as("첫 밤 둘 + 장중 판단 하나 + 둘째 밤 둘").hasSize(from + 5);
+        return new ReturnRun(List.copyOf(fake.requests.subList(from, from + 5)), first1, first2, intraday,
+                store.decisionFor(PaperBooks.KR_CLAUDE2, E, RuleBookService.SCHEDULED).orElseThrow(), orders);
+    }
+
+    private static JsonNode withoutReturnPath(Decision decision) {
+        tools.jackson.databind.node.ObjectNode copy = (tools.jackson.databind.node.ObjectNode) decision.response().deepCopy();
+        copy.remove(ReturnPath.KEY);
+        return copy;
+    }
+
+    @Test
+    @DisplayName("손절 뒤 다시 들어오는 길 SHADOW — 보내는 글(모델·시스템 프롬프트·패킷·스키마)이 OFF와 바이트까지 같고, 그 결정이 남긴 기록이 다음 날 장중 판단과 "
+            + "다음 밤 결정의 입력에도 들지 않는다. 센 값은 계좌2의 정기 결정 기록에만, ON은 이 판에서 OFF와 같다")
+    void krReturnPathShadowOnlyRecords() {
+        ReturnRun off = returnRun("OFF");
+        ReturnRun shadow = returnRun("SHADOW");
+        ReturnRun on = returnRun("ON");
+
+        assertThat(shadow.requests()).as("밤 결정 둘·장중 판단·다음 밤 결정 둘").isEqualTo(off.requests());
+        assertThat(on.requests()).as("ON — 다음 단계에서 구현").isEqualTo(off.requests());
+        assertThat(shadow.requests().toString()).doesNotContain(ReturnPath.KEY).doesNotContain("returnNowPct");
+        assertThat(shadow.requests().get(4).user()).as("다음 밤 패킷은 앞 결정을 실제로 이어받은 글").contains("수급을 보고 나눠 늘린다");
+
+        for (Decision d : List.of(off.first1(), off.first2(), off.intraday(), off.second2(), on.first1(), on.first2(), on.intraday(), on.second2(),
+                shadow.first1(), shadow.intraday())) {
+            assertThat(d.response().has(ReturnPath.KEY)).as(d.bookCode() + " " + d.kind()).isFalse();
+        }
+        JsonNode counted = shadow.first2().response().get(ReturnPath.KEY);
+        assertThat(counted.get("mode").asString()).isEqualTo("SHADOW");
+        assertThat(counted.has("failed")).isFalse();
+        assertThat(counted.get("asOf").asString()).isEqualTo(NEXT.toString());
+        assertThat(counted.get("nextSession").asString()).isEqualTo(E.toString());
+        assertThat(counted.get("riskPct").asDouble()).as("현금만 든 계좌").isZero();
+        assertThat(counted.get("gapPct").asDouble()).isEqualTo(80);
+        assertThat(counted.get("waitingPct").asDouble()).as("7,000,000 ÷ 100,000,000").isEqualTo(7);
+        assertThat(counted.get("returnNowPct").asDouble()).isEqualTo(73);
+        assertThat(shadow.second2().response().get(ReturnPath.KEY).get("stops").get(0).get("elapsedTradingDays").asInt())
+                .as("11-30 스탑에서 12-02까지").isEqualTo(2);
+
+        assertThat(withoutReturnPath(shadow.first2())).as("그 칸을 빼면 응답 기록이 같음").isEqualTo(off.first2().response());
+        assertThat(shadow.first2().status()).isEqualTo(off.first2().status()).isEqualTo("OK");
+        assertThat(shadow.first2().packetText()).isEqualTo(off.first2().packetText());
+        assertThat(shadow.first2().packetHash()).isEqualTo(off.first2().packetHash());
+        assertThat(shadow.orders()).isEqualTo(off.orders()).isNotEmpty().allSatisfy(o ->
+                assertThat(String.valueOf(o.reason())).doesNotContain(ReturnPath.KEY));
+    }
+
+    @Test
+    @DisplayName("되돌릴 몫 계산이 실패해도(체결 기록 읽기 장애) 결정·주문은 OFF와 같게 저장되고, 기록에는 이유만 남는다")
+    void krReturnPathFailureKeepsTheDecision() {
+        ReturnRun off = returnRun("OFF");
+        failReturnPath.set(true);
+        ReturnRun broken;
+        try {
+            broken = returnRun("SHADOW");
+        } finally {
+            failReturnPath.set(false);
+        }
+
+        assertThat(broken.requests()).isEqualTo(off.requests());
+        assertThat(broken.orders()).isEqualTo(off.orders()).isNotEmpty();
+        assertThat(broken.first2().status()).isEqualTo("OK");
+        assertThat(withoutReturnPath(broken.first2())).isEqualTo(off.first2().response());
+        JsonNode record = broken.first2().response().get(ReturnPath.KEY);
+        assertThat(new java.util.ArrayList<>(record.propertyNames())).containsExactly("mode", "failed");
+        assertThat(record.get("failed").asString()).contains("체결 기록 읽기 중 DB 순간 장애");
     }
 
     /** 한국 장중 판단의 건너뛰기 장면(ADR 0056 결정 B) — 밤 결정 둘은 관망, 걸리지 않는 합성 제목 하나(사건 뉴스 = 빈 목록), 계좌1에 고정 행 하나. */

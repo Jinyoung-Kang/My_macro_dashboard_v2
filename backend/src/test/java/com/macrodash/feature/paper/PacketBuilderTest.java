@@ -1591,6 +1591,61 @@ class PacketBuilderTest {
     }
 
     @Test
+    @DisplayName("손절 뒤 다시 들어오는 길(claude2.returnPath) — SHADOW·ON·키 없음의 패킷 글이 OFF와 바이트까지 같고, 센 값은 SHADOW인 계좌2의 정기 패킷 "
+            + "옆에만 있다(본문 어디에도 없음). 위험 비중은 9_portfolio의 보유 평가액 합과 같다")
+    void returnPathShadowLeavesThePacketAlone() {
+        activeClaude();
+        activeClaude2();
+        ReturnPathTest.nav(store, PaperBooks.CLAUDE2, LocalDate.of(2026, 10, 20), 100_000);
+        ReturnPathTest.stop(store, PaperBooks.CLAUDE2, "GGG", LocalDate.of(2026, 10, 21), 8_000);
+        ObjectNode body = (ObjectNode) store.settings.body();
+        body.put("continuity", true);
+        ObjectNode claude2 = (ObjectNode) body.get("claude2");
+        Map<String, Packet> packets = new LinkedHashMap<>();
+        for (String mode : List.of("OFF", "SHADOW", "ON")) {
+            claude2.put("returnPath", mode);
+            packets.put(mode, builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE2_FT,
+                    RuleBookService.SCHEDULED, 0));
+        }
+        claude2.remove("returnPath");
+        packets.put("키 없음", builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE2_FT,
+                RuleBookService.SCHEDULED, 0));
+
+        Packet off = packets.get("OFF");
+        packets.forEach((mode, packet) -> {
+            assertThat(packet.text()).as(mode).isEqualTo(off.text());
+            assertThat(packet.sha256()).as(mode).isEqualTo(off.sha256());
+            assertThat(packet.body()).as(mode).isEqualTo(off.body());
+            assertThat(packet.measure()).as(mode).isEqualTo(off.measure());
+            assertThat(packet.returnPath() != null).as(mode).isEqualTo("SHADOW".equals(mode));
+        });
+        assertThat(off.text()).doesNotContain("returnPath").doesNotContain("returnNowPct");
+
+        JsonNode counted = MAPPER.valueToTree(packets.get("SHADOW").returnPath());
+        assertThat(counted.has("failed")).isFalse();
+        double held = 0;
+        for (JsonNode row : off.body().get(PacketBuilder.PORTFOLIO).get("positions")) {
+            held += row.get("weightPct").asDouble();
+        }
+        assertThat(counted.get("riskPct").asDouble()).as("현금성이 없는 계좌").isCloseTo(held, org.assertj.core.api.Assertions.offset(0.02))
+                .isEqualTo(25.18);                                              // (200 × 100.5 + 100 × 51) ÷ 100,095
+        assertThat(counted.get("gapPct").asDouble()).as("공격투자형 80 − 25.18").isEqualTo(54.82);
+        assertThat(counted.get("waitingPct").asDouble()).isEqualTo(8);
+        assertThat(counted.get("returnNowPct").asDouble()).isEqualTo(46.82);
+        assertThat(counted.get("stops").get(0).get("ticker").asString()).isEqualTo("GGG");
+
+        // 계좌1과 자유 시점 판이 아닌 계좌2는 스위치를 켜도 세지 않습니다.
+        claude2.put("returnPath", "SHADOW");
+        PacketBuilder.MarketInputs inputs = builder.read(MON, false, store.settings);
+        for (ClaudeBookProfile other : List.of(ClaudeBookProfile.US_CLAUDE_FT, ClaudeBookProfile.US_CLAUDE2)) {
+            assertThat(builder.assemble(inputs, other, RuleBookService.SCHEDULED, 0).returnPath()).as(other.code()).isNull();
+        }
+        body.put("continuity", false);
+        assertThat(builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE2_FT, RuleBookService.SCHEDULED, 0)
+                .returnPath()).as("이어받기를 끄면 무시").isNull();
+    }
+
+    @Test
     @DisplayName("고정본(자유 시점 판 — ADR 0027 결정 2·ADR 0031·0050): 미국 계좌2·계좌1 켠 판의 정기 패킷 — 계좌2 단계 1 패킷과 1_basis 세 칸(variant freeTiming·메뉴 판 5·"
             + "고정 문단 판 ft-3), 12_hardRules의 시점 문장 둘, 13_execution의 판·메뉴(분 단위 지정 시각 09:40~ 하나 — 시가·종가 없음)·atMinute 범위·출처 사실 셋째 줄만 "
             + "다르고 그 밖은 바이트 그대로. "
