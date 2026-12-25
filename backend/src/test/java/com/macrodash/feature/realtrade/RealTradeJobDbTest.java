@@ -2741,6 +2741,62 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1158: 서킷브레이커로 묶음을 쉬어 맞추기 창이 09:55까지 늘어난 날 — 그동안에도 묶음을 정하려고 30초마다 읽는 보유로 판정해, 스탑의 창이 끝난 09:13 무렵 놓침 1·덜 체결 1을 "
+            + "알림(거래가 다시 시작되는 09:41까지 미루지 않음)")
+    void qa1158JudgesWhileTheBatchWaitsForTheMarket() {
+        RealTradeFixtures.live(store, true, d("10000000"));
+        timedTargets(Map.of(C, 10.0), List.of(), List.of());
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of(C, "40000"));
+        dueList(stopDue(901, A, "MARKET", SYNC_AT), stopDue(902, B, "MARKET", SYNC_AT));
+        openAtToss(appSellOfA());
+        restrictions(Set.of(), "-8.2");
+        run("09:10:05");   // 묶음은 쉼 — A 스탑은 앱의 매도 때문에 주문 없이 닫히고, B 스탑은 팖(T-1)
+        CollectorTradeClient.BrokerOrder pending = broker("T-1", B, "SELL", "DAY", "PENDING", "50", "0", clock.now, null);
+        when(client.order("T-1")).thenReturn(Reply.of(pending));
+        openAtToss(appSellOfA(), pending);
+        AtomicInteger judged = judgingReads(heldNow());
+        run("09:12:40");
+        assertStopTotals(1, 0, 0, 0);
+        run("09:13:10");   // 두 스탑의 창이 끝남
+
+        assertOrdersUnchanged("SELL " + B + " DAY 50");
+        assertThat(judged.get()).as("알림용으로 따로 읽은 수").isZero();
+        assertStopTotals(1, 0, 1, 1);
+        assertThat(lastStopRoots()).isEqualTo("[901,902]");
+    }
+
+    /** VI로 묶음이 B를 기다려 맞추기 창이 09:22까지 늘어난 날 — A는 묶음이 팔았는데(T-1) 체결되지 않고, 그래서 A의 스탑은 주문 없이 닫힘. */
+    private void batchWaitsForVi() {
+        RealTradeFixtures.live(store, true, d("6000000"));
+        timedTargets(Map.of(B, 10.0), List.of(), List.of(641L));
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
+        dueList(stopDue(641, A, "AT_MINUTE", SYNC_AT));
+        restrictions(Set.of(B), null);
+        run("09:10:05");
+        CollectorTradeClient.BrokerOrder pending = broker("T-1", A, "SELL", "DAY", "PENDING", "100", "0", clock.now, null);
+        when(client.order("T-1")).thenReturn(Reply.of(pending));
+        openAtToss(pending);
+        run("09:12:30");
+    }
+
+    @Test
+    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
+    @DisplayName("QA-1158: VI 종목을 기다려 맞추기 창이 09:22까지 늘어난 날도 묶음을 정하려고 읽은 보유로 판정 — 스탑의 창이 끝난 09:13 무렵 놓침 1, 따로 읽지 않음")
+    void qa1158JudgesWithTheHoldingsReadForTheBatch() {
+        batchWaitsForVi();
+        AtomicInteger judged = judgingReads(heldNow());
+        run("09:13:10");
+
+        assertStopTotals(0, 0, 1, 0);
+        run("09:21:50");
+        run("09:22:10");
+        assertThat(judged.get()).as("알림용으로 따로 읽은 수").isZero();
+        assertStopTotals(0, 0, 1, 0);
+        assertThat(sentSummaries()).as("A는 한 번만 팖").filteredOn(o -> o.contains(A)).containsExactly("SELL " + A + " DAY 100");
+    }
+
+    @Test
     @DisplayName("QA-1158: 묶음이 VI 종목을 기다려 늘어난 맞추기 창(09:22까지)에서는 읽지 않음 — 그 창이 끝나면 놓침 1")
     void qa1158WaitsForTheExtendedSyncWindow() {
         RealTradeFixtures.live(store, true, d("6000000"));
