@@ -1591,8 +1591,8 @@ class PacketBuilderTest {
     }
 
     @Test
-    @DisplayName("손절 뒤 다시 들어오는 길(claude2.returnPath) — SHADOW·ON·키 없음의 패킷 글이 OFF와 바이트까지 같고, 센 값은 SHADOW인 계좌2의 정기 패킷 "
-            + "옆에만 있다(본문 어디에도 없음). 위험 비중은 9_portfolio의 보유 평가액 합과 같다")
+    @DisplayName("손절 뒤 다시 들어오는 길(claude2.returnPath) — SHADOW·키 없음의 패킷 글이 OFF와 바이트까지 같고, 센 값은 SHADOW·ON인 계좌2의 정기 패킷 "
+            + "옆에 있다(SHADOW는 본문 어디에도 없음). 위험 비중은 9_portfolio의 보유 평가액 합과 같다")
     void returnPathShadowLeavesThePacketAlone() {
         activeClaude();
         activeClaude2();
@@ -1602,7 +1602,7 @@ class PacketBuilderTest {
         body.put("continuity", true);
         ObjectNode claude2 = (ObjectNode) body.get("claude2");
         Map<String, Packet> packets = new LinkedHashMap<>();
-        for (String mode : List.of("OFF", "SHADOW", "ON")) {
+        for (String mode : List.of("OFF", "SHADOW")) {
             claude2.put("returnPath", mode);
             packets.put(mode, builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE2_FT,
                     RuleBookService.SCHEDULED, 0));
@@ -1643,6 +1643,86 @@ class PacketBuilderTest {
         body.put("continuity", false);
         assertThat(builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE2_FT, RuleBookService.SCHEDULED, 0)
                 .returnPath()).as("이어받기를 끄면 무시").isNull();
+    }
+
+    @Test
+    @DisplayName("손절 뒤 다시 들어오는 길 ON(ADR 0063) — 계좌2의 정기·수동 패킷에 머리 1_basis.returnPath와 10_recentDecisions 계열 바로 다음의 10d_return만 더해지고, "
+            + "둘을 빼면 끈 판과 같다. 섹션의 값은 결정 기록에 남는 값과 같다. 출발 패킷과 계좌1·장중 확인 판에는 없다")
+    void returnPathOnAddsTheHeadAndOneSection() {
+        activeClaude();
+        activeClaude2();
+        ReturnPathTest.nav(store, PaperBooks.CLAUDE2, LocalDate.of(2026, 10, 20), 100_000);
+        ReturnPathTest.stop(store, PaperBooks.CLAUDE2, "GGG", LocalDate.of(2026, 10, 21), 8_000);
+        ObjectNode settings = (ObjectNode) store.settings.body();
+        settings.put("continuity", true).put("reviewErrors", true);
+        ObjectNode claude2 = (ObjectNode) settings.get("claude2");
+        PacketBuilder.MarketInputs offInputs = builder.read(MON, false, store.settings);
+        Packet off = builder.assemble(offInputs, ClaudeBookProfile.US_CLAUDE2_FT, RuleBookService.SCHEDULED, 0);
+        claude2.put("returnPath", "ON");
+        PacketBuilder.MarketInputs inputs = builder.read(MON, false, store.settings);
+
+        Packet on = builder.assemble(inputs, ClaudeBookProfile.US_CLAUDE2_FT, RuleBookService.SCHEDULED, 0);
+
+        JsonNode body = on.body();
+        assertThat(ReturnPath.inPacket(body)).isTrue();
+        assertThat(ReturnPath.inPacket(off.body())).isFalse();
+        assertThat(body.get(PacketBuilder.BASIS).get("returnPath").asInt()).isEqualTo(ReturnPath.VERSION);
+        List<String> keys = new ArrayList<>(body.propertyNames());
+        assertThat(keys.indexOf(ReturnPath.SECTION)).as("복기의 반복 오류 다음").isEqualTo(keys.indexOf(ReviewLessons.SECTION) + 1)
+                .isEqualTo(keys.indexOf(PacketBuilder.NOTES) - 1);
+        JsonNode section = body.get(ReturnPath.SECTION);
+        assertThat(section.get("note").asString()).isEqualTo(ReturnPath.NOTE);
+        assertThat(section.get("riskPct").asDouble()).isEqualTo(25.18);
+        assertThat(section.get("basePct").asDouble()).isEqualTo(80);
+        assertThat(section.get("returnNowPct").asDouble()).isEqualTo(46.82);
+        assertThat(section.get("stops").get(0).get("ticker").asString()).isEqualTo("GGG");
+        JsonNode recorded = MAPPER.valueToTree(on.returnPath());
+        assertThat(recorded.get("mode").asString()).isEqualTo("ON");
+        for (String field : List.of("riskPct", "basePct", "gapPct", "waitingPct", "returnNowPct", "stopCount")) {
+            assertThat(section.get(field)).as(field + " — 모델이 본 값 = 기록").isEqualTo(recorded.get(field));
+        }
+
+        // 더한 것을 빼면 끈 판의 글과 바이트까지 같다.
+        ObjectNode stripped = (ObjectNode) body.deepCopy();
+        ((ObjectNode) stripped.get(PacketBuilder.BASIS)).remove("returnPath");
+        stripped.remove(ReturnPath.SECTION);
+        assertThat(MAPPER.writeValueAsString(stripped)).isEqualTo(off.text());
+        assertThat(on.measure()).isEqualTo(off.measure());
+        assertThat(PacketBuilder.estimateTokens(MAPPER.writeValueAsString(section))).as("크기 경고에 더하는 어림 안(스탑 한 줄)")
+                .isLessThanOrEqualTo(PacketBuilder.RETURN_PATH_TOKENS);
+        Golden.assertMatches("packet-us-ft-claude2-return-path-scheduled.json", on.text());
+
+        assertThat(ReturnPath.inPacket(builder.assemble(inputs, ClaudeBookProfile.US_CLAUDE2_FT, RuleBookService.MANUAL, 0).body()))
+                .as("수동 결정도 같음").isTrue();
+        PacketBuilder.MarketInputs initialInputs = builder.read(MON, true, store.settings);
+        Packet initial = builder.assemble(initialInputs, ClaudeBookProfile.US_CLAUDE2_FT, RuleBookService.INITIAL, 0);
+        assertThat(initial.returnPath()).as("출발 결정").isNull();
+        assertThat(initial.text()).doesNotContain("returnPath").doesNotContain(ReturnPath.SECTION);
+        for (ClaudeBookProfile other : List.of(ClaudeBookProfile.US_CLAUDE_FT, ClaudeBookProfile.US_CLAUDE2, ClaudeBookProfile.US_CLAUDE2_C2)) {
+            Packet packet = builder.assemble(inputs, other, RuleBookService.SCHEDULED, 0);
+            assertThat(packet.returnPath()).as(other.code()).isNull();
+            assertThat(packet.text()).as(other.code() + " " + other.packetVariant())
+                    .isEqualTo(builder.assemble(offInputs, other, RuleBookService.SCHEDULED, 0).text());
+        }
+    }
+
+    @Test
+    @DisplayName("켠 판의 섹션 크기 — 스탑 줄이 상한(12줄)까지 차도 크기 경고에 더하는 어림(RETURN_PATH_TOKENS) 안이다")
+    void returnPathSectionFitsTheTokenAllowance() {
+        activeClaude2();
+        ReturnPathTest.nav(store, PaperBooks.CLAUDE2, LocalDate.of(2026, 10, 20), 100_000);
+        for (int i = 0; i < 20; i++) {
+            ReturnPathTest.stop(store, PaperBooks.CLAUDE2, String.format("GG%02d", i), LocalDate.of(2026, 10, 21), 4_567.89);
+        }
+        ((ObjectNode) store.settings.body()).put("continuity", true);
+        ((ObjectNode) store.settings.body().get("claude2")).put("returnPath", "ON");
+
+        Packet on = builder.assemble(builder.read(MON, false, store.settings), ClaudeBookProfile.US_CLAUDE2_FT, RuleBookService.SCHEDULED, 0);
+
+        JsonNode section = on.body().get(ReturnPath.SECTION);
+        assertThat(section.get("stops")).hasSize(ReturnPath.MAX_ROWS);
+        assertThat(section.get("stopCount").asInt()).isEqualTo(20);
+        assertThat(PacketBuilder.estimateTokens(MAPPER.writeValueAsString(section))).isLessThanOrEqualTo(PacketBuilder.RETURN_PATH_TOKENS);
     }
 
     @Test

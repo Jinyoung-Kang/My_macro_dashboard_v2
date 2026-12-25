@@ -397,6 +397,37 @@ class KrReviewServiceTest {
     }
 
     @Test
+    @DisplayName("손절 뒤 다시 들어오는 길(ADR 0063) — 한국 계좌2의 켠 판(ON) 결정에만 returnPath 칸과 설명 한 줄이 붙고, SHADOW 기록만 있는 주는 바이트까지 그대로다. 한국 "
+            + "설명(NEXT_OPEN)의 앞부분은 같다")
+    void returnPathReachesTheKoreanReview() throws Exception {
+        long[] ids = scene();
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("stance", "NEUTRAL");
+        response.put("summary", "계좌2 요약");
+        response.put("exposureRationale", "노출 근거");
+        response.put("noTradeReason", null);
+        long second = store.insertDecisionIfAbsent(new Decision(0, PaperBooks.KR_CLAUDE2, store.decision(ids[0]).orElseThrow().asOfTradingDate(),
+                RuleBookService.SCHEDULED, null, ClaudeBookService.STATUS_OK, "claude-sonnet-5-6", 0, 1, null, 40.0, null, null, null,
+                MAPPER.valueToTree(response), null, null, null, false, null, 0)).orElseThrow();
+        FrameworkService.Frame frame = new FrameworkService.Frame(0, "INTERIM", "임시", MAPPER.createObjectNode(), "", 0, null, null, null);
+        String plain = service().build(run(), WE, frame).text();
+        tools.jackson.databind.node.ObjectNode stored = (tools.jackson.databind.node.ObjectNode) store.decision(second).orElseThrow().response();
+        String record = "{\"mode\":\"%s\",\"riskPct\":12,\"basePct\":80,\"waitingPct\":8,\"returnNowPct\":60,\"riskAfterPct\":12,\"remainingPct\":60,"
+                + "\"reasonMissing\":true}";
+        stored.set("returnPath", MAPPER.readTree(record.formatted("SHADOW")));
+        assertThat(service().build(run(), WE, frame).text()).isEqualTo(plain).doesNotContain("returnPath");
+
+        stored.set("returnPath", MAPPER.readTree(record.formatted("ON")));
+        JsonNode input = MAPPER.readTree(service().build(run(), WE, frame).text());
+
+        assertThat(input.path("note").asString()).isEqualTo(ReviewFacts.NEXT_OPEN_NOTE + ReviewFacts.V2_NOTE + ReviewFacts.V3_NOTE
+                + ReviewFacts.RETURN_NOTE);
+        assertThat(input.path("decisions").findValues("returnPath")).singleElement().satisfies(step -> assertThat(step.toString()).isEqualTo(
+                "{\"basePct\":80.0,\"riskPct\":12.0,\"returnNowPct\":60.0,\"riskAfterPct\":12.0,\"remainingPct\":60.0,\"reason\":null,"
+                        + "\"reasonMissing\":true}"));
+    }
+
+    @Test
     @DisplayName("고정본: 한국 주간 복기 요청 — 시스템 프롬프트는 REVIEW + 한국 렌더링(review-system-kr.txt, E2a 고정본 그대로), 사용자 메시지(한국 복기 입력)·모델 인자가 바이트까지 같다")
     void goldenKrReviewRequest() throws Exception {
         long[] ids = scene();

@@ -502,7 +502,7 @@ public class ReviewService {
                         Json.asText(response, "stance"), d.targetExposurePct(), Json.asText(response, "summary"),
                         Json.asText(response, "exposureRationale"), Json.asText(response, "noTradeReason"),
                         d.frameworkVersion(), orders, book, Json.asDouble(response, "desiredEquityExposurePct"),
-                        watchlist, judgments, skips.getOrDefault(d.id(), 0)));
+                        watchlist, judgments, skips.getOrDefault(d.id(), 0), returnStep(response)));
                 Map<String, Object> seen = ReviewMarket.values(market, d.packet());
                 if (!seen.isEmpty() && d.id() >= marketSource.getOrDefault(d.asOfTradingDate(), Long.MIN_VALUE)) {
                     marketSource.put(d.asOfTradingDate(), d.id());
@@ -560,6 +560,21 @@ public class ReviewService {
     /** 그 계좌의 그 종류 결정이 장중 판단인가 — 다음 패킷의 직전 결정이 아닌 것({@link PacketBuilder#priorDecisionKind}). */
     private static boolean judgment(String book, String kind) {
         return !PacketBuilder.priorDecisionKind(book, kind);
+    }
+
+    /**
+     * 손절 뒤 다시 들어오는 길을 켠 판(ON)의 결정이 본 값·주문 뒤의 값·적은 까닭(ADR 0063) — 결정 기록의 {@code returnPath}와 응답의
+     * {@code returnReason}에서. 그 칸이 없거나 SHADOW로 센 결정이면 null입니다(SHADOW는 모델이 본 값이 아니라 복기 입력에도 없음).
+     */
+    private static ReviewFacts.ReturnStep returnStep(JsonNode response) {
+        JsonNode record = Json.child(response, ReturnPath.KEY);
+        if (!ReturnPath.on(record)) {
+            return null;
+        }
+        return new ReviewFacts.ReturnStep(Json.asDouble(record, "basePct"), Json.asDouble(record, "riskPct"),
+                Json.asDouble(record, "returnNowPct"), Json.asDouble(record, "riskAfterPct"), Json.asDouble(record, "remainingPct"),
+                Json.asText(response, ReturnPath.REASON_KEY),
+                record.hasNonNull("reasonMissing") ? record.get("reasonMissing").asBoolean() : null);
     }
 
     /**

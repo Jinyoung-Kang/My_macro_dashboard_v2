@@ -174,7 +174,9 @@ public class FrameGraphService {
             ClaudeBookProfile profile = (on ? FREE_PROFILES : BASE_PROFILES).get(book);
             for (boolean decisionCall : on ? new boolean[] {true, false} : new boolean[] {true}) {
                 String call = decisionCall ? FrameActivation.CALL_DECISION : FrameActivation.CALL_INTRADAY;
-                FrameworkService.Tail tail = FrameworkService.tail(profile, settingsBody, decisionCall);
+                // 손절 뒤 다시 들어오는 길(ADR 0063)을 켠 계좌2의 정기 결정에는 그 절도 붙습니다.
+                boolean returnPath = decisionCall && ReturnPath.modeFor(book, on, settingsBody) == ReturnPath.Mode.ON;
+                FrameworkService.Tail tail = FrameworkService.tail(profile, settingsBody, decisionCall, returnPath);
                 FrameActivation.Rendered r = FrameActivation.render(new FrameActivation.Input(frame.body(), frame.version(),
                         rev == null ? null : rev.body(), profile.market().code(), call, tail.hardRules(), tail.fixedRules(), null, Set.of(),
                         budget));
@@ -183,7 +185,7 @@ public class FrameGraphService {
                 row.put("call", call);
                 row.put("freeTiming", on);
                 row.put("fullTokensEst", FrameworkService.tokensEst(
-                        FrameworkService.render(profile, frame.body(), frame.version(), settingsBody, decisionCall)));
+                        FrameworkService.render(profile, frame.body(), frame.version(), settingsBody, decisionCall, returnPath)));
                 row.put("mapTokensEst", r.tokensEst());
                 row.put("core", r.core().size());
                 row.put("triggered", r.triggered().size());

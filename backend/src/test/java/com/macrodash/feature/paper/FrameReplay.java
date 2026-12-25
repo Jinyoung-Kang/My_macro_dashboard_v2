@@ -258,11 +258,12 @@ final class FrameReplay {
     static Size size(FrameworkService.Frame frame, JsonNode settingsBody, Case one, Arm arm) {
         ClaudeBookProfile profile = context(one.book()).profile();
         JsonNode body = settingsFor(settingsBody, one.book(), arm);
-        String full = FrameworkService.render(profile, frame.body(), frame.version(), body, one.decisionCall());
+        boolean returnPath = one.decisionCall() && ReturnPath.inPacket(PacketBuilder.readSent(one.packetText(), new ObjectMapper()));
+        String full = FrameworkService.render(profile, frame.body(), frame.version(), body, one.decisionCall(), returnPath);
         if (!arm.map()) {
             return new Size(arm.name(), full.length(), full.length(), 0, 0, 0, 0, 0);
         }
-        FrameworkService.Tail tail = FrameworkService.tail(profile, body, one.decisionCall());
+        FrameworkService.Tail tail = FrameworkService.tail(profile, body, one.decisionCall(), returnPath);
         FrameActivation.Rendered rendered = FrameActivation.render(new FrameActivation.Input(frame.body(), frame.version(), arm.graph(),
                 profile.market().code(), one.call(), tail.hardRules(), tail.fixedRules(), null, Set.of(), FrameActivation.budget(body)));
         return new Size(arm.name(), full.length(), rendered.text().length(), rendered.core().size(),

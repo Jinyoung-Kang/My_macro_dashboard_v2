@@ -139,9 +139,16 @@ public final class ReturnShare {
         if (gap == null || waiting == null) {
             missing.put(RETURN_NOW, gap == null ? "차이를 알 수 없음" : "기다리는 몫을 알 수 없음");
         } else {
-            now = Math.max(0, gap - waiting);
+            now = remaining(in.basePct(), risk, waiting);
         }
         return new Result(nextSession, risk, in.basePct(), gap, List.copyOf(stops), waiting, now, missing);
+    }
+
+    /**
+     * 되돌릴 몫(3·6번의 식) — 기준 비중에서 위험 비중과 기다리는 몫을 뺀 값(0보다 작으면 0). 결정이 낸 주문을 반영한 뒤의 몫도 이 식으로 셉니다.
+     */
+    public static double remaining(double basePct, double riskPct, double waitingPct) {
+        return Math.max(0, Math.max(0, basePct - riskPct) - waitingPct);
     }
 
     private static StopShare share(TradingCalendar calendar, Input in, LocalDate nextSession, Stop s) {

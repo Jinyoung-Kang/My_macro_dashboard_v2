@@ -189,6 +189,13 @@ final class ClaudeDecisionPipeline {
     private final StructuredSchema continuitySchema;
     /** 이어받기 판에 규칙 인용 칸을 더한 결정 응답 스키마(ADR 0057) — 한국 자유 시점 판의 파이프라인만 기동 때 읽습니다. 그 밖은 null. */
     private final StructuredSchema frameRefsSchema;
+    /**
+     * 손절 뒤 다시 들어오는 길을 켠 판의 결정 응답 스키마(ADR 0063 — 이어받기 판에 이유 칸 하나) — 자유 시점 판의 계좌2 파이프라인만 기동 때 읽습니다.
+     * 보낸 패킷이 켠 판일 때만 씁니다({@link ReturnPath#inPacket}). 그 밖은 null.
+     */
+    private final StructuredSchema returnSchema;
+    /** {@link #returnSchema}의 규칙 인용 판(인용 스위치도 켠 한국 결정) — 한국 계좌2만. 그 밖은 null. */
+    private final StructuredSchema frameRefsReturnSchema;
 
     /** 판단 이어받기 판의 미국 결정 응답 스키마. */
     static final String US_CONTINUITY_SCHEMA_RESOURCE = "paper/us-decision-ft3.schema.json";
@@ -216,6 +223,11 @@ final class ClaudeDecisionPipeline {
         this.continuitySchema = profile.freeTiming() ? StructuredSchema.load(continuitySchemaResource(profile)) : null;
         this.frameRefsSchema = profile.freeTiming() && profile.market() == KrPaperMarket.INSTANCE
                 ? StructuredSchema.load(FrameRefs.KR_SCHEMA_RESOURCE) : null;
+        this.returnSchema = !profile.freeTiming() ? null
+                : PaperBooks.CLAUDE2.equals(profile.code()) ? StructuredSchema.load(ReturnPath.US_SCHEMA_RESOURCE)
+                : PaperBooks.KR_CLAUDE2.equals(profile.code()) ? StructuredSchema.load(ReturnPath.KR_SCHEMA_RESOURCE) : null;
+        this.frameRefsReturnSchema = profile.freeTiming() && PaperBooks.KR_CLAUDE2.equals(profile.code())
+                ? StructuredSchema.load(ReturnPath.KR_FRAME_REFS_SCHEMA_RESOURCE) : null;
     }
 
     /** 그 자유 시점 판 프로필의 이어받기 판 결정 응답 스키마. */
@@ -259,6 +271,8 @@ final class ClaudeDecisionPipeline {
         this.checkpointSchema = base.checkpointSchema;
         this.continuitySchema = base.continuitySchema;
         this.frameRefsSchema = base.frameRefsSchema;
+        this.returnSchema = base.returnSchema;
+        this.frameRefsReturnSchema = base.frameRefsReturnSchema;
     }
 
     /**
@@ -504,8 +518,16 @@ final class ClaudeDecisionPipeline {
         boolean continuity = continuitySchema != null && row != null && Continuity.on(profile, row.body());
         // 규칙 인용 칸(ADR 0057) — 이어받기를 켠 한국 결정 가운데 그 스위치를 켠 것만 두 칸이 더 있는 스키마와 그 절이 붙은 시스템 프롬프트로.
         boolean frameRefs = frameRefsSchema != null && row != null && FrameRefs.on(profile, row.body());
+        // 손절 뒤 다시 들어오는 길(ADR 0063) — 패킷에 10d_return이 실린 결정만 이유 칸이 더 있는 스키마로(이어받기를 켠 판에만 실림).
+        boolean returnPath = returnPath(packet, true);
         return send(frame, packet, row, claude, today, scheduled, window,
-                frameRefs ? frameRefsSchema : continuity ? continuitySchema : schema, true, frameRefs, reuse);
+                returnPath ? frameRefs ? frameRefsReturnSchema : returnSchema
+                        : frameRefs ? frameRefsSchema : continuity ? continuitySchema : schema, true, frameRefs, reuse);
+    }
+
+    /** 이 호출이 손절 뒤 다시 들어오는 길을 켠 판인가(ADR 0063) — 보낸 패킷의 머리로 정합니다. 장중 판단(결정 호출이 아님)과 다른 계좌는 늘 거짓. */
+    private boolean returnPath(Packet packet, boolean decisionCall) {
+        return decisionCall && returnSchema != null && ReturnPath.inPacket(packet.body());
     }
 
     /** {@link #send(FrameworkService.Frame, Packet, SettingsRow, ClaudeSettings, LocalDate, boolean, CallWindow)}를 그 응답 스키마로(장중 확인·장중 판단). */
@@ -525,7 +547,8 @@ final class ClaudeDecisionPipeline {
     private Attempt send(FrameworkService.Frame frame, Packet packet, SettingsRow row, ClaudeSettings claude,
                          LocalDate today, boolean scheduled, CallWindow window, StructuredSchema responseSchema,
                          boolean decisionCall, boolean citing, FrameActivation.Use reuse) {
-        String system = FrameworkService.render(profile, frame.body(), frame.version(), row.body(), decisionCall);
+        String system = FrameworkService.render(profile, frame.body(), frame.version(), row.body(), decisionCall,
+                returnPath(packet, decisionCall));
         int sharedPrefix = FrameworkService.sharedPrefixLength(system);
         FrameActivation.Use use = frameUse(frame, packet, row, decisionCall, citing, reuse);
         if (use != null && FrameActivation.MODE_MAP.equals(use.mode()) && use.rendered() != null) {
@@ -589,7 +612,7 @@ final class ClaudeDecisionPipeline {
             if (mode == FrameActivation.Mode.OFF) {
                 return new FrameActivation.Use(FrameRefs.MODE_FULL, rev, null, null);
             }
-            FrameworkService.Tail tail = FrameworkService.tail(profile, row.body(), decisionCall);
+            FrameworkService.Tail tail = FrameworkService.tail(profile, row.body(), decisionCall, returnPath(packet, decisionCall));
             java.util.Set<String> sections = new java.util.LinkedHashSet<>();
             if (packet != null && packet.body() != null) {
                 sections.addAll(packet.body().propertyNames());
@@ -845,6 +868,7 @@ final class ClaudeDecisionPipeline {
         // 주문을 반영한 예상 노출(클래스 설명) — 통과한 매도·매수만.
         Map<String, Double> sold = new HashMap<>();
         double bought = 0;
+        double riskBought = 0;                                   // 그 가운데 현금성이 아닌 몫(위험 비중 — ADR 0063)
         List<Planned> planned = new ArrayList<>();
         int accepted = 0;
         for (int i = 0; i < verdicts.size(); i++) {
@@ -857,6 +881,7 @@ final class ClaudeDecisionPipeline {
                 if (OrderValidator.BUY.equals(v.order().side())) {
                     orderWeight = OrderValidator.buyIncrementPct(v.order(), ctx);
                     bought += orderWeight;
+                    riskBought += paper.cashLike(v.order().ticker()) ? 0 : orderWeight;
                 } else {
                     // 비율이 없으면 전량(장부 규칙) — 목표 0%("0%까지")도 같은 뜻이라 검증기가 통과시킨 것입니다.
                     fraction = v.order().sellFraction() == null ? null : Math.min(1.0, v.order().sellFraction());
@@ -866,8 +891,11 @@ final class ClaudeDecisionPipeline {
             planned.add(new Planned(v, raw, orderWeight, fraction, reason(raw, v, weights, orderWeight)));
         }
         double expected = bought;
+        double riskAfter = riskBought;
         for (Map.Entry<String, Double> held : weights.entrySet()) {
-            expected += held.getValue() * (1.0 - sold.getOrDefault(held.getKey(), 0.0));
+            double left = held.getValue() * (1.0 - sold.getOrDefault(held.getKey(), 0.0));
+            expected += left;
+            riskAfter += paper.cashLike(held.getKey()) ? 0 : left;
         }
         Double target = Json.asDouble(attempt.parsed(), "targetEquityExposurePct");
         boolean mismatch = target != null && Math.abs(target - expected) > MISMATCH_PCT;
@@ -891,6 +919,7 @@ final class ClaudeDecisionPipeline {
         response.set("framework", mapper.valueToTree(FrameworkService.decisionView(attempt.frame())));
         response.set("settings", mapper.valueToTree(settingsView(claude, limits, paper)));
         putMeasure(response, attempt);
+        ReturnPath.putAfter(response, riskAfter);
         return new Plan(verdicts, planned, target, expected, mismatch, accepted, status, response);
     }
 
@@ -935,7 +964,7 @@ final class ClaudeDecisionPipeline {
      * 결정 기록의 측정 태그(2단계 명세 §6, {@link DecisionMeasure}) — 그 결정의 패킷에 일정(1b)·사건·서프라이즈가 있었는지. 패킷을
      * 보낸 결정이면 정기·수동·초기·미리보기·실패 모두 같은 자리({@code response.measure})에 남깁니다. 패킷을 만들지 않은 결정(일시정지·
      * 호출 상한 — {@link #recordSkipped})에는 없습니다 — "패킷이 없었다"와 "섹션이 비었다"가 섞이지 않게. 되돌릴 몫({@link ReturnPath} — 스위치가
-     * SHADOW인 계좌2의 정기·수동 결정)도 같은 자리({@code response.returnPath})에 남기고, 세지 않은 결정에는 그 칸이 없습니다.
+     * SHADOW·ON인 계좌2의 정기·수동 결정)도 같은 자리({@code response.returnPath})에 남기고, 세지 않은 결정에는 그 칸이 없습니다.
      */
     private void putMeasure(ObjectNode response, Attempt attempt) {
         DecisionMeasure measure = attempt.packet().measure();

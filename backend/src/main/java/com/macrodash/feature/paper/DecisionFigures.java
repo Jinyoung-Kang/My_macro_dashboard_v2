@@ -60,11 +60,13 @@ final class DecisionFigures {
                 : FrameGraphService.BASE_PROFILES).get(d.bookCode());
         boolean decisionCall = !RuleBookService.CHECKPOINT.equals(d.kind()) && !RuleBookService.intraday(d.kind());
         return new Inputs(answer(d.response()), sources(d.packet(), d.response(),
-                FrameworkService.render(profile, frame.body(), frame.version(), settings, decisionCall)));
+                FrameworkService.render(profile, frame.body(), frame.version(), settings, decisionCall,
+                        ReturnPath.inPacket(d.packet()))));
     }
 
     /**
      * 견주는 글 — 받은 자료를 근거로 판단을 설명하는 칸만. 모델이 새 기준을 정하는 칸(무효화 조건·조건·감시 목록·실행 메모)은 자료에 없는 숫자가 정상이라 뺍니다.
+     * 되돌릴 몫이 남는 까닭({@link ReturnPath#REASON_KEY})도 다시 볼 날이나 수치를 정하는 칸이라 뺍니다.
      */
     static String answer(JsonNode response) {
         List<String> parts = new ArrayList<>();

@@ -145,8 +145,8 @@ public class PacketBuilder {
      * @param noteIds 섹션 11에 넣은 메모 번호(결정 기록의 {@code note_ids}, 최신 순 — 없으면 빈 목록)
      * @param measure 결정 기록의 측정 태그(2단계 명세 §6 — {@link DecisionMeasure}). 패킷 본문(text)에는 넣지 않습니다 — Claude에게
      *                보낼 자료가 아니라 기록용이고, 본문에 두면 같은 섹션을 두 번 세는 글자가 됩니다. 모르면 null(시험용 가짜 패킷)
-     * @param returnPath 결정 기록에 남길 되돌릴 몫({@link ReturnPath} — 스위치가 SHADOW인 계좌2의 정기·수동 결정만). 이것도 본문(text)에는 넣지
-     *                않습니다. 그 밖은 null
+     * @param returnPath 결정 기록에 남길 되돌릴 몫({@link ReturnPath} — 스위치가 SHADOW·ON인 계좌2의 정기·수동 결정만, 그 밖은 null). SHADOW는 본문
+     *                (text)에 넣지 않고, ON은 본문의 {@value ReturnPath#SECTION}도 이 값에서 만듭니다({@link ReturnPath#section})
      */
     public record Packet(JsonNode body, String text, String sha256, List<Long> noteIds, DecisionMeasure measure,
                          Map<String, Object> returnPath) {
@@ -289,6 +289,11 @@ public class PacketBuilder {
     static final int MAX_RECENT_DECISIONS = 5;
     /** 판단 이어받기(ADR 0038)가 패킷에 더하는 크기의 어림(토큰) — 보유 행의 논거·무효화 조건과 10b_carried. 목표 크기 경고에만 씁니다. */
     static final int CONTINUITY_TOKENS = 4_000;
+    /**
+     * 손절 뒤 다시 들어오는 길(ADR 0063)을 켠 판이 패킷에 더하는 크기의 어림(토큰) — 머리 한 칸과 10d_return(스탑 줄이 상한 12줄일 때). 크기 경고에만
+     * 씁니다: 미국은 목표에 더하고, 한국은 이 섹션 없이 U 줄을 자른 뒤 싣습니다({@link KrPacketBuilder} — 켰다고 종목 줄이 더 잘리지 않게).
+     */
+    static final int RETURN_PATH_TOKENS = 1_000;
     static final int SUMMARY_CHARS = 300;
     static final int TOP_HOLDINGS = 5;
     static final int MAX_SIGNAL_NOTES = 10;
@@ -663,6 +668,14 @@ public class PacketBuilder {
         if (reviewErrors) {
             basis.put("reviewErrors", ReviewLessons.VERSION);
         }
+        // 손절 뒤 다시 들어오는 길(ADR 0063) — 센 값은 SHADOW·ON인 계좌2의 정기·수동 결정에만 있고(패킷 옆의 기록), 패킷에는 ON만 싣습니다: 머리의
+        // returnPath, 섹션 10d_return. OFF·SHADOW는 이 칸들이 없어 예전 패킷과 바이트까지 같습니다.
+        Map<String, Object> returnRecord = initial ? null : ReturnPath.record(store, UsMarketCalendar.CALENDAR, book.code(), book.freeTiming(),
+                in.settingsBody(), in.paper(), asOf, kind, new ReturnPath.Ledger(ledger.exists() ? ledger.nav() : null, ledger.positions()));
+        Map<String, Object> returnSection = ReturnPath.section(returnRecord);
+        if (returnSection != null) {
+            basis.put(ReturnPath.KEY, ReturnPath.VERSION);
+        }
         // 다음 개장 기준 결정(ADR 0039 — 설정 decisionBeforeOpenMinutes): 켠 판의 정기·수동 결정만 머리에 결정 순간과 설명. 끄면 이 칸이 없습니다.
         Map<String, Object> decisionAt = initial ? null
                 : DecisionTiming.basisView(UsMarketCalendar.CALENDAR, asOf, in.settingsBody(), false);
@@ -709,6 +722,9 @@ public class PacketBuilder {
         if (reviewErrors) {
             root.put(ReviewLessons.SECTION, ReviewLessons.section(store, book.market().code(), asOf));
         }
+        if (returnSection != null) {
+            root.put(ReturnPath.SECTION, returnSection);
+        }
         root.put(NOTES, in.marketSections().get(NOTES));
         root.put(EVENTS, events.section());
         // 수집 글(ADR 0036) — 스위치가 켜져 있고 창에 글이 있을 때만. 없으면 이 키가 없어 예전 패킷과 바이트까지 같습니다.
@@ -736,15 +752,14 @@ public class PacketBuilder {
         int target = (in.consensus() ? TARGET_TOKENS_CONSENSUS : TARGET_TOKENS)
                 + (VARIANT_CLAUDE2.equals(book.packetVariant()) ? CLAUDE2_EXECUTION_TOKENS : 0)
                 + (book.checkpoints() ? CLAUDE2_CHECKPOINT_TOKENS : 0)
-                + (continuity ? CONTINUITY_TOKENS : 0);
+                + (continuity ? CONTINUITY_TOKENS : 0)
+                + (returnSection != null ? RETURN_PATH_TOKENS : 0);
         if (tokens > target) {
             log.warn("Claude 패킷이 목표보다 큽니다: {} {} 약 {}토큰(목표 {}) — 목록 상한을 확인하세요", asOf, kind, tokens,
                     target);
         }
         return new Packet(body, text, sha256(text), in.notes().ids(),
-                calendar.measure().withEvents(events.result()).withEarnings(fundamentals.earnings()),
-                initial ? null : ReturnPath.record(store, UsMarketCalendar.CALENDAR, book.code(), book.freeTiming(), in.settingsBody(),
-                        in.paper(), asOf, kind, new ReturnPath.Ledger(ledger.exists() ? ledger.nav() : null, ledger.positions())));
+                calendar.measure().withEvents(events.result()).withEarnings(fundamentals.earnings()), returnRecord);
     }
 
     /**

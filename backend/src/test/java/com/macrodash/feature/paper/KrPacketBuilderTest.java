@@ -1342,33 +1342,24 @@ class KrPacketBuilderTest {
     }
 
     @Test
-    @DisplayName("손절 뒤 다시 들어오는 길(kr.claude2.returnPath) — SHADOW·ON·키 없음의 한국 계좌2 패킷 글이 OFF와 바이트까지 같고, 센 값은 SHADOW인 계좌2의 "
-            + "패킷 옆에만 있다. 현금성(153130)은 위험에서 빼고, 거래일은 그 실행의 한국 달력으로 센다")
+    @DisplayName("손절 뒤 다시 들어오는 길(kr.claude2.returnPath) — SHADOW·키 없음의 한국 계좌2 패킷 글이 OFF와 바이트까지 같고, 센 값은 켠 계좌2의 "
+            + "패킷 옆에 있다. 현금성(153130)은 위험에서 빼고, 거래일은 그 실행의 한국 달력으로 센다")
     void returnPathShadowLeavesThePacketAlone() {
-        clock.set(READ_D);
-        activeClaude();
-        String code = PaperBooks.KR_CLAUDE2;
-        store.books.put(code, new Book(code, PaperBooks.KIND_CLAUDE, PaperBooks.KR_CLAUDE2_LABEL, 100_000_000, S, PaperBooks.ACTIVE, null,
-                Book.MARKET_KR, Book.CURRENCY_KRW));
-        store.states.put(code, new BookState(code, 50_000_000, 100_000_000, 50_000_000, 50.0, kst("2026-11-03T21:57"), kst("2026-11-03T21:57"),
-                D, kst("2026-11-03T22:10")));
-        for (Object[] p : new Object[][]{{"005930", 300, 100_000.0}, {"153130", 200, 100_000.0}}) {
-            store.upsertPosition(new Position(code, (String) p[0], (Integer) p[1], (Double) p[2], S, READ_S, (Double) p[2], READ_S, (Double) p[2],
-                    READ_S, false, S, (Double) p[2], null));
-        }
-        ReturnPathTest.nav(store, code, LocalDate.of(2026, 10, 30), 80_000_000);
-        ReturnPathTest.stop(store, code, "000660", D1, 4_000_000);
+        String code = returnPathBook();
         ObjectNode kr = (ObjectNode) store.settings.body().get("kr");
-        kr.put("continuity", true);
         ObjectNode claude2 = (ObjectNode) kr.get("claude2");
         Map<String, Packet> packets = new LinkedHashMap<>();
-        for (String mode : List.of("OFF", "SHADOW", "ON")) {
+        for (String mode : List.of("OFF", "SHADOW")) {
             claude2.put("returnPath", mode);
             packets.put(mode, builder.forFree(code).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D));
         }
-        claude2.put("returnPath", "SHADOW");
-        for (KrPacketBuilder other : List.of(builder.forFree(PaperBooks.KR_CLAUDE), builder.forBook(code))) {
-            assertThat(other.build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D).returnPath()).as("계좌1·끈 판 계좌2").isNull();
+        for (String mode : List.of("SHADOW", "ON")) {
+            claude2.put("returnPath", mode);
+            for (KrPacketBuilder other : List.of(builder.forFree(PaperBooks.KR_CLAUDE), builder.forBook(code))) {
+                Packet packet = other.build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D);
+                assertThat(packet.returnPath()).as(mode + " — 계좌1·끈 판 계좌2").isNull();
+                assertThat(packet.text()).doesNotContain("returnPath").doesNotContain(ReturnPath.SECTION);
+            }
         }
         claude2.remove("returnPath");
         packets.put("키 없음", builder.forFree(code).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D));
@@ -1393,6 +1384,72 @@ class KrPacketBuilderTest {
         assertThat(counted.get("stops").get(0).get("navDate").asString()).isEqualTo("2026-10-30");
         assertThat(counted.get("stops").get(0).get("lockedUntil").asString()).isEqualTo(com.macrodash.analytics.TrailingStop.lockoutUntil(
                 KrRulesFixtures.CALENDAR, D1, 20).toString());
+    }
+
+    /** 한국 계좌2 — 순자산 1억(현금 5천만), 005930 30%·153130(현금성) 20%, 앞 거래일의 스탑 하나(5%). 이어받기를 켬. */
+    private String returnPathBook() {
+        clock.set(READ_D);
+        activeClaude();
+        String code = PaperBooks.KR_CLAUDE2;
+        store.books.put(code, new Book(code, PaperBooks.KIND_CLAUDE, PaperBooks.KR_CLAUDE2_LABEL, 100_000_000, S, PaperBooks.ACTIVE, null,
+                Book.MARKET_KR, Book.CURRENCY_KRW));
+        store.states.put(code, new BookState(code, 50_000_000, 100_000_000, 50_000_000, 50.0, kst("2026-11-03T21:57"), kst("2026-11-03T21:57"),
+                D, kst("2026-11-03T22:10")));
+        for (Object[] p : new Object[][]{{"005930", 300, 100_000.0}, {"153130", 200, 100_000.0}}) {
+            store.upsertPosition(new Position(code, (String) p[0], (Integer) p[1], (Double) p[2], S, READ_S, (Double) p[2], READ_S, (Double) p[2],
+                    READ_S, false, S, (Double) p[2], null));
+        }
+        ReturnPathTest.nav(store, code, LocalDate.of(2026, 10, 30), 80_000_000);
+        ReturnPathTest.stop(store, code, "000660", D1, 4_000_000);
+        ((ObjectNode) store.settings.body().get("kr")).put("continuity", true);
+        return code;
+    }
+
+    @Test
+    @DisplayName("손절 뒤 다시 들어오는 길 ON(ADR 0063) — 한국 계좌2의 정기 패킷에 머리 1_basis.returnPath와 10d_return만 더해지고, 둘을 빼면 끈 판과 같다. 크기 예산이 "
+            + "좁아 종목 줄을 자르는 패킷에서도 같다(섹션 때문에 줄이 더 잘리지 않음). 출발 패킷에는 없다")
+    void returnPathOnAddsTheHeadAndOneSection() {
+        String code = returnPathBook();
+        ObjectNode kr = (ObjectNode) store.settings.body().get("kr");
+        kr.put("reviewErrors", true);
+        ObjectNode claude2 = (ObjectNode) kr.get("claude2");
+        int full = PacketBuilder.estimateTokens(builder.forFree(code).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D).text());
+        List<Integer> cuts = new ArrayList<>();
+        // 넉넉한 목표(안 자름) · 한 줄 남짓만 넘는 목표 · 섹션을 넣고 세면 더 잘렸을 목표(끈 판이 딱 들어감) · 다 잘라도 넘는 목표
+        for (int target : new int[] {KrPacketBuilder.TARGET_TOKENS, full - 150, full, 1}) {
+            claude2.put("returnPath", "OFF");
+            clock.set(READ_D);
+            Packet off = builder(target).forFree(code).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D);
+            claude2.put("returnPath", "ON");
+            Packet on = builder(target).forFree(code).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D);
+
+            assertThat(ReturnPath.inPacket(on.body())).isTrue();
+            assertThat(on.body().get(PacketBuilder.BASIS).get("returnPath").asInt()).isEqualTo(ReturnPath.VERSION);
+            List<String> keys = new ArrayList<>(on.body().propertyNames());
+            assertThat(keys.indexOf(ReturnPath.SECTION)).isEqualTo(keys.indexOf(ReviewLessons.SECTION) + 1);
+            ObjectNode stripped = (ObjectNode) on.body().deepCopy();
+            ((ObjectNode) stripped.get(PacketBuilder.BASIS)).remove("returnPath");
+            stripped.remove(ReturnPath.SECTION);
+            assertThat(MAPPER.writeValueAsString(stripped)).as("목표 " + target).isEqualTo(off.text());
+            assertThat(on.measure()).isEqualTo(off.measure());
+            cuts.add(on.body().path("8_prices").path("omitted").asInt(0));
+
+            JsonNode section = on.body().get(ReturnPath.SECTION);
+            assertThat(section.get("riskPct").asDouble()).isEqualTo(30);
+            assertThat(section.get("returnNowPct").asDouble()).as("80 − 30 − 5").isEqualTo(45);
+            assertThat(section.get("returnNowPct").asDouble()).as("모델이 본 값 = 기록")
+                    .isEqualTo(MAPPER.valueToTree(on.returnPath()).get("returnNowPct").asDouble());
+        }
+        assertThat(cuts.get(0)).isZero();
+        assertThat(cuts.get(1)).as("좁은 목표에서 종목 줄이 실제로 잘린 장면").isPositive();
+        assertThat(cuts.get(2)).as("끈 판이 딱 들어가는 목표 — 섹션 때문에 자르지 않음").isZero();
+        assertThat(cuts.get(3)).isGreaterThan(cuts.get(1));
+
+        Packet on = builder.forFree(code).build(run(), D, RuleBookService.SCHEDULED, false, 3, quotesD(), READ_D);
+        Golden.assertMatches("packet-kr-ft-claude2-return-path-scheduled.json", on.text());
+        Packet initial = builder.forFree(code).build(run(), D, RuleBookService.INITIAL, true, 3, quotesD(), READ_D);
+        assertThat(initial.returnPath()).as("출발 결정").isNull();
+        assertThat(initial.text()).doesNotContain("returnPath").doesNotContain(ReturnPath.SECTION);
     }
 
     @Test

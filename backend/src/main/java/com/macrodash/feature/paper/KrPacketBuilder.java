@@ -486,10 +486,23 @@ final class KrPacketBuilder {
             cut = low;
             text = render(fixed, rows, cut);
         }
+        // 손절 뒤 다시 들어오는 길(ADR 0063) — 센 값은 SHADOW·ON인 계좌2의 정기·수동 결정에만 있고(패킷 옆의 기록), 패킷에는 ON만 싣습니다: 머리의
+        // returnPath, 섹션 10d_return. U 줄을 몇 개 자를지는 이 섹션 없이 위에서 정합니다 — 켠 판에서 이 둘을 빼면 끈 판과 같습니다. OFF·SHADOW는
+        // 다시 그리지 않아 바이트까지 그대로입니다.
+        Map<String, Object> returnRecord = initial ? null : ReturnPath.record(store, calendar, book, free, body, paper, asOf, kind,
+                new ReturnPath.Ledger(ledger.exists() ? ledger.nav() : null, ledger.positions()));
+        Map<String, Object> returnSection = ReturnPath.section(returnRecord);
+        int target = targetTokens;
+        if (returnSection != null) {
+            basis.put(ReturnPath.KEY, ReturnPath.VERSION);
+            fixed.put(ReturnPath.SECTION, returnSection);
+            text = render(fixed, rows, cut);
+            target += PacketBuilder.RETURN_PATH_TOKENS;
+        }
         int tokens = PacketBuilder.estimateTokens(text);
-        if (tokens > targetTokens) {
+        if (tokens > target) {
             log.warn("한국 Claude 패킷이 U 줄을 모두 잘라도 목표보다 큽니다: {} {} 약 {}토큰(목표 {})", asOf, kind, tokens,
-                    targetTokens);
+                    target);
         } else if (cut > 0) {
             log.info("한국 Claude 패킷 {} {} — 크기 예산 {}토큰에 맞춰 U {}줄을 잘랐습니다(약 {}토큰)", asOf, kind, targetTokens,
                     cut, tokens);
@@ -504,9 +517,7 @@ final class KrPacketBuilder {
         DecisionMeasure measure = new DecisionMeasure(calendarSection.available(),
                 calendarSection.available() ? calendarSection.rows() : null, eventCount,
                 eventCount == null ? null : events.result().eventIds(), null, null);
-        return new Packet(node, text, PacketBuilder.sha256(text), packetNotes.ids(), measure,
-                initial ? null : ReturnPath.record(store, calendar, book, free, body, paper, asOf, kind,
-                        new ReturnPath.Ledger(ledger.exists() ? ledger.nav() : null, ledger.positions())));
+        return new Packet(node, text, PacketBuilder.sha256(text), packetNotes.ids(), measure, returnRecord);
     }
 
     /** 8_prices·8b의 재료(크기 예산으로 U 줄을 자를 때 다시 만듦). */
@@ -541,6 +552,9 @@ final class KrPacketBuilder {
             }
             if (DECISIONS.equals(key) && fixed.containsKey(ReviewLessons.SECTION)) {
                 root.put(ReviewLessons.SECTION, fixed.get(ReviewLessons.SECTION));
+            }
+            if (DECISIONS.equals(key) && fixed.containsKey(ReturnPath.SECTION)) {
+                root.put(ReturnPath.SECTION, fixed.get(ReturnPath.SECTION));
             }
         }
         return mapper.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(PacketBuilder.toNode(root));

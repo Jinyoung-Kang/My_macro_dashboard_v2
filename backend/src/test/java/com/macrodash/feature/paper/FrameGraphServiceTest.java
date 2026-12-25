@@ -244,6 +244,35 @@ class FrameGraphServiceTest {
     }
 
     @Test
+    @DisplayName("펼치기 보고(미리보기)는 손절 뒤 다시 들어오는 길(ADR 0063)을 켠 계좌2의 결정 호출에만 그 절의 크기를 더한다 — SHADOW와 장중 판단·다른 계좌는 그대로")
+    void activationPreviewCountsTheReturnPathSection() {
+        ObjectNode settingsBody = (ObjectNode) store.settings().orElseThrow().body().deepCopy();
+        settingsBody.put("continuity", true);
+        for (String group : List.of("claude", "claude2")) {
+            ((ObjectNode) settingsBody.get(group)).put("freeTiming", true);
+        }
+        ObjectNode claude2 = (ObjectNode) settingsBody.get("claude2");
+        Map<String, List<Map<String, Object>>> byMode = new java.util.LinkedHashMap<>();
+        for (String mode : List.of("OFF", "SHADOW", "ON")) {
+            claude2.put("returnPath", mode);
+            store.saveSettings(settingsBody.deepCopy(), List.of(ReturnPath.US_KEY));
+            byMode.put(mode, rows(activation().get("preview")));
+        }
+
+        assertThat(byMode.get("SHADOW")).isEqualTo(byMode.get("OFF"));
+        int section = FrameworkService.tokensEst(ClaudePrompts.RETURN_PATH_SECTION);
+        for (int i = 0; i < byMode.get("OFF").size(); i++) {
+            Map<String, Object> off = byMode.get("OFF").get(i);
+            Map<String, Object> on = byMode.get("ON").get(i);
+            boolean second = PaperBooks.CLAUDE2.equals(off.get("book")) && "DECISION".equals(off.get("call"));
+            for (String size : List.of("fullTokensEst", "mapTokensEst")) {
+                assertThat((int) on.get(size) - (int) off.get(size)).as(off.get("book") + " " + off.get("call") + " " + size)
+                        .isBetween(second ? section - 1 : 0, second ? section + 1 : 0);
+            }
+        }
+    }
+
+    @Test
     @DisplayName("펼치기 보고(그림자 기록): 계좌 × 호출 종류마다 결정 수·근거를 적은 결정 수·적힌 번호 수와 지도 모드였어도 전문이었을 수 — 그 결정이 본 "
             + "그래프 판으로 판정하고, 전문이 아니었을 번호를 횟수와 함께 낸다. 계산에 실패한 기록(call 없음)은 세지 않는다")
     void activationShadowRecall() {

@@ -206,6 +206,16 @@ public final class ReviewFacts {
     public static final String V3_NOTE = " 입력 판 3: attribution = 복기하는 계좌마다 수익률을 둘로 나눈 값(window는 comparison과 같은 "
             + "창, sinceStart는 그 계좌의 첫 순자산 줄부터) — 칸마다의 뜻은 attribution.note.";
 
+    /**
+     * 결정의 {@code returnPath} 칸 설명 — 손절 뒤 다시 들어오는 길을 켠 판(ON)으로 낸 결정이 입력에 하나라도 있을 때만 {@link #V3_NOTE} 뒤에 붙습니다
+     * (ADR 0063). 이 줄이 없으면 복기가 기본 경로를 따른 매수를 '확인 없는 확대'로 적습니다. 입력 판은 올리지 않습니다 — 없는 주의 입력은 바이트까지 그대로입니다.
+     */
+    public static final String RETURN_NOTE = " 결정의 returnPath는 손절 뒤 다시 들어오는 길을 켠 계좌의 결정에만 있다 — 그 결정의 고정 문단은 사용자가 고른 "
+            + "기준 비중(basePct, 현금성을 뺀 위험 비중 %)으로 돌아가는 것이 기본이고, 확인된 확대 조건이 없다는 것만으로는 그대로 두는 이유가 되지 않으며, "
+            + "이 점이 프레임의 확대 조건보다 먼저라고 적었다. 그 길을 따라 위험 비중과 바라는 노출을 올린 것은 그 계좌의 기본 경로이지 확인 없는 확대가 "
+            + "아니다(종목 선택·폭·무효화는 다른 결정과 같게 본다). riskPct·returnNowPct = 결정 때의 위험 비중과 되돌릴 몫(%p), riskAfterPct·remainingPct = 통과한 주문을 "
+            + "반영한 위험 비중과 남은 몫, reason = 5%p 넘게 남은 까닭으로 적은 글, reasonMissing = 넘게 남았는데 비었음. null은 세지 못한 값.";
+
     /** 수익 귀속 칸의 설명(그 칸의 note). */
     static final String ATTRIBUTION_NOTE = "수익률은 %, 노출·비중은 순자산 대비 %. 구간은 그 계좌 순자산 줄이 있는 날을 차례로 이은 것(days = 이은 "
             + "구간 수). avgRiskExposurePct = 구간마다 앞 날의 위험 노출(보유 평가액 − 현금성 종목 평가액)의 평균, avgCashLikePct = 현금성 종목 "
@@ -298,12 +308,21 @@ public final class ReviewFacts {
     public record Decision(long id, String kind, LocalDate asOf, String status, String stance, Double targetExposurePct,
                            String summary, String exposureRationale, String noTradeReason, Integer frameworkVersion,
                            List<Order> orders, String book, Double desiredExposurePct, List<Watch> watchlist,
-                           List<Judgment> intraday, int intradaySkipped) {
+                           List<Judgment> intraday, int intradaySkipped, ReturnStep returnPath) {
         public Decision {
             Objects.requireNonNull(asOf, "asOf");
             orders = orders == null ? List.of() : List.copyOf(orders);
             watchlist = watchlist == null ? List.of() : List.copyOf(watchlist);
             intraday = intraday == null ? List.of() : List.copyOf(intraday);
+        }
+
+        /** 손절 뒤 다시 들어오는 길 없이 — {@code returnPath}는 그 길을 켠 판(ON)으로 낸 결정에만 있습니다(ADR 0063, null이면 입력에 칸이 없음). */
+        public Decision(long id, String kind, LocalDate asOf, String status, String stance, Double targetExposurePct,
+                        String summary, String exposureRationale, String noTradeReason, Integer frameworkVersion,
+                        List<Order> orders, String book, Double desiredExposurePct, List<Watch> watchlist, List<Judgment> intraday,
+                        int intradaySkipped) {
+            this(id, kind, asOf, status, stance, targetExposurePct, summary, exposureRationale, noTradeReason, frameworkVersion,
+                    orders, book, desiredExposurePct, watchlist, intraday, intradaySkipped, null);
         }
 
         /**
@@ -324,6 +343,17 @@ public final class ReviewFacts {
             this(id, kind, asOf, status, stance, targetExposurePct, summary, exposureRationale, noTradeReason,
                     frameworkVersion, orders, null, null, List.of(), List.of());
         }
+    }
+
+    /**
+     * 손절 뒤 다시 들어오는 길을 켠 판의 결정이 본 값과 주문 뒤의 값(ADR 0063 — 결정 기록의 {@code returnPath}). 비중은 순자산 대비 %, 몫은 %p, 세지
+     * 못한 값은 null.
+     *
+     * @param reason        되돌릴 몫이 남는 까닭(응답의 {@code returnReason} — 없으면 null)
+     * @param reasonMissing 까닭이 있어야 하는데 비었는지(남은 몫을 모르면 null)
+     */
+    public record ReturnStep(Double basePct, Double riskPct, Double returnNowPct, Double riskAfterPct, Double remainingPct,
+                             String reason, Boolean reasonMissing) {
     }
 
     /** 결정이 적은 관심 목록 한 줄(응답의 {@code watchlist} — 사지 않고 지켜본 종목과 그 조건). */
@@ -564,20 +594,20 @@ public final class ReviewFacts {
                                 Double targetExposurePct, String summary, String exposureRationale,
                                 String noTradeReason, Integer frameworkVersion, List<OrderFacts> orders, String book,
                                 Double desiredExposurePct, After after, List<WatchFacts> watchlist,
-                                List<Judgment> intraday, int intradaySkipped) {
+                                List<Judgment> intraday, int intradaySkipped, ReturnStep returnPath) {
         public DecisionFacts {
             orders = List.copyOf(orders);
             watchlist = watchlist == null ? List.of() : List.copyOf(watchlist);
             intraday = intraday == null ? List.of() : List.copyOf(intraday);
         }
 
-        /** 건너뛴 장중 판단 수 없이(0). */
+        /** 건너뛴 장중 판단 수(0)와 손절 뒤 다시 들어오는 길 없이. */
         public DecisionFacts(long id, String kind, LocalDate asOf, String status, String stance, Double targetExposurePct,
                              String summary, String exposureRationale, String noTradeReason, Integer frameworkVersion,
                              List<OrderFacts> orders, String book, Double desiredExposurePct, After after, List<WatchFacts> watchlist,
                              List<Judgment> intraday) {
             this(id, kind, asOf, status, stance, targetExposurePct, summary, exposureRationale, noTradeReason, frameworkVersion,
-                    orders, book, desiredExposurePct, after, watchlist, intraday, 0);
+                    orders, book, desiredExposurePct, after, watchlist, intraday, 0, null);
         }
     }
 
@@ -970,7 +1000,8 @@ public final class ReviewFacts {
             // 판정합니다. 입력 판 1은 노출과 관망 사유만 실어 관망이 맞았는지 가릴 재료가 없었습니다(ADR 0038).
             return new DecisionFacts(d.id(), d.kind(), d.asOf(), d.status(), d.stance(), d.targetExposurePct(),
                     clip(d.summary(), SUMMARY_CHARS), null, clip(d.noTradeReason(), NO_TRADE_CHARS),
-                    d.frameworkVersion(), List.of(), d.book(), d.desiredExposurePct(), after, watch, d.intraday(), d.intradaySkipped());
+                    d.frameworkVersion(), List.of(), d.book(), d.desiredExposurePct(), after, watch, d.intraday(), d.intradaySkipped(),
+                    returnStep(d.returnPath()));
         }
         // NO_TRADE인데 주문이 있으면 낸 주문이 모두 거절된 결정입니다(통과 0건 → NO_TRADE) — 짧은 줄로 접으면 거절 주문의 가정
         // 수익률(명세 D2)이 사라지므로 주문까지 싣습니다(관망 사유가 있으면 함께).
@@ -989,7 +1020,13 @@ public final class ReviewFacts {
         return new DecisionFacts(d.id(), d.kind(), d.asOf(), d.status(), d.stance(), d.targetExposurePct(),
                 clip(d.summary(), SUMMARY_CHARS), clip(d.exposureRationale(), RATIONALE_CHARS),
                 clip(d.noTradeReason(), NO_TRADE_CHARS), d.frameworkVersion(), facts, d.book(),
-                d.desiredExposurePct(), after, watch, d.intraday(), d.intradaySkipped());
+                d.desiredExposurePct(), after, watch, d.intraday(), d.intradaySkipped(), returnStep(d.returnPath()));
+    }
+
+    /** 까닭 글만 {@link #NO_TRADE_CHARS}자로 자른 값(관망 사유와 같은 상한). 없으면 null. */
+    private static ReturnStep returnStep(ReturnStep r) {
+        return r == null ? null : new ReturnStep(r.basePct(), r.riskPct(), r.returnNowPct(), r.riskAfterPct(), r.remainingPct(),
+                clip(r.reason(), NO_TRADE_CHARS), r.reasonMissing());
     }
 
     /**
@@ -1655,7 +1692,8 @@ public final class ReviewFacts {
         framework.put("version", f.frameworkVersion());
         framework.put("status", f.frameworkStatus());
         out.put("framework", framework);
-        out.put("note", (f.entry() == Entry.NEXT_OPEN ? NEXT_OPEN_NOTE : NOTE) + V2_NOTE + V3_NOTE);
+        out.put("note", (f.entry() == Entry.NEXT_OPEN ? NEXT_OPEN_NOTE : NOTE) + V2_NOTE + V3_NOTE
+                + (f.decisions().stream().anyMatch(d -> d.returnPath() != null) ? RETURN_NOTE : ""));
         List<String> books = new ArrayList<>();
         for (DecisionFacts d : f.decisions()) {
             if (d.book() != null && !books.contains(d.book())) {
@@ -1744,6 +1782,18 @@ public final class ReviewFacts {
         // 달라진 것이 없어 부르지 않은 고정·보장 장중 판단 수(ADR 0056 결정 B) — 있을 때만(입력 판은 그대로, 스위치를 끈 판은 바이트까지 같음).
         if (d.intradaySkipped() > 0) {
             m.put("intradaySkipped", d.intradaySkipped());
+        }
+        // 손절 뒤 다시 들어오는 길(ADR 0063) — 켠 판의 결정에만(입력 판은 그대로, 그런 결정이 없는 주는 바이트까지 같음).
+        if (d.returnPath() != null) {
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("basePct", d.returnPath().basePct());
+            r.put("riskPct", d.returnPath().riskPct());
+            r.put("returnNowPct", d.returnPath().returnNowPct());
+            r.put("riskAfterPct", d.returnPath().riskAfterPct());
+            r.put("remainingPct", d.returnPath().remainingPct());
+            r.put("reason", d.returnPath().reason());
+            r.put("reasonMissing", d.returnPath().reasonMissing());
+            m.put("returnPath", r);
         }
     }
 

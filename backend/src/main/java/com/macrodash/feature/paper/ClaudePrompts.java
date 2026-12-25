@@ -550,6 +550,32 @@ final class ClaudePrompts {
         return fixedRules.replace(OUTPUT_HEADER, FRAME_REFS_SECTION + OUTPUT_HEADER);
     }
 
+    // ------------------------------------------------------------------ 손절 뒤 다시 들어오는 길(ADR 0063 — 설정 claude2.returnPath·kr.claude2.returnPath)
+    // 위 절들과 달리 이 절에는 투자 판단이 하나 들어 있습니다(기본은 되돌릴 몫을 줄이는 쪽이고, 프레임의 확대 조건보다 먼저). 고정 문단에 판단을 넣지
+    // 않는 원칙의 예외입니다 — 성향 절처럼 사용자가 고른 기준이고, 켠 계좌2에만 붙습니다(프레임에 넣으면 네 계좌가 함께 바뀜). 날짜·설정값이 없는 상수입니다.
+
+    /**
+     * 손절 뒤 다시 들어오는 길 절 — 패킷 섹션 {@value ReturnPath#SECTION}의 뜻과 기본 경로, 이유 칸({@value ReturnPath#REASON_KEY}). 켠 판의 패킷으로
+     * 부르는 정기·수동 결정에만 붙습니다(다른 절들 다음, 출력 절 바로 앞). 5%p는 {@link ReturnPath#REASON_OVER_PCT}, 길이 제한은 응답 스키마
+     * ({@link ReturnPath#US_SCHEMA_RESOURCE} 등 셋)와 같습니다. 두 시장이 같은 글자를 씁니다.
+     */
+    static final String RETURN_PATH_SECTION = """
+            ## 손절 뒤 다시 들어오는 길(고정)
+            - 10d_return은 코드가 장부로 센 값이다 — 위험 비중(riskPct), 기준 비중(basePct), 차이(gapPct), 최근 스탑마다 뺀 비중과 지난 거래일(stops), 기다리는 몫(waitingPct), 지금 되돌릴 몫(returnNowPct). 세지 못한 값은 null이고 까닭은 missing에 있다.
+            - 이 계좌의 기본은 '지금 되돌릴 몫'을 줄이는 쪽이다. 확인된 확대 조건이 없다는 것만으로는 그대로 두는 이유가 되지 않는다. 이 점은 위 프레임의 확대 조건보다 우선한다. 한 번에 옮기는 폭과 종목은 프레임대로 네가 정한다.
+            - 이번 주문 뒤에도 되돌릴 몫이 5%p 넘게 남으면 returnReason(400자 이내)에 까닭과 다시 볼 날이나 수치를 적는다. 나눠 돌아가는 중이면 그렇게 적는다. 그렇지 않거나 되돌릴 몫이 null이면 returnReason은 null로 둔다. returnReason은 기록과 복기에만 남고 다음 결정에는 옮겨지지 않는다 — 다음 결정이 확인할 수치는 conditions에 적는다.
+            - 기본 경로로 늘린 비중만큼은 새 조건 확인 없이도 desiredEquityExposurePct를 함께 올려 적는다. targetEquityExposurePct와 desiredEquityExposurePct의 정의(현금성 포함)는 그대로다.
+            - 재진입 금지 종목은 여전히 살 수 없다. 기준 비중을 넘는 비중을 줄이라는 뜻이 아니다. 코드는 이 값으로 주문을 내거나 막지 않는다.
+            """;
+
+    /** 고정 문단의 출력 절 앞에 손절 뒤 다시 들어오는 길 절을 끼운 글 — 출력 절 머리가 한 번이 아니면 오류(다른 절과 같은 자리 검사). */
+    static String withReturnPath(String fixedRules) {
+        if (fixedRules.indexOf(OUTPUT_HEADER) < 0 || fixedRules.indexOf(OUTPUT_HEADER) != fixedRules.lastIndexOf(OUTPUT_HEADER)) {
+            throw new IllegalStateException("고정 문단의 출력 절 머리가 한 번이어야 손절 뒤 다시 들어오는 길 절을 끼울 수 있습니다");
+        }
+        return fixedRules.replace(OUTPUT_HEADER, RETURN_PATH_SECTION + OUTPUT_HEADER);
+    }
+
     /** 고정 문단의 출력 절 앞에 복기의 반복 오류 절을 끼운 글 — 출력 절 머리가 한 번이 아니면 오류(이어받기 절과 같은 자리 검사). */
     static String withReviewErrors(String fixedRules) {
         if (fixedRules.indexOf(OUTPUT_HEADER) < 0 || fixedRules.indexOf(OUTPUT_HEADER) != fixedRules.lastIndexOf(OUTPUT_HEADER)) {

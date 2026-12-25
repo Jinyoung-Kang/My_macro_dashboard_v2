@@ -367,7 +367,7 @@ class FreeTimingDecisionTest {
     }
 
     @Test
-    @DisplayName("손절 뒤 다시 들어오는 길 — 패킷 옆의 센 값(ReturnPath)은 요청에 실리지 않고 계좌2 결정 기록의 응답 JSON에만 남는다: 정상 결정·형식 오류·API 오류 "
+    @DisplayName("손절 뒤 다시 들어오는 길 SHADOW — 패킷 옆의 센 값(ReturnPath)은 요청에 실리지 않고 계좌2 결정 기록의 응답 JSON에만 남는다: 정상 결정·형식 오류·API 오류 "
             + "모두 같은 자리. 세지 않은 패킷이면 그 칸이 없다")
     void returnPathIsWrittenToTheDecisionRecordOnly() {
         active(PaperBooks.CLAUDE2);
@@ -407,6 +407,196 @@ class FreeTimingDecisionTest {
         assertThat(failed.status()).isEqualTo(ClaudeBookService.STATUS_API_ERROR);
         assertThat(failed.response().get(ReturnPath.KEY)).isEqualTo(recorded);
         assertThat(store.ordersOf(PaperBooks.CLAUDE2)).isEmpty();
+    }
+
+    /** 이어받기 판(ft3) 응답 — {@code returnReason}이 "-"면 그 칸을 아예 쓰지 않습니다(그 밖은 JSON 글자 그대로). */
+    private static String returnDecision(double target, double desired, String returnReason, String... orders) {
+        return "{\"schemaVersion\":2,\"stance\":\"NEUTRAL\",\"targetEquityExposurePct\":" + target + ",\"desiredEquityExposurePct\":" + desired
+                + ",\"exposurePlan\":\"두 번에 나눠 되돌린다\"," + ("-".equals(returnReason) ? "" : "\"returnReason\":" + returnReason + ",")
+                + "\"exposureRationale\":\"r\",\"summary\":\"기본 경로 판단\",\"orders\":[" + String.join(",", orders) + "],"
+                + (orders.length == 0 ? "\"noTradeReason\":\"쉬어 간다\"," : "\"noTradeReason\":null,")
+                + "\"conditions\":[],\"confidence\":0.6}";
+    }
+
+    /**
+     * 손절 뒤 다시 들어오는 길을 켠 계좌2(ADR 0063) — 머리에 표시가 있는 패킷(이어받기 판 고정본에 두 칸을 더함)과 그 기록, 순자산 10만에 AAA 5%와
+     * 현금성 SHY 20%. 기준 80%, 기다리는 몫 15%.
+     */
+    private PacketBuilder.Packet returnPathScene() {
+        active(PaperBooks.CLAUDE2);
+        store.states.put(PaperBooks.CLAUDE2, new BookState(PaperBooks.CLAUDE2, 75_000, 100_000, 25_000, 25, FRI_CLOSE, FRI_CLOSE, FRI, null));
+        LocalDate opened = LocalDate.of(2026, 10, 1);
+        Instant openedAt = Instant.parse("2026-10-01T20:20:00Z");
+        for (Object[] held : new Object[][] {{"AAA", 50, 100.0}, {"SHY", 250, 80.0}}) {
+            double price = (Double) held[2];
+            store.upsertPosition(new com.macrodash.store.PaperStore.Position(PaperBooks.CLAUDE2, (String) held[0], (Integer) held[1], price, opened,
+                    openedAt, price, openedAt, price, FRI_CLOSE, false, MON, price, null));
+        }
+        ObjectNode body = (ObjectNode) store.settings.body();
+        body.put("continuity", true);
+        ((ObjectNode) body.get("claude2")).put("freeTiming", true).put("returnPath", "ON");
+        java.util.Map<String, Object> counted = new java.util.LinkedHashMap<>();
+        counted.put("mode", "ON");
+        counted.put("riskPct", 5);
+        counted.put("basePct", 80);
+        counted.put("gapPct", 75);
+        counted.put("waitingPct", 15);
+        counted.put("returnNowPct", 60);
+        ObjectNode packet = (ObjectNode) MAPPER.readTree(golden("packet-us-ft-claude2-scheduled.json"));
+        ((ObjectNode) packet.get(PacketBuilder.BASIS)).put(ReturnPath.KEY, ReturnPath.VERSION);
+        packet.set(ReturnPath.SECTION, MAPPER.valueToTree(ReturnPath.section(counted)));
+        String text = MAPPER.writeValueAsString(packet);
+        PacketBuilder.Packet stamped = new PacketBuilder.Packet(MAPPER.readTree(text), text, PacketBuilder.sha256(text), List.of(), null, counted);
+        when(packets.assemble(any(), eq(ClaudeBookProfile.US_CLAUDE2_FT), anyString(), any())).thenReturn(stamped);
+        return stamped;
+    }
+
+    private static JsonNode recorded(Decision decision) {
+        return decision.response().get(ReturnPath.KEY);
+    }
+
+    private List<String> orderStatuses() {
+        return store.ordersOf(PaperBooks.CLAUDE2).stream().map(o -> o.ticker() + " " + o.side() + " " + o.status() + " " + o.rejectReason()).toList();
+    }
+
+    @Test
+    @DisplayName("손절 뒤 다시 들어오는 길 ON(ADR 0063) — 켠 패킷을 받은 계좌2 정기 결정은 그 절이 붙은 시스템 프롬프트와 이유 칸이 있는 스키마로 부르고, 기록에 주문을 "
+            + "반영한 위험 비중(현금성 제외)·남은 몫·이유가 빠졌는지를 남긴다. 이유가 비어도 결정과 주문은 그대로다. 패킷이 끈 판이면 설정이 ON이어도 옛 글")
+    void returnPathOnUsesTheSectionAndSchema() {
+        returnPathScene();
+        // AAA 5% → 10%(+5%p), BBB 0% → 10%(+10%p), SHY(현금성) 20% → 30%(+10%p): 노출은 25 → 50, 위험 비중은 5 → 20
+        String[] orders = {buy("AAA", 10, "AT_MINUTE", "10:47"), buy("BBB", 10, "AT_MINUTE", "10:47"), buy("SHY", 30, "AT_MINUTE", "10:47")};
+        answerJson(returnDecision(50, 80, "null", orders));
+        Decision silent = decideClaude2(MON);
+
+        assertThat(silent.error()).isNull();
+        assertThat(silent.status()).isEqualTo("OK");
+        String[] on = sent();
+        Golden.assertMatches("render-us-ft-claude2-v0-return-path.txt", on[0]);
+        Golden.assertMatches("decision-schema-forapi-us-ft3-return.json", on[2]);
+        assertThat(recorded(silent).get("riskAfterPct").asDouble()).as("AAA 10% + BBB 10% — SHY의 30%는 위험이 아님").isEqualTo(20);
+        assertThat(recorded(silent).get("remainingPct").asDouble()).as("80 − 20 − 15").isEqualTo(45);
+        assertThat(recorded(silent).get("reasonMissing").asBoolean()).isTrue();
+        assertThat(silent.response().get(ReturnPath.REASON_KEY).isNull()).isTrue();
+        List<String> filled = orderStatuses();
+        assertThat(filled).containsExactly("AAA BUY PENDING null", "BBB BUY PENDING null", "SHY BUY PENDING null");
+        assertThat(silent.response().path("exposureMismatch").asBoolean()).isFalse();
+
+        // 이유를 적은 같은 결정 — 주문·판정·어긋남 표시가 같고 기록의 표시만 다르다. 바라는 노출을 올리지 않아도 어긋남 표시는 그대로다.
+        for (double desired : new double[] {80, 50}) {
+            store.decisions.clear();
+            store.orders.clear();
+            answerJson(returnDecision(50, desired, "\"12월 CPI를 보고 나머지를 되돌린다\"", orders));
+            Decision said = decideClaude2(MON);
+            assertThat(said.status()).isEqualTo(silent.status());
+            assertThat(orderStatuses()).isEqualTo(filled);
+            assertThat(said.targetExposurePct()).isEqualTo(silent.targetExposurePct());
+            assertThat(said.response().path("exposureMismatch").asBoolean()).as("바라는 노출 " + desired).isFalse();
+            assertThat(said.response().path("validation")).isEqualTo(silent.response().path("validation"));
+            assertThat(recorded(said).get("reasonMissing").asBoolean()).isFalse();
+            assertThat(recorded(said).get("remainingPct").asDouble()).isEqualTo(45);
+        }
+
+        // 목표 노출이 주문과 어긋나면 예전처럼 표시한다(위험 비중이 아니라 현금성을 포함한 노출로).
+        store.decisions.clear();
+        store.orders.clear();
+        answerJson(returnDecision(20, 80, "null", orders));
+        assertThat(decideClaude2(MON).response().path("exposureMismatch").asBoolean()).as("목표 20 — 주문 뒤 노출 50").isTrue();
+
+        // 패킷이 끈 판이면(그 설정을 읽기 전에 만든 패킷) 프롬프트·스키마도 끈 판이다 — 셋이 갈리지 않게.
+        store.decisions.clear();
+        store.orders.clear();
+        when(packets.assemble(any(), eq(ClaudeBookProfile.US_CLAUDE2_FT), anyString(), any()))
+                .thenReturn(packet(golden("packet-us-ft-claude2-scheduled.json")));
+        answerJson(returnDecision(10, 10, "-"));
+        Decision off = decideClaude2(MON);
+        assertThat(off.error()).isNull();
+        assertThat(sent()[0]).doesNotContain("손절 뒤 다시 들어오는 길").isEqualTo(on[0].replace(ClaudePrompts.RETURN_PATH_SECTION, ""));
+        Golden.assertMatches("decision-schema-forapi-us-ft3.json", sent()[2]);
+        assertThat(off.response().has(ReturnPath.KEY)).isFalse();
+    }
+
+    @Test
+    @DisplayName("켠 판의 매도·관망 뒤 위험 비중 — 전량 매도는 0, 관망은 결정 때 그대로. 재진입 금지 종목은 켠 판에서도 LOCKED_OUT(거절된 매수는 위험 비중에 들지 않음)")
+    void returnPathCountsOnlyAcceptedOrders() {
+        returnPathScene();
+        store.upsertLockout(new com.macrodash.store.PaperStore.Lockout(PaperBooks.CLAUDE2, "BBB", LocalDate.of(2026, 11, 19), "STOP"));
+        answerJson(returnDecision(25, 80, "null", buy("BBB", 10, "AT_MINUTE", "10:47")));
+        Decision locked = decideClaude2(MON);
+        assertThat(orderStatuses()).containsExactly("BBB BUY REJECTED " + com.macrodash.analytics.OrderValidator.LOCKED_OUT);
+        assertThat(recorded(locked).get("riskAfterPct").asDouble()).isEqualTo(5);
+
+        store.decisions.clear();
+        store.orders.clear();
+        answerJson(returnDecision(20, 80, "null", order("AAA", "SELL", null, 1.0, "AT_MINUTE", "10:47")));
+        Decision sold = decideClaude2(MON);
+        assertThat(orderStatuses()).containsExactly("AAA SELL PENDING null");
+        assertThat(recorded(sold).get("riskAfterPct").asDouble()).isZero();
+        assertThat(recorded(sold).get("remainingPct").asDouble()).as("80 − 0 − 15").isEqualTo(65);
+
+        store.decisions.clear();
+        store.orders.clear();
+        answerJson(returnDecision(25, 80, "\"관망\""));
+        Decision none = decideClaude2(MON);
+        assertThat(none.status()).isEqualTo(ClaudeBookService.STATUS_NO_TRADE);
+        assertThat(recorded(none).get("riskAfterPct").asDouble()).isEqualTo(5);
+        assertThat(recorded(none).get("reasonMissing").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("켠 판의 형식 오류 — 이유 칸이 없거나(필수) 400자를 넘으면 그 결정은 형식 오류다(노출 계획 칸과 같은 규칙 — 주문 없음). 딱 400자는 통과. 형식 오류의 기록에는 "
+            + "센 값만 있고 주문 뒤 값은 없다")
+    void returnReasonFollowsTheSchema() {
+        returnPathScene();
+        for (String[] bad : new String[][] {{"-", "returnReason"}, {"\"" + "가".repeat(401) + "\"", "returnReason"}, {"3", "returnReason"}}) {
+            store.decisions.clear();
+            store.orders.clear();
+            answerJson(returnDecision(30, 80, bad[0], buy("AAA", 10, "AT_MINUTE", "10:47")));
+            Decision d = decideClaude2(MON);
+            assertThat(d.status()).as(bad[0]).isEqualTo(ClaudeBookService.STATUS_FORMAT_ERROR);
+            assertThat(d.error()).contains(bad[1]);
+            assertThat(store.ordersOf(PaperBooks.CLAUDE2)).isEmpty();
+            assertThat(recorded(d).get("mode").asString()).isEqualTo("ON");
+            assertThat(recorded(d).has("riskAfterPct")).as("주문까지 가지 못함").isFalse();
+        }
+        store.decisions.clear();
+        answerJson(returnDecision(30, 80, "\"" + "가".repeat(400) + "\"", buy("AAA", 10, "AT_MINUTE", "10:47")));
+        assertThat(decideClaude2(MON).status()).isEqualTo("OK");
+    }
+
+    @Test
+    @DisplayName("켠 판의 결정도 재실행 대조 도구로 같은 요청이 다시 만들어지고(전체 로드), 지도 모드로 보내도 그 절이 실린다. 숫자 대조의 근거 글도 켠 판 프롬프트다")
+    void returnPathReachesReplayAndFigureCheck() {
+        returnPathScene();
+        answerJson(returnDecision(30, 80, "null", buy("AAA", 10, "AT_MINUTE", "10:47")));
+        Decision d = decideClaude2(MON);
+        JsonNode sent = requests.get(requests.size() - 1);
+        AiService ai = new AiService(240, 60, 180);
+        ReflectionTestUtils.setField(ai, "anthropicKey", KEY);
+        ReflectionTestUtils.setField(ai, "anthropicBaseUrl", baseUrl);
+        FrameworkService.Frame frame = new FrameworkService.Frame(d.frameworkVersion(), "ACTIVE", "", FrameworkService.interimBody(MAPPER),
+                "", 0, "", null, null);
+        FrameReplay.Case one = new FrameReplay.Case(d.id(), d.bookCode(), d.kind(), d.packetText(), d.packetHash());
+
+        answerJson(returnDecision(30, 80, "null", buy("AAA", 10, "AT_MINUTE", "10:47")));
+        FrameReplay.send(ai, MAPPER, Clock.fixed(NOW, ZoneOffset.UTC), 240, frame, store.settings.body(), store.settings.version(), one,
+                FrameReplay.Arm.FULL);
+        assertThat(requests.get(1)).as("요청 본문 전체").isEqualTo(sent);
+
+        ObjectNode graph = FrameGraph.empty(MAPPER, 1);
+        ((tools.jackson.databind.node.ArrayNode) graph.get("engineSummaries")).addObject().put("engine", "E1").put("summary", "합성 엔진 요약");
+        FrameReplay.Arm map = new FrameReplay.Arm("지도", graph);
+        answerJson(returnDecision(30, 80, "null", buy("AAA", 10, "AT_MINUTE", "10:47")));
+        FrameReplay.send(ai, MAPPER, Clock.fixed(NOW, ZoneOffset.UTC), 240, frame, store.settings.body(), store.settings.version(), one, map);
+        String mapText = com.macrodash.Golden.systemText(requests.get(2));
+        assertThat(mapText).contains(FrameActivation.MAP_HEADING).contains(ClaudePrompts.RETURN_PATH_SECTION);
+        assertThat(FrameReplay.size(frame, store.settings.body(), one, FrameReplay.Arm.FULL).fullChars())
+                .isEqualTo(com.macrodash.Golden.systemText(sent).length());
+        assertThat(FrameReplay.size(frame, store.settings.body(), one, map).armChars()).isEqualTo(mapText.length());
+
+        assertThat(DecisionFigures.inputs(store, d).sources().toString()).contains("## 손절 뒤 다시 들어오는 길(고정)");
+        assertThat(DecisionFigures.answer(MAPPER.readTree("{\"summary\":\"요약\",\"returnReason\":\"12월 2일에 다시 봄\"}")))
+                .as("다시 볼 날·수치를 정하는 칸이라 견주지 않음").doesNotContain("12월 2일");
     }
 
     private Decision decideClaude2(LocalDate asOf) {

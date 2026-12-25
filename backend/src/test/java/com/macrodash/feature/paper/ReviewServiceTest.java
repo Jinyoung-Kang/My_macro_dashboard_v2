@@ -1082,6 +1082,70 @@ class ReviewServiceTest {
         assertThat(after.findValues("intradaySkipped")).singleElement().satisfies(n -> assertThat(n.asInt()).isEqualTo(2));
     }
 
+    /** 계좌2 결정 한 건 — 응답에 되돌릴 몫 기록({@code returnPath})과 이유 칸을 JSON 글자 그대로 둠(null이면 그 칸 없음). */
+    private long returnDecision(LocalDate asOf, String returnPath, String returnReason) {
+        ObjectNode response = MAPPER.createObjectNode();
+        response.put("stance", "RISK_ON").put("summary", "계좌2 요약 " + asOf).put("exposureRationale", "노출 근거").putNull("noTradeReason");
+        if (returnReason != null) {
+            response.put("returnReason", returnReason);
+        }
+        if (returnPath != null) {
+            response.set("returnPath", MAPPER.readTree(returnPath));
+        }
+        return store.insertDecisionIfAbsent(new Decision(0, PaperBooks.CLAUDE2, asOf, RuleBookService.SCHEDULED, null,
+                ClaudeBookService.STATUS_OK, "claude-sonnet-5-6", 0, 1, null, 50.0, null, null, null, response, null, null, null, true, null, 0))
+                .orElseThrow();
+    }
+
+    @Test
+    @DisplayName("손절 뒤 다시 들어오는 길(ADR 0063) — 켠 판(ON)으로 낸 결정에만 returnPath 칸, 그런 결정이 있을 때만 설명 한 줄이 붙는다. 없는 주(기록이 없거나 SHADOW만)의 "
+            + "입력은 바이트까지 그대로고, 입력 판은 올리지 않는다")
+    void returnPathReachesTheReviewOnlyForOnDecisions() {
+        store.books.put(PaperBooks.CLAUDE2, new Book(PaperBooks.CLAUDE2, PaperBooks.KIND_CLAUDE, "Claude 계좌2", 100_000, PaperFixtures.FRI,
+                PaperBooks.ACTIVE, PaperFixtures.FRI_CLOSE));
+        decision(MON, RuleBookService.SCHEDULED, ClaudeBookService.STATUS_NO_TRADE, 30.0, "관망");
+        FrameworkService.Frame frame = new FrameworkService.Frame(0, "INTERIM", "임시", MAPPER.createObjectNode(), "", 0, null, null, null);
+        long id = returnDecision(MON, null, null);
+        String plain = service().build(WE, frame).text();
+        assertThat(plain).doesNotContain("returnPath").doesNotContain("손절 뒤 다시 들어오는 길");
+        String counts = "\"asOf\":\"2026-10-26\",\"nav\":100000,\"riskPct\":10,\"basePct\":80,\"gapPct\":70,\"waitingPct\":15,\"returnNowPct\":55,"
+                + "\"stops\":[{\"ticker\":\"AAA\"}]";
+        ((ObjectNode) store.decisions.get(id).response()).set("returnPath", MAPPER.readTree("{\"mode\":\"SHADOW\"," + counts + "}"));
+        assertThat(service().build(WE, frame).text()).as("SHADOW만 있는 주 — 바이트까지 그대로").isEqualTo(plain);
+
+        returnDecision(TUE, "{\"mode\":\"ON\"," + counts + ",\"riskAfterPct\":20,\"remainingPct\":45,\"reasonMissing\":false}",
+                "CPI 뒤에 나머지를 되돌린다 " + "가".repeat(380));
+        returnDecision(TUE.plusDays(1), "{\"mode\":\"ON\",\"failed\":\"합성 장애\",\"riskAfterPct\":20,\"remainingPct\":null,\"reasonMissing\":null}", null);
+        ReviewService.Built built = service().build(WE, frame);
+        JsonNode input = MAPPER.readTree(built.text());
+
+        assertThat(input.path("schemaVersion")).isEqualTo(MAPPER.readTree(plain).path("schemaVersion"));
+        assertThat(input.path("note").asString()).isEqualTo(MAPPER.readTree(plain).path("note").asString()
+                + com.macrodash.analytics.ReviewFacts.RETURN_NOTE);
+        List<JsonNode> steps = input.path("decisions").findValues("returnPath");
+        assertThat(steps).hasSize(2);
+        JsonNode step = steps.stream().filter(s -> !s.path("basePct").isNull()).findFirst().orElseThrow();
+        assertThat(new java.util.ArrayList<>(step.propertyNames())).containsExactly("basePct", "riskPct", "returnNowPct", "riskAfterPct",
+                "remainingPct", "reason", "reasonMissing");
+        assertThat(step.get("basePct").asDouble()).isEqualTo(80);
+        assertThat(step.get("riskPct").asDouble()).isEqualTo(10);
+        assertThat(step.get("returnNowPct").asDouble()).isEqualTo(55);
+        assertThat(step.get("riskAfterPct").asDouble()).isEqualTo(20);
+        assertThat(step.get("remainingPct").asDouble()).isEqualTo(45);
+        assertThat(step.get("reason").asString()).startsWith("CPI 뒤에 나머지를 되돌린다").hasSizeLessThanOrEqualTo(301);
+        assertThat(step.get("reasonMissing").asBoolean(true)).isFalse();
+        JsonNode failed = steps.stream().filter(s -> s.path("basePct").isNull()).findFirst().orElseThrow();
+        for (String field : List.of("riskPct", "returnNowPct", "remainingPct", "reason", "reasonMissing")) {
+            assertThat(failed.get(field).isNull()).as(field + " — 세지 못한 값은 null").isTrue();
+        }
+        assertThat(built.text()).as("기록의 실패 글·스탑 줄은 싣지 않음").doesNotContain("합성 장애").doesNotContain("\"stops\"");
+        input.path("decisions").forEach(d -> {
+            if (PaperBooks.CLAUDE.equals(d.path("book").asString())) {
+                assertThat(d.has("returnPath")).as("계좌1").isFalse();
+            }
+        });
+    }
+
     @Test
     @DisplayName("입력 판 3(ADR 0051): 수익 귀속 — 순자산 줄의 노출에서 현금성 종목(설정 — SHY) 평가액을 뺀 위험 노출로 노출 효과와 나머지를 싣는다")
     void attributionFromLedger() throws Exception {

@@ -1887,7 +1887,16 @@ class KrStartTest {
     // ------------------------------------------------------------------ 손절 뒤 다시 들어오는 길(설정 kr.claude2.returnPath)
     /** 이어받기 판 응답 — 자유 시점 판 응답에 이어받기 세 칸을 더함(조건 하나 — 다음 패킷의 10b_carried·3c_carried가 읽는 칸). */
     private static String withContinuity(String decision) {
-        return decision.replace(",\"watchlist\":", ",\"desiredEquityExposurePct\":60,\"exposurePlan\":\"수급을 보고 나눠 늘린다\",\"conditions\":"
+        return withContinuity(decision, "");
+    }
+
+    /** 켠 판(ON)의 한국 계좌2 응답 — 이어받기 판에 이유 칸을 더함. */
+    private static String withReturnReason(String decision) {
+        return withContinuity(decision, "\"returnReason\":null,");
+    }
+
+    private static String withContinuity(String decision, String more) {
+        return decision.replace(",\"watchlist\":", ",\"desiredEquityExposurePct\":60,\"exposurePlan\":\"수급을 보고 나눠 늘린다\"," + more + "\"conditions\":"
                 + "[{\"metric\":\"kospiForeignNet\",\"op\":\"ABOVE\",\"level\":0,\"then\":\"비중 확대 검토\",\"ticker\":\"\"}],\"watchlist\":");
     }
 
@@ -1901,17 +1910,31 @@ class KrStartTest {
      * 다음 밤 결정까지. 스위치만 다른 두 장면의 요청을 글자로 견줍니다.
      */
     private ReturnRun returnRun(String mode) {
+        return returnRun(mode, false);
+    }
+
+    /** {@link #returnRun(String)}를 규칙 인용(ADR 0057 — {@code kr.frameRefs})도 켠 판으로. */
+    private ReturnRun returnRun(String mode, boolean frameRefs) {
+        java.util.function.UnaryOperator<String> book1 = text -> frameRefs ? withFrameRefs(text, "[]", "[]") : withContinuity(text);
+        java.util.function.UnaryOperator<String> book2 = text -> {
+            String reply = "ON".equals(mode) ? withReturnReason(text) : withContinuity(text);
+            return frameRefs ? reply.replace(",\"watchlist\":", ",\"frameRefs\":[],\"watchlist\":")
+                    .replace(",\"invalidation\":", ",\"ruleRefs\":[],\"invalidation\":") : reply;
+        };
         setUp();
         KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
         startWithFreeTiming(fake);
         tools.jackson.databind.node.ObjectNode kr = (tools.jackson.databind.node.ObjectNode) store.settings.body().get("kr");
         kr.put("continuity", true);
+        if (frameRefs) {
+            kr.put("frameRefs", true);
+        }
         ((tools.jackson.databind.node.ObjectNode) kr.get("claude2")).put("returnPath", mode);
         ReturnPathTest.nav(store, PaperBooks.KR_CLAUDE2, PREV, 100_000_000);
         ReturnPathTest.stop(store, PaperBooks.KR_CLAUDE2, "000660", S, 7_000_000);
         int from = fake.requests.size();
-        fake.answer(withContinuity(KrClaudeFixtures.decision(8, "관망")))
-                .answer(withContinuity(withCheckpoints(KrClaudeFixtures.decision(15, null,
+        fake.answer(book1.apply(KrClaudeFixtures.decision(8, "관망")))
+                .answer(book2.apply(withCheckpoints(KrClaudeFixtures.decision(15, null,
                                 KrClaudeFixtures.freeOrder("005380", "BUY", 6.0, null, PaperBooks.AT_MINUTE, "13:30")),
                         "[{\"at\":\"09:10\",\"watch\":[\"005930\"],\"question\":\"시가 갭이 유지되나\"}]")));
         sessionData(NEXT, S, everyCodeOn(NEXT));
@@ -1930,7 +1953,7 @@ class KrStartTest {
         // 둘째 밤 — 13:30 주문은 1분봉 없이 기다리면 게이트 ①이 결정을 막으므로(QA-173) 취소해 둡니다. 두 장면이 똑같이 합니다.
         orders.forEach(o -> store.markOrderStatus(o.id(), PaperBooks.ORDER_CANCELLED, "시험: 둘째 밤 준비"));
         store.dbNow = kst("2026-12-02T22:30");
-        fake.answer(withContinuity(KrClaudeFixtures.decision(8, "관망"))).answer(withContinuity(KrClaudeFixtures.decision(10, "관망")));
+        fake.answer(book1.apply(KrClaudeFixtures.decision(8, "관망"))).answer(book2.apply(KrClaudeFixtures.decision(10, "관망")));
         eNightData();
         assertThat(runAt("2026-12-02T22:30").outcome()).isEqualTo(PaperDecisionJob.DECIDED);
         assertThat(fake.requests).as("첫 밤 둘 + 장중 판단 하나 + 둘째 밤 둘").hasSize(from + 5);
@@ -1946,19 +1969,16 @@ class KrStartTest {
 
     @Test
     @DisplayName("손절 뒤 다시 들어오는 길 SHADOW — 보내는 글(모델·시스템 프롬프트·패킷·스키마)이 OFF와 바이트까지 같고, 그 결정이 남긴 기록이 다음 날 장중 판단과 "
-            + "다음 밤 결정의 입력에도 들지 않는다. 센 값은 계좌2의 정기 결정 기록에만, ON은 이 판에서 OFF와 같다")
+            + "다음 밤 결정의 입력에도 들지 않는다. 센 값은 계좌2의 정기 결정 기록에만")
     void krReturnPathShadowOnlyRecords() {
         ReturnRun off = returnRun("OFF");
         ReturnRun shadow = returnRun("SHADOW");
-        ReturnRun on = returnRun("ON");
 
         assertThat(shadow.requests()).as("밤 결정 둘·장중 판단·다음 밤 결정 둘").isEqualTo(off.requests());
-        assertThat(on.requests()).as("ON — 다음 단계에서 구현").isEqualTo(off.requests());
         assertThat(shadow.requests().toString()).doesNotContain(ReturnPath.KEY).doesNotContain("returnNowPct");
         assertThat(shadow.requests().get(4).user()).as("다음 밤 패킷은 앞 결정을 실제로 이어받은 글").contains("수급을 보고 나눠 늘린다");
 
-        for (Decision d : List.of(off.first1(), off.first2(), off.intraday(), off.second2(), on.first1(), on.first2(), on.intraday(), on.second2(),
-                shadow.first1(), shadow.intraday())) {
+        for (Decision d : List.of(off.first1(), off.first2(), off.intraday(), off.second2(), shadow.first1(), shadow.intraday())) {
             assertThat(d.response().has(ReturnPath.KEY)).as(d.bookCode() + " " + d.kind()).isFalse();
         }
         JsonNode counted = shadow.first2().response().get(ReturnPath.KEY);
@@ -1979,6 +1999,86 @@ class KrStartTest {
         assertThat(shadow.first2().packetHash()).isEqualTo(off.first2().packetHash());
         assertThat(shadow.orders()).isEqualTo(off.orders()).isNotEmpty().allSatisfy(o ->
                 assertThat(String.valueOf(o.reason())).doesNotContain(ReturnPath.KEY));
+    }
+
+    /** 응답 스키마의 최상위 칸 이름(순서대로). */
+    private static List<String> schemaFields(KrClaudeFixtures.Request request) {
+        JsonNode schema = PaperFixtures.MAPPER.valueToTree(request.schema());
+        return new java.util.ArrayList<>(schema.get("properties").propertyNames());
+    }
+
+    @Test
+    @DisplayName("손절 뒤 다시 들어오는 길 ON(ADR 0063) — 한국 계좌2의 밤 정기 결정 둘만 바뀐다(패킷 10d_return·고정 문단·이유 칸이 있는 스키마 — 규칙 인용을 끈 판은 "
+            + "ft3, 켠 판은 ft4 위의 파일). 계좌1의 결정과 계좌2의 장중 판단은 OFF와 바이트까지 같고, 주문도 같다. 이유 칸은 다음 입력으로 넘어가지 않는다")
+    void krReturnPathOnChangesOnlyTheSecondAccountsDecisions() {
+        for (boolean refs : new boolean[] {false, true}) {
+            ReturnRun off = returnRun("OFF", refs);
+            ReturnRun on = returnRun("ON", refs);
+            String variant = refs ? "규칙 인용 켬" : "규칙 인용 끔";
+
+            for (int i : new int[] {0, 2, 3}) {
+                assertThat(on.requests().get(i)).as(variant + " — 계좌1 첫 밤·계좌2 장중 판단·계좌1 둘째 밤: " + i).isEqualTo(off.requests().get(i));
+            }
+            for (int i : new int[] {1, 4}) {
+                KrClaudeFixtures.Request request = on.requests().get(i);
+                KrClaudeFixtures.Request before = off.requests().get(i);
+                assertThat(request.system()).contains(ClaudePrompts.RETURN_PATH_SECTION);
+                assertThat(request.system().replace(ClaudePrompts.RETURN_PATH_SECTION, "")).as(variant).isEqualTo(before.system());
+                JsonNode packet = PaperFixtures.MAPPER.readTree(request.user());
+                assertThat(ReturnPath.inPacket(packet)).isTrue();
+                assertThat(packet.get(ReturnPath.SECTION).get("basePct").asInt()).isEqualTo(80);
+                List<String> fields = schemaFields(request);
+                assertThat(fields).contains(ReturnPath.REASON_KEY);
+                assertThat(fields.contains(FrameRefs.FIELD)).as(variant).isEqualTo(refs);
+                fields.remove(ReturnPath.REASON_KEY);
+                assertThat(fields).isEqualTo(schemaFields(before));
+            }
+            tools.jackson.databind.node.ObjectNode first = (tools.jackson.databind.node.ObjectNode) PaperFixtures.MAPPER.readTree(
+                    on.requests().get(1).user());
+            first.remove(ReturnPath.SECTION);
+            ((tools.jackson.databind.node.ObjectNode) first.get(PacketBuilder.BASIS)).remove(ReturnPath.KEY);
+            assertThat(PaperFixtures.MAPPER.writeValueAsString(first)).as("첫 밤 패킷 − 더한 것 = OFF").isEqualTo(off.requests().get(1).user());
+
+            assertThat(on.orders()).as("이유가 비어도 주문은 그대로").isEqualTo(off.orders()).isNotEmpty();
+            assertThat(on.first2().status()).isEqualTo("OK");
+            assertThat(on.first1().response().has(ReturnPath.KEY)).isFalse();
+            assertThat(on.intraday().response().has(ReturnPath.KEY)).isFalse();
+            JsonNode recorded = on.first2().response().get(ReturnPath.KEY);
+            assertThat(recorded.get("mode").asString()).isEqualTo("ON");
+            assertThat(recorded.get("riskAfterPct").asDouble()).as("005380 6%").isEqualTo(6);
+            assertThat(recorded.get("remainingPct").asDouble()).as("80 − 6 − 7").isEqualTo(67);
+            assertThat(recorded.get("reasonMissing").asBoolean()).isTrue();
+            assertThat(on.requests().subList(2, 5).toString()).as("다음 입력에 이유 칸 값이나 기록이 실리지 않음 — 스키마·프롬프트 글자 말고는")
+                    .doesNotContain("reasonMissing").doesNotContain("riskAfterPct");
+        }
+    }
+
+    @Test
+    @DisplayName("켠 판에서 되돌릴 몫을 세지 못하면(체결 기록 읽기 장애) — 결정과 주문은 그대로 나가고, 패킷에는 값이 null인 섹션과 고정된 까닭만, 기록에는 실패 이유와 "
+            + "주문 뒤 위험 비중만 남는다(남은 몫은 모름)")
+    void krReturnPathOnSurvivesACountingFailure() {
+        ReturnRun off = returnRun("OFF");
+        failReturnPath.set(true);
+        ReturnRun broken;
+        try {
+            broken = returnRun("ON");
+        } finally {
+            failReturnPath.set(false);
+        }
+
+        assertThat(broken.orders()).isEqualTo(off.orders()).isNotEmpty();
+        assertThat(broken.first2().status()).isEqualTo("OK");
+        assertThat(broken.requests().get(1).system()).contains(ClaudePrompts.RETURN_PATH_SECTION);
+        assertThat(broken.requests().get(1).user()).doesNotContain("DB 순간 장애");
+        JsonNode section = PaperFixtures.MAPPER.readTree(broken.requests().get(1).user()).get(ReturnPath.SECTION);
+        assertThat(section.get("returnNowPct").isNull()).isTrue();
+        assertThat(section.get("missing").get("returnNowPct").asString()).isEqualTo(ReturnPath.FAILED_REASON);
+        JsonNode record = broken.first2().response().get(ReturnPath.KEY);
+        assertThat(new java.util.ArrayList<>(record.propertyNames())).containsExactly("mode", "failed", "riskAfterPct", "remainingPct", "reasonMissing");
+        assertThat(record.get("failed").asString()).contains("DB 순간 장애");
+        assertThat(record.get("riskAfterPct").asDouble()).isEqualTo(6);
+        assertThat(record.get("remainingPct").isNull()).isTrue();
+        assertThat(record.get("reasonMissing").isNull()).isTrue();
     }
 
     @Test

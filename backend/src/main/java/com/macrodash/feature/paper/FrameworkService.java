@@ -291,7 +291,16 @@ public class FrameworkService {
      * (ADR 0057, 스위치 {@code kr.frameRefs}를 켠 한국 결정). 장중 판단은 같은 프로필이어도 그 절이 없습니다(응답에 인용 칸이 없음).
      */
     static String render(ClaudeBookProfile profile, JsonNode body, int version, JsonNode settingsBody, boolean decisionCall) {
-        Tail tail = tail(profile, settingsBody, decisionCall);
+        return render(profile, body, version, settingsBody, decisionCall, false);
+    }
+
+    /**
+     * {@link #render(ClaudeBookProfile, JsonNode, int, JsonNode, boolean)}와 같되, 그 호출의 패킷이 손절 뒤 다시 들어오는 길을 켠 판이면
+     * ({@code returnPath} — {@link ReturnPath#inPacket}) 그 절도 더합니다(ADR 0063).
+     */
+    static String render(ClaudeBookProfile profile, JsonNode body, int version, JsonNode settingsBody, boolean decisionCall,
+                         boolean returnPath) {
+        Tail tail = tail(profile, settingsBody, decisionCall, returnPath);
         return render(tail.hardRules(), tail.fixedRules(), body, version, settingsBody);
     }
 
@@ -301,6 +310,11 @@ public class FrameworkService {
 
     /** {@link #render(ClaudeBookProfile, JsonNode, int, JsonNode, boolean)}의 꼬리(계좌·설정·호출 종류로 정해지는 부분). */
     static Tail tail(ClaudeBookProfile profile, JsonNode settingsBody, boolean decisionCall) {
+        return tail(profile, settingsBody, decisionCall, false);
+    }
+
+    /** {@link #render(ClaudeBookProfile, JsonNode, int, JsonNode, boolean, boolean)}의 꼬리. */
+    static Tail tail(ClaudeBookProfile profile, JsonNode settingsBody, boolean decisionCall, boolean returnPath) {
         // 계좌2는 결정 시점 설정의 투자 성향 절을 고정 문단의 출력 절 앞에(사용자 결정 2026-11-01) — 다른 계좌는 고정 문단 그대로.
         // 한국 Claude 계좌2도 같은 성향 절(한국 묶음의 성향 키 — 사용자 결정 2026-11-02).
         String fixedRules = PaperBooks.CLAUDE2.equals(profile.code())
@@ -319,6 +333,10 @@ public class FrameworkService {
         // 규칙 인용 칸(ADR 0057) — 그 스위치를 켠 한국 결정 호출만 그 절을 출력 절 앞(위 절들 다음)에. 끄거나 장중 판단이면 글자 그대로.
         if (decisionCall && FrameRefs.on(profile, settingsBody)) {
             fixedRules = ClaudePrompts.withFrameRefs(fixedRules);
+        }
+        // 손절 뒤 다시 들어오는 길(ADR 0063) — 패킷에 10d_return이 실린 결정 호출만 그 절을 출력 절 앞(위 절들 다음)에. 설정이 아니라 보낸 패킷이 정합니다.
+        if (decisionCall && returnPath) {
+            fixedRules = ClaudePrompts.withReturnPath(fixedRules);
         }
         // 자유 시점 판(ADR 0027 결정 2)의 한국 계좌 — 하드 규칙의 체결 시점 줄을 시장 묶음(NEXT_OPEN뿐)이 아니라 그 프로필의 받는 시점으로 적습니다.
         // '코드가 집행' 머리 아래의 줄이라 고정 문단의 우선순위 문장으로는 덮이지 않습니다. 끈 판과 미국(시점 줄이 없음)은 시장 묶음 줄 그대로입니다.
