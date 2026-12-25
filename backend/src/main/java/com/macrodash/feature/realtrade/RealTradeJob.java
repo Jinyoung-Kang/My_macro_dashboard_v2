@@ -2069,8 +2069,8 @@ class RealTradeJob {
     }
 
     /**
-     * 창이 끝나지 않았고 아직 닫지 않은 모의 주문(QA-1158) — 3분 안에 따라 할 것도 넣습니다({@code upcoming}의 범위). 스탑 매도는 토스가 받은 뒤에도 창이 끝날
-     * 때까지 남아 있습니다(덜 체결로 끝나면 시도 2를 냄).
+     * 창이 끝나지 않았고 아직 닫지 않은 모의 주문(QA-1158) — 3분 안에 따라 할 것도 넣습니다({@code upcoming}의 범위). 스탑 매도는 토스가 받은 뒤에도, 다 팔린
+     * 것을 보거나 시도 2까지 끝나 닫힐 때까지(길면 창이 끝날 때까지) 남아 있습니다(덜 체결로 끝나면 시도 2를 냄).
      */
     private static List<DueOrder> pendingOrders(Cycle c, List<DueOrder> upcoming) {
         Day w = c.day.windows;
