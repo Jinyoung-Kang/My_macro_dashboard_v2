@@ -221,7 +221,7 @@ ADR 0019의 AWS 서버는 가동 창(평일 밤·평일 낮·일요일 밤)만 �
   기다리지 않고 Git 관리자 PPA(`ppa:git-core/ppa`)를 더해 2.43.0 → 2.56.1로 올렸습니다. 올린 뒤 `git fetch origin`·`git status`가 그대로 됩니다.
 - **남은 위험**: PPA는 자동 보안 업데이트의 허용 목록(Ubuntu·ESM 저장소)에 없어 Git은 이제 Docker·Tailscale처럼 손으로 올립니다(DEVELOPMENT §7 '재부팅 뒤 확인'의 명령).
   Ubuntu가 나중에 2.43 줄의 고친 패키지를 내도 PPA 판이 더 높아 그쪽으로 돌아가지 않습니다 — 되돌리려면 PPA 목록 파일(`/etc/apt/sources.list.d/git-core-ubuntu-ppa-noble.sources`)을 지우고
-  `apt-get install git=<Ubuntu 판> git-man=<Ubuntu 판>`. `noble-updates`의 패키지(커널 포함)도 보안 저장소로 오지 않는 한 자동으로 오르지 않으므로, `/security` 화면이나
+  `apt-get install git=<Ubuntu 판> git-man=<Ubuntu 판>`. `noble-updates`의 패키지도 보안 저장소로 오지 않는 한 자동으로 오르지 않으므로(커널은 보안 저장소에 3시간 ~ 8일 늦게 옴 — 2026-12-25에 확인, [ADR 0053](0053-weekly-server-maintenance.md) 끝), `/security` 화면이나
   `apt list --upgradable`에 쌓이면 이번처럼 창 안에서 손으로 올립니다. 이번에 쓰이지 않게 된 옛 커널 묶음은 지우지 않았습니다(`apt autoremove`는 돌리지 않음).
 
 ## 덧붙임 — 2026-11-27 (빌드 캐시 상한과 디스크 알림)
@@ -258,6 +258,7 @@ ADR 0019의 AWS 서버는 가동 창(평일 밤·평일 낮·일요일 밤)만 �
 - Docker·Git(PPA)·Tailscale은 이제 손으로가 아니라 토요일 17:30 KST의 `scripts/vultr/maintenance.sh`(cron)가 올립니다 — 백업 → Docker·Git 보류만 올림 → 이미지를 다시 빌드(코드는 받지 않음,
   이미지 안 OS 패키지 층도 그날 새로) → Tailscale을 따로 올리고 확인 넷(어긋나면 이 문서 개정 2026-11-12의 복구를 한 번) → 필요할 때만 재부팅 → 확인 → 운영 봇 한 통.
   위 '남은 위험'의 손으로 올리는 일은 그 사이에 급히 올릴 때만 합니다. `noble-updates`처럼 자동 업데이트 밖의 그 밖의 보류는 여전히 올리지 않고 보고에 이름만 적습니다.
+  (2026-12-25부터 커널은 토요일에 함께 올립니다 — ADR 0053 덧붙임)
 
 ## 덧붙임 — 2026-12-24 (손으로 하는 재부팅의 권장 창 끝: 22:00 → 21:00 KST)
 
