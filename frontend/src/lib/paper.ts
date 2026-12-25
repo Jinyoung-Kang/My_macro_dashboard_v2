@@ -437,8 +437,8 @@ const US_FRAME_ACTIVATION_SETTINGS: AccountSettingSpec[] = [
   { key: "frameActivationTokenBudget", label: "펼치기 예산(두 시장 공유 — 조건·연결로 더 싣는 규칙)", unit: "토큰" },
 ];
 
-/** 손절 뒤 다시 들어오는 길 스위치(claude2.returnPath)의 지금 값 이름표 — ON은 값만 있고 이 판에서는 OFF와 같습니다. */
-const US_RETURN_PATH_LABELS = { OFF: "끔(OFF — 지금 그대로)", SHADOW: "기록만(SHADOW — 지금 그대로 보냄)", ON: "켬(ON — 아직 동작이 없어 끔과 같음)" };
+/** 손절 뒤 다시 들어오는 길 스위치(claude2.returnPath — ADR 0063)의 지금 값 이름표. */
+const US_RETURN_PATH_LABELS = { OFF: "끔(OFF — 지금 그대로)", SHADOW: "기록만(SHADOW — 지금 그대로 보냄)", ON: "켬(ON — 되돌릴 몫을 싣고 되돌리는 쪽을 기본으로)" };
 
 /** 장중 스탑 감시 스위치(stopWatch.mode)의 지금 값 이름표. */
 const US_STOP_WATCH_LABELS = {
@@ -3179,6 +3179,11 @@ export interface ClaudeDecisionView {
   desiredExposure: string | null;
   /** 바라는 노출과 이번 노출의 차이를 좁힐 계획(응답 exposurePlan). 없으면 null. */
   exposurePlan: string | null;
+  /**
+   * 손절 뒤 되돌릴 몫 한 줄(ADR 0063 — 응답 returnPath·returnReason): 결정 때의 값, 주문 반영 뒤의 값, 남는 까닭. 켠 판(ON)의 결정에만 있고
+   * 그 밖(끈 판, 기록만 남긴 SHADOW)은 null — SHADOW로 센 값은 모델이 본 값이 아니라 여기에 섞지 않습니다.
+   */
+  returnPath: string | null;
   /** 다음 결정·장중 판단이 확인할 조건(응답 conditions). 그 칸이 없는 판이면 빈 목록. */
   conditions: ConditionRow[];
   /** 모델·토큰 사용량 칸(있는 값만). */
@@ -3369,6 +3374,7 @@ export function claudeDecisionView(source: ClaudeDecisionSource): ClaudeDecision
     }];
   });
   const desired = numberOf(record?.desiredEquityExposurePct);
+  const returned = isRecord(record?.returnPath) && record.returnPath.mode === "ON" ? record.returnPath : null;
 
   const target = isNumber(source.targetExposurePct) ? source.targetExposurePct : numberOf(record?.targetEquityExposurePct);
   const mismatch = source.exposureMismatch === true || record?.exposureMismatch === true;
@@ -3413,12 +3419,23 @@ export function claudeDecisionView(source: ClaudeDecisionSource): ClaudeDecision
     watchlist,
     desiredExposure: desired === null ? null : formatWithUnit(desired, 1, "%"),
     exposurePlan: textOf(record?.exposurePlan),
+    returnPath: returned === null ? null : returnPathText(returned, textOf(record?.returnReason)),
     conditions,
     usage: usageCells,
     checkpoint: checkpointKind ? checkpointDecisionView(record, marketOfBook(source.book), intradayKind ? kind : null) : null,
     checkpointPlan: checkpointPlanText(record?.checkpointPlan, record?.checkpointVerdict, marketOfBook(source.book)),
     figureCheck: source.figureCheck,
   };
+}
+
+/** 손절 뒤 되돌릴 몫 한 줄 — 서버가 센 값 그대로(화면은 계산하지 않음), 세지 못한 값은 "—". 이유가 있어야 하는데 비었으면 그렇게 적습니다. */
+function returnPathText(returned: Record<string, unknown>, reason: string | null): string {
+  const percent = (key: string) => formatWithUnit(numberOf(returned[key]), 1, "%");
+  const points = (key: string) => formatWithUnit(numberOf(returned[key]), 1, "%p");
+  const counts = `결정 때 위험 비중 ${percent("riskPct")} · 기준 비중 ${percent("basePct")} · 되돌릴 몫 ${points("returnNowPct")}`
+    + ` / 주문 반영 뒤 위험 비중 ${percent("riskAfterPct")} · 남은 몫 ${points("remainingPct")}`;
+  if (reason) return `${counts} / 이유: ${reason}`;
+  return returned.reasonMissing === true ? `${counts} / 이유: 비어 있음(5%p 넘게 남으면 적게 되어 있음)` : counts;
 }
 
 /** 개요의 "Claude 계좌 시작" 카드. */

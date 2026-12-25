@@ -161,6 +161,21 @@ describe("Claude 결정 상세", () => {
     expect(view.usage).toEqual([]);
   });
 
+  it("손절 뒤 되돌릴 몫(ADR 0063)은 켠 판(ON)의 결정에만 한 줄 — 서버가 센 값과 이유 그대로, 이유가 빠졌으면 그렇게, 세지 못한 값은 '—'. SHADOW 기록은 그리지 않음", () => {
+    const counts = { riskPct: 10, basePct: 80, gapPct: 70, waitingPct: 15, returnNowPct: 55 };
+    const line = (returnPath: unknown, returnReason: string | null = null) =>
+      claudeDecisionView({ book: "claude2", response: { ...RESPONSE, returnPath, returnReason } }).returnPath;
+    const on = { mode: "ON", ...counts, riskAfterPct: 20, remainingPct: 45, reasonMissing: false };
+    const numbers = "결정 때 위험 비중 10.0% · 기준 비중 80.0% · 되돌릴 몫 55.0%p / 주문 반영 뒤 위험 비중 20.0% · 남은 몫 45.0%p";
+    expect(line(on, "CPI 뒤에 나머지를 되돌린다")).toBe(`${numbers} / 이유: CPI 뒤에 나머지를 되돌린다`);
+    expect(line({ ...on, reasonMissing: true })).toBe(`${numbers} / 이유: 비어 있음(5%p 넘게 남으면 적게 되어 있음)`);
+    expect(line({ ...on, riskAfterPct: 62, remainingPct: 3 })).toMatch(/남은 몫 3\.0%p$/);
+    expect(line({ mode: "ON", failed: "합성 장애", riskAfterPct: 20, remainingPct: null, reasonMissing: null }))
+      .toBe("결정 때 위험 비중 — · 기준 비중 — · 되돌릴 몫 — / 주문 반영 뒤 위험 비중 20.0% · 남은 몫 —");
+    expect(line({ mode: "SHADOW", ...counts })).toBeNull();
+    for (const other of [undefined, null, "ON", {}]) expect(line(other)).toBeNull();
+  });
+
   it("목표 노출은 결정 표 값이 먼저, 없으면 응답 값 — 어긋남은 서버 판정(결정 필드 또는 응답 필드)", () => {
     expect(claudeDecisionView({ book: "claude", response: RESPONSE, targetExposurePct: null }).targetExposure).toBe("35.0%");
     expect(claudeDecisionView({ book: "claude", response: { ...RESPONSE, targetEquityExposurePct: null } }).targetExposure).toBe("—");

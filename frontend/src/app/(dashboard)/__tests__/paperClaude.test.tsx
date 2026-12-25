@@ -238,6 +238,25 @@ describe("결정 로그 — Claude 책", () => {
     expect(packet.textContent).toContain("현금 비중 상·하한은 없다");
   });
 
+  it("손절 뒤 다시 들어오는 길(ADR 0063)을 켠 결정이면 판단 칸에 되돌릴 몫 한 줄 — 기록만 남긴 결정(SHADOW)과 끈 판에는 없다", async () => {
+    const counts = { riskPct: 10, basePct: 80, gapPct: 70, waitingPct: 15, returnNowPct: 55 };
+    const withReturn = (returnPath: unknown, returnReason: string | null) => ({
+      ...DETAIL, decision: { ...DETAIL.decision, response: { ...RESPONSE, returnPath, returnReason } },
+    });
+    reads["/api/paper/decisions/21"] = () => Promise.resolve(withReturn(
+      { mode: "ON", ...counts, riskAfterPct: 20, remainingPct: 45, reasonMissing: false }, "CPI 뒤에 나머지를 되돌린다"));
+    await openClaudeDecisions();
+    const judgement = within(await openDetail()).getByRole("region", { name: "판단" });
+    expect(within(judgement).getByText("손절 뒤 되돌릴 몫").parentElement?.textContent)
+      .toContain("주문 반영 뒤 위험 비중 20.0% · 남은 몫 45.0%p / 이유: CPI 뒤에 나머지를 되돌린다");
+
+    cleanup();
+    reads["/api/paper/decisions/21"] = () => Promise.resolve(withReturn({ mode: "SHADOW", ...counts }, null));
+    await openClaudeDecisions();
+    const shadow = within(await openDetail()).getByRole("region", { name: "판단" });
+    expect(within(shadow).queryByText("손절 뒤 되돌릴 몫")).toBeNull();
+  });
+
   // QA-506: 검증 표 '거절 사유' 칸은 값과 상관없이 주의색(text-warn)으로 그려, 통과한 주문의 빈 값 '—'까지 주황 대시로 줄줄이 섰습니다
   // (초록 '통과' 옆 — 값이 없는 칸이 경고처럼 보임). 같은 상세의 다른 빈 칸(라벨)처럼 '—'는 보조 글 색, 거절 사유가 있을 때만 주의색입니다.
   it("QA-506: 검증 표 거절 사유 칸 — 통과 행의 빈 값 '—'은 보조 글 색(text-3), 거절 사유가 있는 행만 주의색", async () => {

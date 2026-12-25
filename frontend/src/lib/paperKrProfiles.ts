@@ -85,8 +85,8 @@ const KR_FRAME_ACTIVATION_SETTINGS: AccountProfile["settings"] = [
   { key: "frameActivationTokenBudget", label: "펼치기 예산(두 시장 공유 — 조건·연결로 더 싣는 규칙)", unit: "토큰" },
 ];
 
-/** 손절 뒤 다시 들어오는 길 스위치(kr.claude2.returnPath)의 지금 값 이름표 — ON은 값만 있고 이 판에서는 OFF와 같습니다. */
-const KR_RETURN_PATH_LABELS = { OFF: "끔(OFF — 지금 그대로)", SHADOW: "기록만(SHADOW — 지금 그대로 보냄)", ON: "켬(ON — 아직 동작이 없어 끔과 같음)" };
+/** 손절 뒤 다시 들어오는 길 스위치(kr.claude2.returnPath — ADR 0063)의 지금 값 이름표. */
+const KR_RETURN_PATH_LABELS = { OFF: "끔(OFF — 지금 그대로)", SHADOW: "기록만(SHADOW — 지금 그대로 보냄)", ON: "켬(ON — 되돌릴 몫을 싣고 되돌리는 쪽을 기본으로)" };
 
 /** 장중 판단 고정 일정의 시각(kr.intradayFixedTimes — ADR 0039 덧붙임 2026-12-21)의 지금 값 이름표. */
 const KR_FIXED_TIMES_LABELS = { OPEN_AND_CLOSE: "개장 1시간 뒤·마감 40분 전(두 번)", CLOSE_ONLY: "마감 40분 전만(한 번)" };

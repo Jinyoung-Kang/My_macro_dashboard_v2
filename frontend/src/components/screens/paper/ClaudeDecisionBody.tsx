@@ -94,6 +94,7 @@ export function ClaudeDecisionBody({
             {!view.checkpoint && <Text label="노출 근거" value={view.exposureRationale} />}
             {view.desiredExposure && <Text label="바라는 노출" value={view.desiredExposure} />}
             {view.exposurePlan && <Text label="노출 계획" value={view.exposurePlan} />}
+            {view.returnPath && <Text label="손절 뒤 되돌릴 몫" value={view.returnPath} />}
             {view.noTradeReason && <Text label="주문 없음 사유" value={view.noTradeReason} />}
             {view.checkpointPlan && <Text label="장중 확인 요청" value={view.checkpointPlan} />}
             {view.skipped && <p className="text-xs leading-relaxed text-warn">{view.skipped}</p>}

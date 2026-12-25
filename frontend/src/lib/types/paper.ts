@@ -1634,6 +1634,26 @@ export interface PaperClaudeDecisionRecord {
    * (판 번호를 두기 전 임시 시스템 프롬프트) — 화면은 두 모양을 다 읽습니다.
    */
   framework?: PaperDecisionFramework | null;
+  /** 되돌릴 몫이 5%p 넘게 남는 까닭(손절 뒤 다시 들어오는 길을 켠 판의 응답 칸 — ADR 0063). 끈 판의 결정에는 칸이 없음. */
+  returnReason?: string | null;
+  /** 손절 뒤 되돌릴 몫의 기록 — 스위치가 SHADOW·ON인 계좌2의 정기·수동 결정에만. 화면은 ON만 그립니다. */
+  returnPath?: PaperReturnPathRecord | null;
+}
+
+/** 손절 뒤 되돌릴 몫의 기록(response.returnPath) — 비중은 순자산 대비 %, 몫은 %p. 세지 못한 값은 null, 계산이 실패한 결정에는 값 칸이 없음. */
+export interface PaperReturnPathRecord {
+  mode: "SHADOW" | "ON";
+  /** 계산이 실패한 까닭(그때만). */
+  failed?: string;
+  riskPct?: number | null;
+  basePct?: number | null;
+  gapPct?: number | null;
+  waitingPct?: number | null;
+  returnNowPct?: number | null;
+  /** 아래 셋은 켠 판(ON)에서 주문 판정까지 간 결정에만 — 통과한 주문을 반영한 값. */
+  riskAfterPct?: number | null;
+  remainingPct?: number | null;
+  reasonMissing?: boolean | null;
 }
 
 /** 결정 기록의 프레임 판 표시(response.framework). */
