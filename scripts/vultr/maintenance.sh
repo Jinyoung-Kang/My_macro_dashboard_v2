@@ -11,7 +11,9 @@
 #     sudo -n·실제 매매 가드(scripts/vultr/realtrade-guard.sh — deploy.sh와 같은 판정. REALTRADE_DEPLOY_OK는 지움 — 우회 없음).
 #   1 S3 백업(backup-s3.sh)
 #   2 apt-get update 뒤 Docker 출처(docker-ce·docker-ce-cli·docker-ce-rootless-extras·docker-compose-plugin·containerd.io·docker-buildx-plugin)와
-#     Git PPA(git·git-man) 가운데 보류된 것만 --only-upgrade. 그 밖의 보류는 올리지 않고 이름만 보고(배포판 보안 수정은 자동 업데이트가 맡음).
+#     Git PPA(git·git-man) 가운데 보류된 것만 --only-upgrade. 이어서 커널 메타 꾸러미(linux-generic·linux-image-generic·linux-headers-generic) —
+#     자동 업데이트도 올리지만 보안 저장소에 올라온 뒤라 며칠 늦음(ADR 0053 덧붙임 2026-12-25). 새 커널이면 5에서 재부팅. 그 밖의 보류는
+#     올리지 않고 이름만 보고(배포판 보안 수정은 자동 업데이트가 맡음).
 #     그 꾸러미의 설치가 덜 끝나 있으면(지난 올림이 설정 단계에서 실패 — 보류 목록에는 안 나옴) 아무것도 올리지 않고 멈춤(QA-1144).
 #   3 이미지 다시 빌드·기동 — deploy.sh --no-fetch(코드를 받지 않음: 날짜를 정해 배포하기로 한 main의 변경이 저절로 나가지 않게) +
 #     OS_PKG_REFRESH=그날 날짜(이미지 안 OS 패키지 층을 새로 만듦)
@@ -69,6 +71,7 @@ esac
 
 DOCKER_PKGS=(docker-ce docker-ce-cli docker-ce-rootless-extras docker-compose-plugin containerd.io docker-buildx-plugin)
 GIT_PKGS=(git git-man)
+KERNEL_PKGS=(linux-generic linux-image-generic linux-headers-generic)
 APP_SERVICES=(backend collector frontend browser caddy)   # 복구 때 다시 시작(컨테이너는 시작할 때의 DNS 설정을 씀 — DEVELOPMENT §7)
 marker="$BACKUP_DIR/.maintenance-reboot"
 unsent="$BACKUP_DIR/.maintenance-unsent"
@@ -178,6 +181,26 @@ pick() {   # $1 = 보류 이름(줄마다), 나머지 = 고를 이름 — 겹치
         if grep -qxF -- "$name" <<< "$list"; then out+="$name "; fi
     done
     printf '%s' "${out% }"
+}
+
+kernel_targets() {   # 지금 올릴 커널 메타 꾸러미(공백으로, 없으면 빈 값). 고르지 못하면 1.
+    # apt list가 아니라 upgrade 시뮬레이션이 '올리겠다'고 한 것에서 고릅니다 — 이름을 적은 install은 배포판이 단계적으로 내보내는 중인
+    # 판(Phased-Update-Percentage)도 순서를 넘겨 올립니다(apt 2.8.4에서 확인, 2026-12-25). 미뤄진 커널은 남은 보류에 이름만 나옵니다.
+    local sim
+    sim="$(apt-get -s --with-new-pkgs upgrade 2>/dev/null)" || return 1
+    pick "$(awk '/^Inst / { sub(/:.*/, "", $2); print $2 }' <<< "$sim")" "${KERNEL_PKGS[@]}"
+}
+
+unfinished_kernel() {   # 설치가 덜 끝난 커널 꾸러미(없으면 빈 값). 부팅 파일(initramfs·grub)은 linux-image-<판>의 뒤따르는 단계(trigger)가
+    # 만들어, 거기서 실패하면 메타 꾸러미는 멀쩡하고 그 꾸러미만 덜 끝난 채 남습니다 — 그대로 재부팅하면 부팅하지 못할 수 있습니다.
+    # 그 꾸러미는 이름에 판이 들어 있어 보고에는 linux-image로만 적습니다(온전한 이름은 출력 파일에).
+    local images out
+    images="$(dpkg-query -W '-f=${Package}\n' 'linux-image-*' 2>/dev/null | grep -E '^linux-image-(unsigned-)?[0-9]' || true)"
+    # shellcheck disable=SC2086  # 이름 목록은 나뉘어야 합니다
+    images="$(unfinished_pkgs $images)"
+    [ -z "$images" ] || log "설치가 덜 끝난 커널 꾸러미: $images" >&2
+    out="$(unfinished_pkgs "${KERNEL_PKGS[@]}")${images:+ linux-image}"
+    printf '%s' "${out# }"
 }
 
 reboot_reasons() {   # 재부팅이 필요한 까닭(없으면 빈 값) — 패키지·서비스 이름만. 표준출력은 까닭뿐(참고 줄은 stderr — 까닭에 섞이면 재부팅함)
@@ -409,10 +432,13 @@ if [ "$mode" = dry ]; then
     upg="$(upgradable_names)"
     targets="$(pick "$upg" "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}")"
     ts_pending="$(pick "$upg" tailscale)"
-    unfinished="$(unfinished_pkgs "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}" tailscale)"
+    unfinished="$(unfinished_pkgs "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}" tailscale) $(unfinished_kernel)"
+    unfinished="${unfinished# }"
+    unfinished="${unfinished% }"
+    kernel="$(kernel_targets)" && kernel_now="$(join_names "$kernel")" || kernel_now="고르지 못함(apt-get -s 실패)"
     others=""
     for name in $upg; do
-        case " ${DOCKER_PKGS[*]} ${GIT_PKGS[*]} tailscale " in *" $name "*) ;; *) others+="$name " ;; esac
+        case " ${DOCKER_PKGS[*]} ${GIT_PKGS[*]} $kernel tailscale " in *" $name "*) ;; *) others+="$name " ;; esac
     done
     echo "주간 유지보수 미리 보기(--dry-run — 아무것도 바꾸지 않음)"
     echo "0 점검:"
@@ -420,7 +446,7 @@ if [ "$mode" = dry ]; then
     for line in "${checks[@]}"; do echo "   ✗ 건너뛸 까닭: $line"; done
     [ ! -s "$unsent" ] || echo "   참고: 지난 보고를 보내지 못한 기록이 있음(다음 보고에 붙여 보냄)"
     echo "1 S3 백업: bash scripts/vultr/backup-s3.sh"
-    echo "2 패키지(apt 목록은 마지막으로 받은 것 — 미리 보기는 apt-get update를 하지 않음): Docker·Git 보류 $(join_names "$targets")"
+    echo "2 패키지(apt 목록은 마지막으로 받은 것 — 미리 보기는 apt-get update를 하지 않음): Docker·Git 보류 $(join_names "$targets") · 커널 $kernel_now"
     [ -z "$unfinished" ] || echo "   ✗ 지난 올림이 덜 끝난 꾸러미: $(join_names "$unfinished") — 실행하면 그 단계에서 멈춥니다(먼저 sudo dpkg --configure -a)"
     echo "3 이미지: deploy.sh --no-fetch(코드를 받지 않음, OS_PKG_REFRESH=$(date -u +%F))"
     if ts="$(ts_failures)" && [ -z "$ts" ]; then ts_now="확인 넷 ✓"; else ts_now="지금 어긋남: $ts"; fi
@@ -447,13 +473,15 @@ bash scripts/vultr/backup-s3.sh ||
         "고친 뒤 다시${NL}sudo systemd-run --uid=ubuntu --gid=ubuntu --setenv=HOME=/home/ubuntu --unit=my-macro-maintenance-manual bash /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/maintenance.sh"
 step "✓ 1 S3 백업"
 
-# ---------------------------------------------------------------- 2) Docker·Git 올림
-log "2 apt-get update · Docker·Git 보류"
+# ---------------------------------------------------------------- 2) Docker·Git·커널 올림
+log "2 apt-get update · Docker·Git·커널 보류"
 guard_ok || fail_stop "✗ 2 패키지: 실제 매매 가드에 걸림" "한국 거래 창이 지난 뒤 손으로 다시 실행(sudo systemd-run … maintenance.sh)"
 sudo -n env DEBIAN_FRONTEND=noninteractive apt-get update -q ||
     fail_stop "✗ 2 패키지: apt-get update 실패" "원인 보기${NL}cd ~/My_macro_dashboard_v2 && tail -n 50 ${log_file#"$PROJECT_ROOT"/}" "고친 뒤 손으로 다시 실행"
 # 지난주에 여기서 멈춘 것을 아무도 고치지 않았으면 다시 멈춥니다 — 그대로 두면 '올릴 것 없음'으로 지나가 재부팅까지 갑니다(QA-1144).
-unfinished="$(unfinished_pkgs "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}")"
+unfinished="$(unfinished_pkgs "${DOCKER_PKGS[@]}" "${GIT_PKGS[@]}") $(unfinished_kernel)"
+unfinished="${unfinished# }"
+unfinished="${unfinished% }"
 [ -z "$unfinished" ] ||
     fail_stop "✗ 2 패키지: 지난 올림이 덜 끝난 꾸러미($(join_names "$unfinished"))" \
         "마저 끝내기${NL}sudo dpkg --configure -a" \
@@ -476,6 +504,20 @@ if [ -n "$targets" ]; then
     step "✓ 2 패키지: Docker·Git ${n_targets}개 올림($(join_names "$targets"))"
 else
     step "✓ 2 패키지: 올릴 Docker·Git 없음"
+fi
+# 커널 — 올렸으면 배포판이 재부팅 표시를 남기고 5단계가 그것을 봅니다. 실패하면 재부팅하지 않고 멈춥니다(부팅 파일을 만들다 멈췄을 수 있음).
+if ! kernel="$(kernel_targets)"; then
+    step "참고: 2 커널: 올릴 것을 고르지 못해 그대로 둠(apt-get -s 실패)"
+elif [ -n "$kernel" ]; then
+    # shellcheck disable=SC2086  # 이름 목록은 나뉘어야 합니다
+    if ! sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get install -y -q --only-upgrade \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $kernel || [ -n "$(unfinished_kernel)" ]; then
+        fail_stop "✗ 2 커널: 올림 실패($(join_names "$kernel")) — 재부팅하지 않음" \
+            "원인 보기(끝나기 전에는 재부팅하지 않기)${NL}cd ~/My_macro_dashboard_v2 && tail -n 80 ${log_file#"$PROJECT_ROOT"/}" \
+            "마저 끝내기${NL}sudo dpkg --configure -a" \
+            "고친 뒤 손으로 다시 실행${NL}sudo systemd-run --uid=ubuntu --gid=ubuntu --setenv=HOME=/home/ubuntu --unit=my-macro-maintenance-manual bash /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/maintenance.sh"
+    fi
+    step "✓ 2 커널: 올림($(join_names "$kernel"))"
 fi
 
 # ---------------------------------------------------------------- 3) 이미지 다시 빌드·기동(코드는 받지 않음)

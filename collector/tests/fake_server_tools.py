@@ -138,7 +138,14 @@ echo "dpkg-query $*" >> "$FAKE_LOG.host"
 case " ${FAKE_HOST_FAIL:-} " in *" dpkg-query "*) exit 2 ;; esac
 # 꾸러미 하나의 상태 — FAKE_DPKG_UNFINISHED에 이름이 있으면 설정이 덜 끝난 모양(진짜 dpkg의 세 낱말 그대로).
 if [ "${1:-}" = -W ] && [ "${2:-}" = '-f=${Status}' ]; then
-    case " ${FAKE_DPKG_UNFINISHED:-} " in *" ${3:-} "*) printf 'install ok half-configured' ;; *) printf 'install ok installed' ;; esac
+    unfinished="${FAKE_DPKG_UNFINISHED:-}"
+    [ ! -e "$FAKE_LOG.kernel-done" ] || unfinished="$unfinished ${FAKE_KERNEL_LEAVES_UNFINISHED:-}"
+    case " $unfinished " in *" ${3:-} "*) printf 'install ok half-configured' ;; *) printf 'install ok installed' ;; esac
+    exit 0
+fi
+# 설치된 커널 꾸러미의 이름(FAKE_DPKG_KERNELS, 기본은 메타 하나와 판 둘).
+if [ "${1:-}" = -W ] && [ "${3:-}" = 'linux-image-*' ]; then
+    printf '%s\\n' ${FAKE_DPKG_KERNELS:-linux-image-generic linux-image-6.8.0-fake1-generic linux-image-6.8.0-fake2-generic}
     exit 0
 fi
 printf 'ii \\tfake-ssl-lib\\t9.9.9-0fake1\\tfake-ssl\\n'

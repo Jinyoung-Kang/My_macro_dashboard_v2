@@ -891,7 +891,9 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
    `scripts/vultr/realtrade-guard.sh` — `REALTRADE_DEPLOY_OK`는 무시).
 1. S3 백업(`backup-s3.sh`).
 2. `apt-get update` 뒤 Docker(`docker-ce`·`docker-ce-cli`·`docker-ce-rootless-extras`·`docker-compose-plugin`·`containerd.io`·`docker-buildx-plugin`)와 Git PPA(`git`·`git-man`)의 보류만
-   `--only-upgrade`(needrestart는 목록만). 그 밖의 보류는 올리지 않고 보고에 이름만 적습니다.
+   `--only-upgrade`(needrestart는 목록만). 이어서 커널 메타 꾸러미(`linux-generic`·`linux-image-generic`·`linux-headers-generic`)를 따로 올립니다 — 자동 업데이트도 올리지만 보안 저장소에 올라온
+   뒤라 며칠 늦습니다. 배포판이 단계적으로 내보내는 중이라 미룬 판은 올리지 않습니다. 커널 올림이 실패하거나 지난 설치가 덜 끝나 있으면 이미지도 재부팅도 하지 않고 멈춥니다.
+   그 밖의 보류는 올리지 않고 보고에 이름만 적습니다.
 3. `deploy.sh --no-fetch` — 코드를 받지 않고(날짜를 정해 배포하기로 한 main의 변경이 저절로 나가지 않게) 다시 빌드·기동, 이미지 안 OS 패키지 층은 `OS_PKG_REFRESH=<그날 날짜>`로 새로.
 4. Tailscale — 보류가 있으면 따로 올리고, 올릴 것이 없어도 넷을 봅니다: `tailscaled` 동작 · tailnet `Running` · `tailscale serve`의 `127.0.0.1:8201` 줄 · 이름 조회(`/etc/resolv.conf`가
    `100.100.100.100`이 아님). 어긋나면 위 '재부팅 뒤 확인'의 복구(`sudo bash scripts/vultr/tailscale-up.sh` + 앱 컨테이너 재시작)를 **한 번만** 하고 다시 보며, 그래도 어긋나면

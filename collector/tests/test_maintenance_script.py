@@ -69,8 +69,19 @@ done < "$FAKE_LOG.upg"
 """
 # install은 올린 이름을 보류 목록에서 지웁니다. FAKE_APT_FAIL=update|install|tailscale이면 그 호출이 실패. tailscale을 올리면
 # FAKE_TS_UPGRADE_BREAKS(serve — 화면 프록시 줄이 사라짐, dns — resolv.conf가 Tailscale 리졸버로 바뀜, down — tailscaled가 멈춤)를 흉내 냅니다.
-# FAKE_SET_REBOOT가 있으면 install 뒤 재부팅 표시를 남깁니다.
+# FAKE_SET_REBOOT가 있으면 install 뒤 재부팅 표시를 남깁니다. `-s … upgrade`(시뮬레이션)는 보류 목록에서 <기록>.phased의 이름만 빼고 Inst 줄로 찍고
+# (진짜 apt가 단계적 배포를 미루는 모양 — 2026-12-25에 Ubuntu 24.04의 apt 2.8.4에서 확인), FAKE_APT_FAIL=simulate면 실패합니다. 커널을 올리면
+# FAKE_KERNEL_LEAVES_UNFINISHED의 꾸러미가 덜 끝난 채 남습니다(apt-get은 0으로 끝남).
 _APT_GET = r"""#!/usr/bin/env bash
+if [ "${1:-}" = -s ]; then
+    echo "apt-get $*" >> "$FAKE_LOG.host"
+    [ "${FAKE_APT_FAIL:-}" != simulate ] || exit 100
+    touch "$FAKE_LOG.phased"
+    while read -r n; do
+        [ -z "$n" ] || grep -qxF -- "$n" "$FAKE_LOG.phased" || echo "Inst $n [9.9.9-0fake1] (9.9.9-0fake2 Fake:1/fakecode-updates [amd64])"
+    done < "$FAKE_LOG.upg"
+    exit 0
+fi
 echo "apt-get $* | root=${FAKE_AS_ROOT:-} NR=${NEEDRESTART_MODE:-} FE=${DEBIAN_FRONTEND:-}" >> "$FAKE_LOG"
 case "${1:-}" in
     update) [ "${FAKE_APT_FAIL:-}" != update ] || exit 100; exit 0 ;;
@@ -86,6 +97,7 @@ case "${1:-}" in
                     dns) echo "nameserver 100.100.100.100" > "$RESOLV_CONF" ;;
                     down) : > "$FAKE_LOG.tsd-down" ;;
                 esac ;;
+            *" linux-"*) [ "${FAKE_APT_FAIL:-}" != kernel ] || exit 100; : > "$FAKE_LOG.kernel-done" ;;
             *) [ "${FAKE_APT_FAIL:-}" != install ] || exit 100 ;;
         esac
         for n in "${names[@]}"; do
@@ -408,6 +420,90 @@ def test_ADR0053_단계가_실패하면_뒤_단계를_건너뛰고_멈춘_곳과
     assert "주간 유지보수 ✗" in msg and stopped in msg and "에서 멈춤" in msg and "\n\n할 일\n1. " in msg
     _no_versions_or_secrets(maint)
     assert any("끝: 실패" in line for line in maint.syslog())
+
+
+# --------------------------------------------------------------------------- 커널(덧붙임 2026-12-25)
+KERNEL = ("linux-generic", "linux-headers-generic", "linux-image-generic")
+
+
+def _installs(m, word: str) -> list[str]:
+    return [c for c in m.calls() if c.startswith("apt-get install") and word in c]
+
+
+def test_ADR0053_커널은_Docker_뒤_이미지_앞에_따로_올리고_재부팅한다(maint):
+    maint.upgradable("docker-ce", *KERNEL, "libfake-other")
+    result = maint.run(FAKE_SET_REBOOT="1")
+    assert result.returncode == 0, maint.side("") + result.stdout
+    calls = maint.calls()
+    [docker], [kernel] = _installs(maint, "docker-ce"), _installs(maint, "linux-generic")
+    assert kernel.split(" | ")[0].endswith("--force-confold linux-generic linux-image-generic linux-headers-generic"), kernel
+    assert "--only-upgrade" in kernel and "root=1 NR=l FE=noninteractive" in kernel
+    assert calls.index(docker) < calls.index(kernel) < maint.index("compose build") < maint.index("systemctl reboot")
+    (maint.tmp / "reboot-required").unlink()      # 재부팅하면 사라짐(/var/run)
+    after = maint.run("--after-reboot", MAINT_BOOT_EPOCH=str(int(time.time())))
+    assert after.returncode == 0, after.stdout
+    [msg] = maint.messages()
+    assert "✓ 2 패키지: Docker·Git 1개 올림(docker-ce)\n✓ 2 커널: 올림(linux-generic, linux-image-generic, linux-headers-generic)\n✓ 3 이미지" in msg
+    assert "✓ 5 재부팅함" in msg and "남은 보류" in msg and "libfake-other" in msg
+    _no_versions_or_secrets(maint, result.stdout, after.stdout)
+
+
+def test_ADR0053_커널이_단계적_배포로_미뤄지면_이름만_보고하고_올리지_않는다(maint):
+    """이름을 적은 apt-get install은 단계적 배포의 순서를 넘깁니다 — 시뮬레이션이 올리겠다고 한 것만 고릅니다."""
+    maint.upgradable(*KERNEL)
+    Path(f"{maint.log}.phased").write_text("".join(f"{n}\n" for n in KERNEL), encoding="utf-8")
+    result = maint.run()
+    assert result.returncode == 0, maint.side("")
+    assert not _installs(maint, "linux-")
+    [msg] = maint.messages()
+    assert "2 커널" not in msg and "남은 보류" in msg and "linux-generic" in msg
+
+
+def test_ADR0053_올릴_커널을_고르지_못하면_그대로_두고_나머지를_이어_한다(maint):
+    maint.upgradable("docker-ce", *KERNEL)
+    result = maint.run(FAKE_APT_FAIL="simulate")
+    assert result.returncode == 0, maint.side("")
+    assert not _installs(maint, "linux-") and _installs(maint, "docker-ce")
+    [msg] = maint.messages()
+    assert "참고: 2 커널: 올릴 것을 고르지 못해 그대로 둠" in msg and "✓ 끝" in msg
+
+
+@pytest.mark.parametrize("extra", [{"FAKE_APT_FAIL": "kernel"}, {"FAKE_KERNEL_LEAVES_UNFINISHED": "linux-image-6.8.0-fake2-generic"}],
+                         ids=["apt-get이 실패", "부팅 파일을 만들다 멈춤"])
+def test_ADR0053_커널_올림이_덜_끝나면_이미지도_재부팅도_하지_않고_멈춘다(maint, extra):
+    maint.upgradable("docker-ce", *KERNEL)
+    result = maint.run(FAKE_SET_REBOOT="1", FAKE_KSTA="3", **extra)
+    assert result.returncode == 1, result.stdout
+    assert not [c for c in maint.calls() if c.startswith(("compose build", "systemctl reboot"))]
+    assert not (maint.here / "backups/.maintenance-reboot").exists()
+    [msg] = [m for m in maint.messages() if "주간 유지보수" in m]
+    assert "✗ 2 커널: 올림 실패(linux-generic, linux-image-generic, linux-headers-generic) — 재부팅하지 않음" in msg
+    assert "sudo dpkg --configure -a" in msg
+    _no_versions_or_secrets(maint, result.stdout)
+
+
+@pytest.mark.parametrize("left,named", [("linux-image-generic", "linux-image-generic"), ("linux-image-6.8.0-fake2-generic", "linux-image")])
+def test_ADR0053_자동_업데이트가_커널을_덜_끝냈으면_아무것도_올리지_않고_멈춘다(maint, left, named):
+    """부팅 파일은 linux-image-<판>이 만듭니다 — 메타 꾸러미만 보면 멀쩡해 보여, 덜 끝난 커널로 재부팅합니다. 보고에는 판을 적지 않습니다."""
+    maint.upgradable("docker-ce")
+    result = maint.run(FAKE_DPKG_UNFINISHED=left, FAKE_KSTA="3")
+    assert result.returncode == 1, result.stdout
+    assert not [c for c in maint.calls() if c.startswith(("apt-get install", "compose build", "systemctl reboot"))]
+    [msg] = maint.messages()
+    assert f"✗ 2 패키지: 지난 올림이 덜 끝난 꾸러미({named})" in msg and "sudo dpkg --configure -a" in msg
+    _no_versions_or_secrets(maint)
+    [saved] = (maint.here / "backups/maintenance").glob("*.log")
+    assert left == named or left in saved.read_text(encoding="utf-8"), "온전한 이름은 서버의 출력 파일에"
+
+
+def test_ADR0053_미리_보기도_올릴_커널을_보이고_남은_보류에서_뺀다(maint):
+    maint.upgradable(*KERNEL, "libfake-other")
+    before = _snapshot(maint.tmp)
+    out = maint.run("--dry-run").stdout
+    assert _snapshot(maint.tmp) == before and not _installs(maint, "")
+    assert "Docker·Git 보류 없음 · 커널 linux-generic, linux-image-generic, linux-headers-generic" in out
+    assert "남은 보류(올리지 않음): libfake-other" in out
+    assert "커널 고르지 못함" in maint.run("--dry-run", FAKE_APT_FAIL="simulate").stdout
 
 
 # --------------------------------------------------------------------------- Tailscale(결정 2)
