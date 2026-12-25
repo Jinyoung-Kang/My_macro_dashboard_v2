@@ -31,6 +31,7 @@ import com.macrodash.support.Json;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.TransientDataAccessResourceException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -53,6 +54,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -135,11 +137,21 @@ class PacketBuilderTest {
     private LocalDate newsFrom;
     private int newsReads;
     private PacketBuilder builder;
+    /** 심는 읽기 실패 — 참이면 되돌릴 몫({@link ReturnPath})이 읽는 계좌2의 체결 기록이 실패합니다(결정 경로에서 이 읽기를 쓰는 곳은 그 계산뿐). */
+    private final AtomicBoolean failReturnPath = new AtomicBoolean();
 
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
-        store = new FakePaperStore();
+        store = new FakePaperStore() {
+            @Override
+            public List<PaperStore.OrderFill> fillsWithOrders(String code) {
+                if (failReturnPath.get() && PaperBooks.CLAUDE2.equals(code)) {
+                    throw new TransientDataAccessResourceException("시험: 체결 기록 읽기 중 DB 순간 장애");
+                }
+                return super.fillsWithOrders(code);
+            }
+        };
         holdings = new HashMap<>();
         snapshots = new HashMap<>();
         fredColumns = new TreeMap<>();
@@ -1723,6 +1735,190 @@ class PacketBuilderTest {
         assertThat(section.get("stops")).hasSize(ReturnPath.MAX_ROWS);
         assertThat(section.get("stopCount").asInt()).isEqualTo(20);
         assertThat(PacketBuilder.estimateTokens(MAPPER.writeValueAsString(section))).isLessThanOrEqualTo(PacketBuilder.RETURN_PATH_TOKENS);
+    }
+
+    /** 이어받기 판(ft3) 미국 결정 응답 — 계획 글자와 조건 하나는 다음 결정의 10b_carried·그 세션 장중 판단의 3c_carried가 읽는 칸. {@code more}는 더할 칸. */
+    private static String carriedDecision(String plan, String more, String... orders) {
+        return "{\"schemaVersion\":2,\"stance\":\"NEUTRAL\",\"targetEquityExposurePct\":30,\"desiredEquityExposurePct\":60,\"exposurePlan\":\"" + plan
+                + "\",\"exposureRationale\":\"r\",\"summary\":\"미국 판단 요약\",\"orders\":[" + String.join(",", orders) + "],\"noTradeReason\":"
+                + (orders.length == 0 ? "\"관망\"" : "null") + "," + more + "\"conditions\":[{\"metric\":\"us10y\",\"op\":\"BELOW\",\"level\":4.75,"
+                + "\"then\":\"비중 확대 검토\",\"ticker\":\"\"}],\"confidence\":0.5}";
+    }
+
+    /** 관측치 저장본에 다음 거래일 봉을 하나씩 더함(종목마다 마지막 종가 + 0.01 — {@link #price}와 같은 걸음). */
+    private void nextBars(LocalDate day, Instant collectedAt) {
+        JsonNode payload = snapshots.get(Datasets.SNAP_PAPER_QUOTES).payload().deepCopy();
+        for (JsonNode ticker : payload.get("tickers")) {
+            ArrayNode close = (ArrayNode) ticker.get("close");
+            ((ArrayNode) ticker.get("dates")).add(day.toString());
+            close.add(close.get(close.size() - 1).asDouble() + 0.01);
+        }
+        snapshot(Datasets.SNAP_PAPER_QUOTES, payload, collectedAt);
+    }
+
+    /**
+     * 한 장면의 결과 — 부른 순서대로 월요일 결정 둘(계좌1·계좌2), 계좌2의 화요일 10:30 ET 장중 판단, 화요일 결정 둘. {@code sent}는 요청마다 AI에 넘긴 것 전부
+     * (모델·시스템 프롬프트·패킷·스키마·effort·한도·캐시를 나눈 자리)를 적은 글자, {@code orders}는 끝났을 때의 주문 전부.
+     */
+    private record UsReturnRun(List<String> sent, Decision first1, Decision first2, Decision intraday, Decision second1, Decision second2,
+                               List<Order> orders) {
+    }
+
+    /**
+     * 진짜 패킷 조립기와 결정 서비스로 이틀을 처음부터 돌립니다(AI만 가짜) — 자유 시점 판과 이어받기를 켠 두 계좌, 계좌2에 스탑 체결 하나(10-21)와 그 앞
+     * 거래일의 순자산 줄. 결정 작업이 부르는 차례(시장 입력을 한 번 읽어 계좌1 → 계좌2) 그대로이고, 그 스위치 값만 다른 두 장면의 요청을 글자로 견줍니다.
+     */
+    private UsReturnRun usReturnRun(String mode) {
+        setUp();
+        activeClaude();
+        activeClaude2();
+        ReturnPathTest.nav(store, PaperBooks.CLAUDE2, LocalDate.of(2026, 10, 20), 100_000);
+        ReturnPathTest.stop(store, PaperBooks.CLAUDE2, "GGG", LocalDate.of(2026, 10, 21), 8_000);
+        ObjectNode body = (ObjectNode) store.settings.body();
+        body.put("continuity", true);
+        ((ObjectNode) body.get("claude")).put("freeTiming", true);
+        ((ObjectNode) body.get("claude2")).put("enabled", true).put("freeTiming", true).put("returnPath", mode);
+
+        KrFixtures.MovableClock clock = new KrFixtures.MovableClock(NOW.instant());
+        KrClaudeFixtures.FakeAi fake = new KrClaudeFixtures.FakeAi();
+        PaperMarketData marketData = new PaperMarketData(reader, repository);
+        PaperSettingsService settings = PaperFixtures.settings(store);
+        PaperLedgerService ledger = new PaperLedgerService(store, marketData, MAPPER);
+        PacketBuilder packets = newBuilder(clock);
+        PaperApiCalls calls = new PaperApiCalls(store, settings);
+        ClaudeBookService service = new ClaudeBookService(store, reader, marketData, mock(PaperSelectionService.class), ledger,
+                new PaperAdminService(store, marketData, reader, settings, ledger, PaperFixtures.config(), MAPPER, clock), packets,
+                new FrameworkService(store, fake.ai, settings, calls, MAPPER, 30, clock), calls, fake.ai, settings, PaperFixtures.config(),
+                MAPPER, 30, clock);
+
+        // 월요일 마감 뒤(19:00 ET) — 계좌2는 13:30 매수 하나와 다음 날 10:30 장중 판단 예약.
+        usDecisions(service, clock, MON, Instant.parse("2026-10-26T23:00:00Z"), fake,
+                carriedDecision("계좌1은 그대로 둔다", ""),
+                carriedDecision("두 번에 나눠 되돌린다", "\"checkpoints\":[{\"at\":\"10:30\",\"feed\":\"HOURLY\",\"watch\":[\"AAA\"],\"question\":\"갭이 유지되나\"}],",
+                        "{\"ticker\":\"AAA\",\"side\":\"BUY\",\"targetWeightPct\":5,\"sellFraction\":null,\"timing\":\"AT_MINUTE\",\"atLocal\":\"13:30\","
+                                + "\"executionNote\":\"개장 변동을 피함\",\"thesis\":\"AAA 논거\",\"labels\":[\"사실\"],\"invalidation\":\"200일선 이탈\"}"));
+
+        // 화요일 10:33 ET — 계좌2의 월요일 결정(센 값이 남은 행)이 근거인 장중 판단.
+        nextBars(TUE, Instant.parse("2026-10-27T14:31:00Z"));
+        clock.set(Instant.parse("2026-10-27T14:33:00Z"));
+        store.dbNow = clock.instant();
+        fake.answer("{\"schemaVersion\":2,\"action\":\"KEEP\",\"summary\":\"장중 판단\",\"orders\":[],\"noTradeReason\":\"관망\",\"nextCheckpoint\":null}");
+        new PaperIntradayJob(store, reader, marketData, packets, service, ledger, PaperFixtures.config(), MAPPER, clock).run();
+
+        snapshot(Datasets.SNAP_PAPER_QUOTES, snapshots.get(Datasets.SNAP_PAPER_QUOTES).payload(), Instant.parse("2026-10-27T20:30:00Z"));
+        usDecisions(service, clock, TUE, Instant.parse("2026-10-27T23:00:00Z"), fake, carriedDecision("계좌1은 그대로 둔다", ""),
+                carriedDecision("하루 더 본다", ""));
+
+        assertThat(fake.requests).as("월요일 둘 + 장중 판단 하나 + 화요일 둘").hasSize(5);
+        List<String> sent = new ArrayList<>();
+        for (int i = 0; i < fake.requests.size(); i++) {
+            sent.add(MAPPER.writeValueAsString(fake.requests.get(i)) + " split=" + fake.splits.get(i) + " limit=" + fake.limits.get(i));
+        }
+        return new UsReturnRun(sent, usDecision(PaperBooks.CLAUDE, MON, RuleBookService.SCHEDULED),
+                usDecision(PaperBooks.CLAUDE2, MON, RuleBookService.SCHEDULED), usDecision(PaperBooks.CLAUDE2, MON, RuleBookService.INTRADAY_1),
+                usDecision(PaperBooks.CLAUDE, TUE, RuleBookService.SCHEDULED), usDecision(PaperBooks.CLAUDE2, TUE, RuleBookService.SCHEDULED),
+                List.copyOf(store.orders.values()));
+    }
+
+    private void usDecisions(ClaudeBookService service, KrFixtures.MovableClock clock, LocalDate asOf, Instant at, KrClaudeFixtures.FakeAi fake,
+                             String answer1, String answer2) {
+        clock.set(at);
+        store.dbNow = at;
+        fake.answer(answer1).answer(answer2);
+        MarketRun run = MarketRun.of(UsPaperMarket.INSTANCE, store);
+        PacketBuilder.MarketInputs inputs = service.usMarketInputs(run, asOf);
+        Decision book1 = service.decideWith(run, asOf, RuleBookService.SCHEDULED, true, inputs);
+        service.decideClaude2(run, asOf, RuleBookService.SCHEDULED, true, inputs, book1, true);
+    }
+
+    private Decision usDecision(String book, LocalDate asOf, String kind) {
+        Decision d = store.decisionFor(book, asOf, kind).orElseThrow();
+        assertThat(d.error()).as(book + " " + asOf + " " + kind).isNull();
+        return d;
+    }
+
+    /** 결정 기록에서 센 값의 칸만 뺀 응답. */
+    private static JsonNode withoutReturnPath(Decision decision) {
+        ObjectNode copy = (ObjectNode) decision.response().deepCopy();
+        copy.remove(ReturnPath.KEY);
+        return copy;
+    }
+
+    @Test
+    @DisplayName("손절 뒤 다시 들어오는 길 SHADOW(미국, 조립기와 결정 서비스를 이어서) — 두 계좌의 정기 결정과 계좌2의 다음 날 장중 판단, 다음 거래일 두 계좌의 결정까지 "
+            + "보내는 글이 OFF와 글자까지 같다: 센 값은 계좌2의 정기 결정 기록에만 남고 다음 입력으로 넘어가지 않는다")
+    void returnPathShadowNeverReachesLaterRequests() {
+        UsReturnRun off = usReturnRun("OFF");
+        UsReturnRun shadow = usReturnRun("SHADOW");
+
+        assertThat(shadow.sent()).isEqualTo(off.sent());
+        assertThat(shadow.sent()).allSatisfy(text -> assertThat(text).doesNotContain(ReturnPath.SECTION).doesNotContain(ReturnPath.KEY)
+                .doesNotContain(ReturnPath.REASON_KEY).doesNotContain("returnNowPct"));
+        for (int i : new int[] {2, 4}) {
+            assertThat(shadow.sent().get(i)).as("센 값이 남은 결정을 실제로 이어받은 글(장중 판단·다음 거래일 계좌2): " + i).contains("두 번에 나눠 되돌린다");
+        }
+
+        for (Decision d : List.of(off.first1(), off.first2(), off.intraday(), off.second1(), off.second2(), shadow.first1(), shadow.intraday(),
+                shadow.second1())) {
+            assertThat(d.response().has(ReturnPath.KEY)).as(d.bookCode() + " " + d.asOfTradingDate() + " " + d.kind()).isFalse();
+        }
+        JsonNode counted = shadow.first2().response().get(ReturnPath.KEY);
+        assertThat(counted.get("mode").asString()).isEqualTo("SHADOW");
+        assertThat(counted.has("failed")).isFalse();
+        assertThat(counted.get("asOf").asString()).isEqualTo(MON.toString());
+        assertThat(counted.get("riskPct").asDouble()).isEqualTo(25.18);           // (200 × 100.5 + 100 × 51) ÷ 100,095
+        assertThat(counted.get("waitingPct").asDouble()).as("8,000 ÷ 100,000").isEqualTo(8);
+        assertThat(counted.get("returnNowPct").asDouble()).as("80 − 25.18 − 8").isEqualTo(46.82);
+        JsonNode next = shadow.second2().response().get(ReturnPath.KEY);
+        assertThat(next.get("mode").asString()).isEqualTo("SHADOW");
+        assertThat(next.get("asOf").asString()).isEqualTo(TUE.toString());
+        assertThat(next.get("stops").get(0).get("elapsedTradingDays").asInt()).as("10-21 스탑에서 하루 더 지남")
+                .isEqualTo(counted.get("stops").get(0).get("elapsedTradingDays").asInt() + 1);
+
+        assertSameDecisions(shadow, off);
+    }
+
+    @Test
+    @DisplayName("되돌릴 몫을 세다 실패해도(계좌2 체결 기록 읽기 장애) 미국 SHADOW 결정의 상태·주문·보내는 글은 OFF와 같고, 기록에는 mode와 failed만 남는다")
+    void returnPathFailureKeepsTheUsDecisions() {
+        UsReturnRun off = usReturnRun("OFF");
+        failReturnPath.set(true);
+        UsReturnRun offBroken;
+        UsReturnRun broken;
+        try {
+            offBroken = usReturnRun("OFF");
+            broken = usReturnRun("SHADOW");
+        } finally {
+            failReturnPath.set(false);
+        }
+
+        assertThat(offBroken).as("결정 경로의 다른 곳은 그 읽기를 쓰지 않음").isEqualTo(off);
+        assertThat(broken.sent()).isEqualTo(off.sent());
+        assertSameDecisions(broken, off);
+        for (Decision d : List.of(broken.first2(), broken.second2())) {
+            JsonNode record = d.response().get(ReturnPath.KEY);
+            assertThat(new ArrayList<>(record.propertyNames())).containsExactly("mode", "failed");
+            assertThat(record.get("mode").asString()).isEqualTo("SHADOW");
+            assertThat(record.get("failed").asString()).contains("체결 기록 읽기 중 DB 순간 장애");
+        }
+    }
+
+    /** 센 값의 칸을 빼면 다섯 결정(상태·보낸 패킷·응답 기록)과 주문이 같음 — 월요일 계좌2는 주문을 낸 결정. */
+    private static void assertSameDecisions(UsReturnRun run, UsReturnRun off) {
+        List<Decision> mine = List.of(run.first1(), run.first2(), run.intraday(), run.second1(), run.second2());
+        List<Decision> others = List.of(off.first1(), off.first2(), off.intraday(), off.second1(), off.second2());
+        for (int i = 0; i < mine.size(); i++) {
+            Decision d = mine.get(i);
+            String name = d.bookCode() + " " + d.asOfTradingDate() + " " + d.kind();
+            assertThat(d.status()).as(name).isEqualTo(others.get(i).status());
+            assertThat(d.packetText()).as(name).isEqualTo(others.get(i).packetText());
+            assertThat(d.packetHash()).as(name).isEqualTo(others.get(i).packetHash());
+            assertThat(withoutReturnPath(d)).as(name).isEqualTo(others.get(i).response());
+        }
+        assertThat(run.first2().status()).isEqualTo("OK");
+        assertThat(run.orders()).isEqualTo(off.orders());
+        assertThat(run.orders()).filteredOn(o -> Long.valueOf(run.first2().id()).equals(o.decisionId())).singleElement()
+                .satisfies(o -> assertThat(o.status()).as("통과해 걸렸다가 화요일 결정이 대신함").isEqualTo(PaperBooks.ORDER_CANCELLED));
     }
 
     @Test
