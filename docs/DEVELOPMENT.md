@@ -773,7 +773,7 @@ docker compose exec -T collector python -c 'import json,os,urllib.request as u; 
 journalctl -t my-macro-backup --since yesterday       # 결과(실패는 err)
 ```
 
-올라가는 곳은 백업 버킷의 `db/vultr/`(60일 만료는 `db/` 접두어의 수명주기 — 2026-11-03에 버킷 전체에서 좁힘, `archive/`는 만료 없음)입니다. 서버의 IAM 사용자는 `db/vultr/`에만 쓰고 `db/`는 읽기만 합니다.
+올라가는 곳은 백업 버킷의 `db/vultr/`(60일 만료는 `db/` 접두어의 수명주기 — 2026-11-03에 버킷 전체에서 좁힘, `archive/`는 만료 없음)입니다. 만료된 덤프는 옛 판으로 30일 더 남았다가 지워집니다(2026-12-25). 서버의 IAM 사용자는 `db/vultr/`에만 쓰고 `db/`는 읽기만 합니다.
 
 - 실패하면(QA-199) syslog err와 함께 서버 `.env`의 텔레그램 봇(`TELEGRAM_BOT_TOKEN`·`TELEGRAM_CHAT_ID`, 운영 봇)으로 '[운영 서버] 백업 실패' 글 한 통(사유와 '할 일' — 원인 보기·다시 올리기 명령)을 보냅니다.
   둘 중 하나라도 비면 보내지 않습니다. 토큰은 curl 인자가 아니라 stdin 설정으로 넘깁니다.
