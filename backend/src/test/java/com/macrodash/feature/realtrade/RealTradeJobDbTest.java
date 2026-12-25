@@ -2622,8 +2622,8 @@ class RealTradeJobDbTest {
 
     /** 실제처럼 따라 할 시각이 {@code until}까지인 것만 답하는 모의 주문 목록. */
     private void dueList(DueOrder... orders) {
-        when(paper.dueOrders(anyString(), any(), any())).thenAnswer(inv -> java.util.Arrays.stream(orders)
-                .filter(o -> !o.mirrorAt().isAfter(inv.<Instant>getArgument(2))).toList());
+        org.mockito.Mockito.doAnswer(inv -> java.util.Arrays.stream(orders).filter(o -> !o.mirrorAt().isAfter(inv.<Instant>getArgument(2))).toList())
+                .when(paper).dueOrders(anyString(), any(), any());
     }
 
     /** 마지막 STOP_SELL 이벤트의 뿌리 번호. */
@@ -2695,7 +2695,7 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @DisplayName("QA-1158: 종가 스탑이 남은 날 — 그 스탑을 낼 때 읽은 보유로 바로 알리고, 조회가 이어서 실패하면 종가 창이 끝난 15:28 뒤 한 번 읽어 둘을 함께 놓침으로 알림")
+    @DisplayName("QA-1158: 종가 스탑이 남은 날 조회가 이어서 실패하면 종가 창이 끝난 15:28 뒤 한 번 읽어 둘을 함께 놓침으로 알림")
     void qa1158WaitsForTheCloseStop() {
         heldStopDay();
         preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
@@ -2717,6 +2717,84 @@ class RealTradeJobDbTest {
         assertThat(judged.get()).isEqualTo(1);
         assertStopTotals(0, 0, 2, 0);
         assertThat(lastStopRoots()).isEqualTo("[901,902]");
+    }
+
+    /** A의 스탑(15:16)은 앱의 매도 때문에 주문 없이 닫히고 B를 팔 종가 주문이 남은 날 — 종가 창 앞(15:19:10·15:20:10)에서는 읽지 않고, 그 주문을 내는 주기에 놓침 1. */
+    private void closeOrderAfterTheMissedStop(DueOrder close, int sentStops) {
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T15:16")), close);
+        openAtToss(appSellOfA());
+        run("15:16:10");
+        AtomicInteger judged = judgingReads(heldNow());
+        run("15:19:10");
+        run("15:20:10");
+        assertStopTotals(0, 0, 0, 0);
+        run("15:20:40");
+
+        assertOrdersUnchanged("SELL " + B + " DAY 50");
+        assertThat(judged.get()).as("알림용으로 따로 읽은 수").isZero();
+        assertStopTotals(sentStops, 0, 1, 0);
+        assertThat(lastStopRoots()).isEqualTo("[901]");
+    }
+
+    @Test
+    @DisplayName("QA-1158: 종가 스탑이 남은 날 — 종가 창이 열릴 때까지 따로 읽지 않고, 그 스탑을 내려고 읽은 보유로 바로 놓침 1")
+    void qa1158JudgesWhenTheCloseStopIsSent() {
+        closeOrderAfterTheMissedStop(stopDue(902, B, "NEXT_CLOSE", kst("2026-11-06T15:20")), 1);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 스탑이 아닌 종가 매도가 남은 날도 같음 — 종가 창이 열릴 때까지 따로 읽지 않고, 그 주문을 내려고 읽은 보유로 바로 놓침 1")
+    void qa1158JudgesWhenAnOrdinaryCloseOrderIsSent() {
+        soldOut(902, B);
+        closeOrderAfterTheMissedStop(new DueOrder(902, 902, B, "SELL", "NEXT_CLOSE", "CLAUDE", kst("2026-11-06T15:20"), kst("2026-11-06T15:20"),
+                true, 10.0, null, null), 0);
+    }
+
+    /** 그 장중·종가 주문 뒤 비중이 0(전량 매도). */
+    private void soldOut(long id, String ticker) {
+        when(paper.weightAfter(eq(BOOK), eq(id), any())).thenReturn(Optional.of(new WeightAfter(id, ticker, "SELL", 0.0, 1e7, true,
+                List.of(id), List.of())));
+    }
+
+    @Test
+    @DisplayName("QA-1158: 2분 뒤에 낼 장중 매수도 기다림 — 따로 읽지 않고, 그 매수를 내려고 읽은 보유로 바로 놓침 1")
+    void qa1158WaitsForABuyNotYetDue() {
+        heldStopDay();
+        preflight("5000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")), dueFor(902, 902, B, "BUY", kst("2026-11-06T11:05")));
+        when(paper.weightAfter(eq(BOOK), eq(902L), any())).thenReturn(Optional.of(new WeightAfter(902, B, "BUY", 10.0, 1e7, true,
+                List.of(902L), List.of())));
+        openAtToss(appSellOfA());
+        run("11:00:10");
+        AtomicInteger judged = judgingReads(heldNow());
+        run("11:03:10");
+        run("11:04:50");
+        assertStopTotals(0, 0, 0, 0);
+        run("11:05:10");
+
+        assertOrdersUnchanged("BUY " + B + " DAY 50");
+        assertThat(judged.get()).as("알림용으로 따로 읽은 수").isZero();
+        assertStopTotals(0, 0, 1, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 다시 낸 모의 주문(같은 뿌리)을 이미 닫았으면 그 창이 열려 있어도 기다리지 않음 — 주문 번호가 아니라 뿌리로 봄")
+    void qa1158DoesNotWaitForAReissuedOrderAlreadyClosed() {
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")), dueFor(905, 902, B, "SELL", kst("2026-11-06T11:02")));
+        soldOut(905, B);
+        openAtToss(appSellOfA());
+        run("11:00:10");
+        run("11:02:10");   // B는 보유가 없어 주문 없이 닫힘(뿌리 902)
+        AtomicInteger judged = judgingReads(heldNow());
+        run("11:03:10");
+
+        assertOrdersUnchanged();
+        assertThat(judged.get()).isEqualTo(1);
+        assertStopTotals(0, 0, 1, 0);
     }
 
     @Test
@@ -2813,13 +2891,39 @@ class RealTradeJobDbTest {
         assertThat(sentSummaries()).as("A는 한 번만 팖").filteredOn(o -> o.contains(A)).containsExactly("SELL " + A + " DAY 100");
     }
 
-    /** 맞추기 시각이 10:00인 날(QA-377) — 목표는 A 50%(보유 그대로)·B 10%(살 것), A는 앱의 매도가 걸려 있어 스탑이 주문 없이 닫힘. */
-    private void lateSyncDay(String stopAt) {
+    @Test
+    @DisplayName("QA-1158: 시가 맞추기 날의 마무리(09:30까지)가 남았는데 그 사전 조회가 이어서 실패하면 알림용으로 따로 읽지 않음 — 마무리 창이 끝나면 한 번 읽어 놓침 1")
+    void qa1158WaitsForTheFollowupOfAnOpeningSync() {
+        followupBatchStillRunning();
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T09:10")));
+        openAtToss(appSellOfA());
+        run("09:10:10");
+        Reply<Preflight> held = heldNow();
+        when(client.preflight(any(), any())).thenReturn(Reply.failed("collector-timeout"));
+        AtomicInteger judged = judgingReads(held);
+        run("09:13:10");   // 스탑 창이 끝남
+        run("09:29:50");
+        int whileOpen = judged.get();
+        run("09:30:10");
+
+        assertOrdersUnchanged();
+        assertThat(whileOpen).as("마무리 창이 열려 있는 동안 읽은 수").isZero();
+        assertThat(judged.get()).isEqualTo(1);
+        assertStopTotals(0, 0, 1, 0);
+    }
+
+    /** 맞추기 시각이 10:00인 날(QA-377)의 켜진 상태와 묶음 목표. */
+    private void syncAtTen(Map<String, Double> weights) {
         RealTradeFixtures.live(store, true, d("10000000"));
         Instant syncAt = kst("2026-11-06T10:00");
         when(paper.dailySyncAt(BOOK, SESSION)).thenReturn(Optional.of(syncAt));
-        when(paper.targetsAt(BOOK, SESSION, syncAt)).thenReturn(Optional.of(new OpenTargets(BOOK, SESSION, Map.of(A, 50.0, B, 10.0), Map.of(), 1e7, 0,
+        when(paper.targetsAt(BOOK, SESSION, syncAt)).thenReturn(Optional.of(new OpenTargets(BOOK, SESSION, weights, Map.of(), 1e7, 0,
                 List.of(), List.of(), List.of())));
+    }
+
+    /** 맞추기 시각이 10:00인 날(QA-377) — 목표는 A 50%(보유 그대로)·B 10%(살 것), A는 앱의 매도가 걸려 있어 스탑이 주문 없이 닫힘. */
+    private void lateSyncDay(String stopAt) {
+        syncAtTen(Map.of(A, 50.0, B, 10.0));
         preflight("5000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
         dueList(stopDue(901, A, "MARKET", kst("2026-11-06T" + stopAt)));
         openAtToss(appSellOfA());
@@ -2881,6 +2985,52 @@ class RealTradeJobDbTest {
         assertThat(whileResending).isZero();
         assertThat(judged.get()).isEqualTo(1);
         assertUnfilledOnce(901);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 결과를 모르는 다른 종목의 매도를 다시 보내는 7분 동안에도 읽지 않음 — 그 뒤 한 번 읽어 놓침 1·덜 체결 1")
+    void qa1158WaitsForTheResendOfAnotherSymbol() {
+        when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")), stopDue(902, B, "MARKET", kst("2026-11-06T11:00")));
+        openAtToss(appSellOfA());
+        run("11:00:10");   // A는 앱의 매도 때문에 닫고, B는 보낸 결과를 모름
+        AtomicInteger judged = judgingReads(heldNow());
+        run("11:03:10");
+        run("11:04:00");
+        run("11:06:50");
+        int whileResending = judged.get();
+        run("11:07:20");
+
+        assertThat(sentSummaries()).as("같은 키로 다시 보내는 것은 그대로").hasSize(4).allMatch(o -> o.equals("SELL " + B + " DAY 50"));
+        assertThat(whileResending).as("다시 보내는 동안 읽은 수").isZero();
+        assertThat(judged.get()).isEqualTo(1);
+        assertStopTotals(1, 0, 1, 1);
+        assertThat(lastStopRoots()).isEqualTo("[901,902]");
+    }
+
+    @Test
+    @DisplayName("QA-1158: 결과를 모르는 묶음 매수를 다시 보내는 동안에도 읽지 않음(맞추기 창이 끝난 뒤에도) — 그 뒤 한 번 읽어 놓침 1")
+    void qa1158WaitsForTheResendOfTheBatchBuy() {
+        when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
+        RealTradeFixtures.live(store, true, d("10000000"));
+        timedTargets(Map.of(A, 50.0, B, 10.0), List.of(), List.of());
+        preflight("5000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
+        dueList(stopDue(901, A, "MARKET", SYNC_AT));
+        openAtToss(appSellOfA());
+        run("09:10:05");   // 묶음의 B 매수는 결과를 모르고, A의 스탑은 앱의 매도 때문에 주문 없이 닫힘
+        AtomicInteger judged = judgingReads(heldNow());
+        run("09:13:10");
+        run("09:14:00");
+        run("09:16:50");
+        int whileResending = judged.get();
+        run("09:17:10");
+
+        assertThat(sentSummaries()).as("같은 키로 다시 보내는 것은 그대로").hasSize(4).allMatch(o -> o.equals("BUY " + B + " DAY 50"));
+        assertThat(whileResending).as("다시 보내는 동안 읽은 수").isZero();
+        assertThat(judged.get()).isEqualTo(1);
+        assertStopTotals(0, 0, 1, 0);
     }
 
     @Test
@@ -3104,6 +3254,182 @@ class RealTradeJobDbTest {
 
         assertOrdersUnchanged("SELL " + A + " DAY 100");
         assertStopTotals(0, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 같은 종목을 그 주기에 묶음이 팔았으면 판정하지 않음(같은 주기의 다른 스탑을 내려고 읽은 보유에는 아직 있음) — 다 팔렸으면 끝까지 조용함")
+    void qa1158DoesNotJudgeTheSymbolJustSoldByTheBatch() {
+        syncAtTen(Map.of(C, 12.0));   // C는 목표만큼 들고 있고 A는 목표에 없음 — 묶음은 A만 팖
+        preflight("3800000", Map.of(A, new String[]{"100", "50000"}, C, new String[]{"30", "40000"}), Map.of());
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T09:56")), stopDue(902, C, "MARKET", kst("2026-11-06T10:00")));
+        openAtToss(appSellOfA());
+        run("09:56:10");
+        openAtToss();
+        run("09:59:10");
+        run("10:00:05");   // 앱의 매도가 취소돼 묶음이 A를 팔고(T-1), 이어서 C의 스탑을 냄(T-2)
+        when(client.order("T-1")).thenReturn(Reply.of(broker("T-1", A, "SELL", "DAY", "FILLED", "100", "100", clock.now, clock.now)));
+        when(client.order("T-2")).thenReturn(Reply.of(broker("T-2", C, "SELL", "DAY", "FILLED", "30", "30", clock.now, clock.now)));
+        preflight("10000000", Map.of(), Map.of(A, "50000", C, "40000"));
+        run("10:00:40");
+        run("10:03:10");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + A + " DAY 100", "SELL " + C + " DAY 30");
+        assertStopTotals(1, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 같은 종목을 팔 장중 주문이 2분 뒤에 있으면 다른 스탑을 내려고 읽은 보유로도 판정하지 않음 — 그 주문이 다 팔았으면 끝까지 조용함")
+    void qa1158DoesNotJudgeTheSymbolAnOrdinaryOrderWillSell() {
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")), stopDue(902, B, "MARKET", kst("2026-11-06T11:03:05")),
+                dueFor(903, 903, A, "SELL", kst("2026-11-06T11:05")));
+        soldOut(903, A);
+        openAtToss(appSellOfA());
+        run("11:00:10");
+        openAtToss();
+        run("11:03:10");   // B를 팖(T-1) — 그 주문을 내려고 읽은 보유에 A가 있음
+        when(client.order("T-1")).thenReturn(Reply.of(broker("T-1", B, "SELL", "DAY", "FILLED", "50", "50", clock.now, clock.now)));
+        preflight("2000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
+        run("11:05:10");   // 장중 매도가 A를 팖(T-2)
+        tossStopSell("T-2", "FILLED", "100", "100");
+        nothingOfALeft();
+        run("11:05:50");
+        run("11:08:10");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + B + " DAY 50", "SELL " + A + " DAY 100");
+        assertStopTotals(1, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 같은 종목의 둘째 스탑이 낸 매도가 1분 넘게 체결되지 않아도 그 창이 열려 있으면 판정하지 않음 — 다 팔렸으면 끝까지 조용함")
+    void qa1158DoesNotJudgeTheSymbolWhoseSellIsStillOpen() {
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")), stopDue(902, A, "MARKET", kst("2026-11-06T11:03:05")),
+                stopDue(903, B, "MARKET", kst("2026-11-06T11:04:15")));
+        openAtToss(appSellOfA());
+        run("11:00:10");
+        openAtToss();
+        run("11:03:10");   // 앱의 매도가 취소돼 둘째 스탑이 A를 팖(T-1)
+        tossStopSell("T-1", "PENDING", "100", "0");
+        run("11:04:20");   // 70초 뒤 B를 팖(T-2) — 그 주문을 내려고 읽은 보유에 A가 아직 있음
+        tossStopSell("T-1", "FILLED", "100", "100");
+        when(client.order("T-2")).thenReturn(Reply.of(broker("T-2", B, "SELL", "DAY", "FILLED", "50", "50", clock.now, clock.now)));
+        nothingOfALeft();
+        run("11:05:00");
+        run("11:07:20");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + A + " DAY 100", "SELL " + B + " DAY 50");
+        assertStopTotals(2, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 같은 때 끝난 두 스탑 가운데 방금 판 것은 빼고 판정 — 주문 없이 닫은 A만 놓침 1, 15초 전에 판 B는 다 팔렸으면 끝까지 조용함")
+    void qa1158JudgesOnlyTheStopsNotJustSold() {
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")), stopDue(902, B, "MARKET", kst("2026-11-06T11:00")));
+        openAtToss(appSellOfA());
+        run("11:02:55");   // A는 닫고 B를 팖(T-1)
+        AtomicInteger judged = judgingReads(heldNow());
+        run("11:03:10");
+        assertThat(judged.get()).isEqualTo(1);
+        when(client.order("T-1")).thenReturn(Reply.of(broker("T-1", B, "SELL", "DAY", "FILLED", "50", "50", clock.now, clock.now)));
+        preflight("2000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000"));
+        run("11:03:40");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + B + " DAY 50");
+        assertStopTotals(1, 0, 1, 0);
+        assertThat(lastStopRoots()).isEqualTo("[901]");
+    }
+
+    @Test
+    @DisplayName("QA-1158: 15초 전에 낸 장중 매도가 체결로 적혔어도 읽은 보유는 아직 옛 값일 수 있어 판정하지 않음 — 보유가 없어졌으면 끝까지 조용함")
+    void qa1158DoesNotJudgeAFilledSellUntilTheHoldingsCatchUp() {
+        heldStopDay();
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")), dueFor(902, 902, A, "SELL", kst("2026-11-06T11:02:50")));
+        soldOut(902, A);
+        openAtToss(appSellOfA());
+        run("11:00:10");
+        openAtToss();
+        run("11:02:55");   // 앱의 매도가 취소돼 장중 매도가 A를 팖(T-1)
+        tossStopSell("T-1", "FILLED", "100", "100");
+        run("11:03:10");   // 보유는 아직 100주로 보임
+        nothingOfALeft();
+        run("11:03:40");
+        run("11:06:10");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + A + " DAY 100");
+        assertStopTotals(0, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 묶음이 읽은 것보다 예전 판정(QA-321)이 나중에 읽었으면 그것으로 판정 — 그 사이 앱의 매도가 체결됐으면 놓침이 아님")
+    void qa1158JudgesWithTheReadAfterTheBatch() {
+        RealTradeFixtures.live(store, true, d("10000000"));
+        timedTargets(Map.of(A, 50.0, B, 10.0), List.of(), List.of());
+        preflight("5000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000", C, "40000"));
+        dueList(stopDue(901, A, "MARKET", SYNC_AT), stopDue(902, C, "MARKET", kst("2026-11-06T09:10:30")));
+        openAtToss(appSellOfA());
+        restrictions(Set.of(B), null);   // 묶음은 B를 기다려 창이 09:22까지 늘어남
+        run("09:10:05");   // 901은 앱의 매도 때문에 주문 없이 닫힘
+        Reply<Preflight> before = heldNow();
+        preflight("10000000", Map.of(), Map.of(A, "50000", B, "20000", C, "40000"));
+        Reply<Preflight> after = heldNow();
+        when(client.preflight(any(), any())).thenReturn(Reply.failed("collector-timeout"));   // 902(보유 없는 C)는 닫지 못한 채 창이 끝남
+        judgingRead(inv -> inv.<java.util.Collection<String>>getArgument(0).contains(C) ? after : before);
+        run("09:12:50");
+        run("09:13:40");   // 묶음이 읽을 때는 A가 있었고, 이어서 902를 보려고 읽을 때는 앱의 매도가 체결됨
+        run("09:22:10");
+        run("15:19:40");
+
+        assertOrdersUnchanged();
+        assertStopTotals(0, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 다른 스탑의 예전 판정(QA-321)이 이미 보유를 읽었으면 낼 주문이 남았어도 그것으로 판정 — 먼저 닫힌 스탑은 바로 놓침 1")
+    void qa1158JudgesWithTheReadOfTheRestartJudgement() {
+        heldStopDay();
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T10:59")), stopDue(902, B, "MARKET", kst("2026-11-06T11:00")),
+                dueFor(903, 903, C, "SELL", kst("2026-11-06T11:05")));
+        openAtToss(appSellOfA());
+        run("10:59:10");   // 901은 앱의 매도 때문에 주문 없이 닫힘
+        when(client.preflight(any(), any())).thenReturn(Reply.failed("collector-timeout"));
+        run("11:00:10");
+        run("11:02:50");   // 902(보유 없는 B)는 조회가 이어서 실패해 닫지 못한 채 창이 끝남
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}), Map.of(B, "20000", C, "40000"));
+        run("11:03:10");
+
+        assertOrdersUnchanged();
+        assertStopTotals(0, 0, 1, 0);
+        assertThat(lastStopRoots()).isEqualTo("[901]");
+    }
+
+    @Test
+    @DisplayName("QA-1158: 알림용 읽기가 실패한 뒤 30초를 기다리는 것은 따로 읽을 때만 — 10초 뒤 다른 스탑을 내려고 읽은 보유가 있으면 바로 놓침 1")
+    void qa1158FailedReadDoesNotDelayTheNextOrdersRead() {
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")));
+        openAtToss(appSellOfA());
+        run("11:00:10");
+        AtomicInteger judged = judgingReads(Reply.failed("collector-timeout"));
+        run("11:03:10");
+        assertThat(judged.get()).isEqualTo(1);
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")), stopDue(902, B, "MARKET", kst("2026-11-06T11:03:15")));   // 그사이 새로 생김
+        run("11:03:20");
+
+        assertOrdersUnchanged("SELL " + B + " DAY 50");
+        assertThat(judged.get()).as("알림용으로 따로 읽은 수").isEqualTo(1);
+        assertStopTotals(1, 0, 1, 0);
+        assertThat(lastStopRoots()).isEqualTo("[901]");
     }
 
     @Test
