@@ -10,6 +10,7 @@ import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.NavRow;
 import com.macrodash.store.Snapshot;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
@@ -339,5 +340,54 @@ class PaperBriefingJobTest {
         assertThat(run(KrPaperMarket.INSTANCE, KR_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
         assertThat(sent).hasSize(1);
         return sent.get(0);
+    }
+
+    /** 그 세션을 목표로 한 정기 결정 한 건(기준 거래일 {@code asOf}) — 응답에 조건 하나, 패킷은 결정 때 값이 든 섹션 하나. */
+    private void decisionLeaving(String code, LocalDate asOf, String metric, double level, ObjectNode packet) {
+        ObjectNode response = MAPPER.createObjectNode().put("schemaVersion", 3);
+        response.putArray("conditions").addObject().put("metric", metric).put("op", "ABOVE").put("level", level).put("then", "다시 본다").putNull("ticker");
+        store.insertDecisionIfAbsent(new com.macrodash.store.PaperStore.Decision(0, code, asOf, RuleBookService.SCHEDULED, store.dbNow, "OK",
+                "claude-sonnet-5-6", 22, 40, asOf, 30.0, packet, null, null, response, null, null, List.of(), true, 1000L, 0));
+    }
+
+    private static ObjectNode regime(double hyOas) {
+        ObjectNode packet = MAPPER.createObjectNode();
+        packet.putObject("4_regime").putObject("inputs").putObject("hyOas").put("value", hyOas).put("asOf", "2026-11-10");
+        return packet;
+    }
+
+    private static ObjectNode foreignNet(double session, double net5, double net20) {
+        ObjectNode packet = MAPPER.createObjectNode();
+        packet.putObject("3_kr_macro").putObject("investorFlows").putArray("rows").addObject().put("market", "KOSPI")
+                .putObject("foreigner").put("sessionNet", session).put("net5", net5).put("net20", net20);
+        return packet;
+    }
+
+    private tools.jackson.databind.JsonNode onlyCondition(String key) {
+        tools.jackson.databind.JsonNode conditions = rows.get(key).facts().get("books").get(0).get("conditions");
+        assertThat(conditions).hasSize(1);
+        return conditions.get(0);
+    }
+
+    @Test
+    @Disabled("QA-1159 — 고치기 전에는 '평가 불가'")
+    @DisplayName("QA-1159 매크로 카드에 없는 하루 한 번 자료(미국 하이일드 스프레드·한국 외국인 순매수)에 걸린 조건도 그 세션 결정 때의 값으로 매긴다 — 결정 패킷은 "
+            + "그 이름으로 조건을 매기는데 브리핑만 날마다 '평가 불가'였음")
+    void conditionsOnDailyDataUseTheDecisionValue() {
+        enable(false);
+        decisionLeaving(PaperBooks.CLAUDE, LocalDate.of(2026, 11, 11), "hyOas", 3.5, regime(2.91));
+        assertThat(run(UsPaperMarket.INSTANCE, US_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+        assertThat(onlyCondition("US " + US_SESSION).get("status").asString()).isEqualTo("미충족");
+        assertThat(onlyCondition("US " + US_SESSION).get("current").asDouble()).isEqualTo(2.91);
+
+        store.books.put(PaperBooks.KR_CLAUDE, new Book(PaperBooks.KR_CLAUDE, PaperBooks.KIND_CLAUDE, "한국 Claude 계좌", 100_000_000,
+                LocalDate.of(2026, 11, 2), PaperBooks.ACTIVE, store.dbNow, Book.MARKET_KR, "KRW"));
+        store.states.put(PaperBooks.KR_CLAUDE, new BookState(PaperBooks.KR_CLAUDE, 100_000_000, 100_000_000, 0, 0, store.dbNow, store.dbNow,
+                LocalDate.of(2026, 12, 1), store.dbNow));
+        enable(true);
+        decisionLeaving(PaperBooks.KR_CLAUDE, LocalDate.of(2026, 12, 1), "kospiForeignNet5", 0, foreignNet(100, 1_234, -5_000));
+        assertThat(run(KrPaperMarket.INSTANCE, KR_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+        assertThat(onlyCondition("KR " + KR_SESSION).get("status").asString()).isEqualTo("충족");
+        assertThat(onlyCondition("KR " + KR_SESSION).get("current").asDouble()).isEqualTo(1_234.0);
     }
 }
