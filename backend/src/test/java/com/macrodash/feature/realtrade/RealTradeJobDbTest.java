@@ -2912,13 +2912,13 @@ class RealTradeJobDbTest {
         assertStopTotals(0, 0, 1, 0);
     }
 
-    /** 맞추기 시각이 10:00인 날(QA-377)의 켜진 상태와 묶음 목표. */
-    private void syncAtTen(Map<String, Double> weights) {
+    /** 맞추기 시각이 10:00인 날(QA-377)의 켜진 상태와 묶음 목표({@code stops}는 묶음이 목표에서 뺀 스탑의 주문 번호). */
+    private void syncAtTen(Map<String, Double> weights, Long... stops) {
         RealTradeFixtures.live(store, true, d("10000000"));
         Instant syncAt = kst("2026-11-06T10:00");
         when(paper.dailySyncAt(BOOK, SESSION)).thenReturn(Optional.of(syncAt));
         when(paper.targetsAt(BOOK, SESSION, syncAt)).thenReturn(Optional.of(new OpenTargets(BOOK, SESSION, weights, Map.of(), 1e7, 0,
-                List.of(), List.of(), List.of())));
+                List.of(), List.of(), List.of(stops))));
     }
 
     /** 맞추기 시각이 10:00인 날(QA-377) — 목표는 A 50%(보유 그대로)·B 10%(살 것), A는 앱의 매도가 걸려 있어 스탑이 주문 없이 닫힘. */
@@ -3259,22 +3259,24 @@ class RealTradeJobDbTest {
     @Test
     @DisplayName("QA-1158: 같은 종목을 그 주기에 묶음이 팔았으면 판정하지 않음(같은 주기의 다른 스탑을 내려고 읽은 보유에는 아직 있음) — 다 팔렸으면 끝까지 조용함")
     void qa1158DoesNotJudgeTheSymbolJustSoldByTheBatch() {
-        syncAtTen(Map.of(C, 12.0));   // C는 목표만큼 들고 있고 A는 목표에 없음 — 묶음은 A만 팖
-        preflight("3800000", Map.of(A, new String[]{"100", "50000"}, C, new String[]{"30", "40000"}), Map.of());
+        syncAtTen(Map.of(B, 10.0), 901L, 902L);   // A와 C는 스탑이 난 종목이라 목표에 없음 — 묶음도 둘을 팔려고 함
+        preflight("3800000", Map.of(A, new String[]{"100", "50000"}, C, new String[]{"30", "40000"}), Map.of(B, "20000"));
         dueList(stopDue(901, A, "MARKET", kst("2026-11-06T09:56")), stopDue(902, C, "MARKET", kst("2026-11-06T10:00")));
+        restrictions(Set.of(C), null);   // 묶음은 VI 중인 C를 건너뛰고, 스탑 매도는 VI를 보지 않아 같은 주기에 C를 팖
         openAtToss(appSellOfA());
         run("09:56:10");
         openAtToss();
         run("09:59:10");
-        run("10:00:05");   // 앱의 매도가 취소돼 묶음이 A를 팔고(T-1), 이어서 C의 스탑을 냄(T-2)
+        run("10:00:05");   // 앱의 매도가 취소돼 묶음이 A를 팔고 B를 사며(T-1·T-2), 이어서 C의 스탑을 냄(T-3) — 그 주문을 내려고 읽은 보유에 A가 아직 있음
         when(client.order("T-1")).thenReturn(Reply.of(broker("T-1", A, "SELL", "DAY", "FILLED", "100", "100", clock.now, clock.now)));
-        when(client.order("T-2")).thenReturn(Reply.of(broker("T-2", C, "SELL", "DAY", "FILLED", "30", "30", clock.now, clock.now)));
-        preflight("10000000", Map.of(), Map.of(A, "50000", C, "40000"));
+        when(client.order("T-2")).thenReturn(Reply.of(broker("T-2", B, "BUY", "DAY", "FILLED", "50", "50", clock.now, clock.now)));
+        when(client.order("T-3")).thenReturn(Reply.of(broker("T-3", C, "SELL", "DAY", "FILLED", "30", "30", clock.now, clock.now)));
+        preflight("9000000", Map.of(B, new String[]{"50", "20000"}), Map.of(A, "50000", C, "40000"));
         run("10:00:40");
         run("10:03:10");
         run("15:19:40");
 
-        assertOrdersUnchanged("SELL " + A + " DAY 100", "SELL " + C + " DAY 30");
+        assertOrdersUnchanged("SELL " + A + " DAY 100", "BUY " + B + " DAY 50", "SELL " + C + " DAY 30");
         assertStopTotals(1, 0, 0, 0);
     }
 
@@ -3391,6 +3393,29 @@ class RealTradeJobDbTest {
 
         assertOrdersUnchanged();
         assertStopTotals(0, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 묶음의 조회는 됐는데 같은 주기의 예전 판정(QA-321)의 조회만 실패했으면 묶음이 읽은 보유로 판정 — 먼저 닫힌 스탑의 놓침을 다음 조회로 미루지 않음")
+    void qa1158JudgesWithTheBatchReadWhenTheNextReadFails() {
+        RealTradeFixtures.live(store, true, d("10000000"));
+        timedTargets(Map.of(B, 10.0, C, 12.0), List.of(), List.of(901L));   // A는 스탑이 난 종목이라 목표에 없고, C는 목표만큼 들고 있음
+        preflight("3800000", Map.of(A, new String[]{"100", "50000"}, C, new String[]{"30", "40000"}), Map.of(B, "20000"));
+        dueList(stopDue(901, A, "MARKET", SYNC_AT), stopDue(902, C, "MARKET", kst("2026-11-06T09:11")));
+        openAtToss(appSellOfA());
+        restrictions(Set.of(B), null);   // 묶음은 B를 기다려 창이 09:22까지 늘어남
+        run("09:10:05");   // 901은 앱의 매도 때문에 주문 없이 닫힘
+        Reply<Preflight> held = heldNow();
+        when(client.preflight(any(), any())).thenReturn(Reply.failed("collector-timeout"));   // 902는 조회가 이어서 실패해 팔지 못한 채 창이 끝남
+        run("09:11:10");
+        run("09:13:30");
+        assertStopTotals(0, 0, 0, 0);
+        judgingRead(inv -> inv.<java.util.Collection<String>>getArgument(0).contains(B) ? held : Reply.failed("collector-timeout"));
+        run("09:14:05");   // B까지 묻는 묶음의 조회는 되고, 이어서 902를 보려고 스탑 종목만 묻는 조회는 실패함
+
+        assertOrdersUnchanged();
+        assertStopTotals(0, 0, 2, 0);
+        assertThat(lastStopRoots()).isEqualTo("[901,902]");
     }
 
     @Test
