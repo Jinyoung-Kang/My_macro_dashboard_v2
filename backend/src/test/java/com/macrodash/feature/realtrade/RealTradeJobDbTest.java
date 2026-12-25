@@ -2152,13 +2152,14 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @DisplayName("QA-1153: 매도 전송의 결과를 모르는 채 창이 끝나고 보유가 남으면 '덜 체결 1' — '보냄 1'만 남던 날")
+    @DisplayName("QA-1153: 매도 전송의 결과를 모르는 채 창이 끝나고 보유가 남으면 같은 키로 다시 보내는 7분 뒤 '덜 체결 1' — '보냄 1'만 남던 날")
     void qa1153StopSellOutcomeUnknown() {
         when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
         heldStopDay();
         run("11:00:10");
         run("11:03:10");
-        run("11:03:20");
+        run("11:07:20");
+        run("11:07:30");
 
         assertThat(sentSummaries()).as("같은 키로 다시 보내는 것은 그대로").allMatch(o -> o.equals("SELL " + A + " DAY 100"));
         assertThat(store.ordersForRoot("KR", 901L)).as("행은 하나").hasSize(1);
@@ -2482,69 +2483,57 @@ class RealTradeJobDbTest {
         org.mockito.Mockito.doAnswer(answer).when(client).preflight(any(), org.mockito.ArgumentMatchers.argThat(sell -> sell != null && sell.isEmpty()));
     }
 
-    private void assertOtherStopWentOutFirst(List<String> calls) {
-        assertOrdersUnchanged("SELL " + B + " DAY 50");
-        assertThat(store.ordersForRoot("KR", 902L)).singleElement().satisfies(r -> assertThat(r.firstSentAt()).as("B를 보낸 시각은 그대로")
-                .isEqualTo(kst("2026-11-06T11:03:10")));
-        assertThat(calls).as("B를 보낸 뒤에 A의 보유를 읽음").startsWith("order", "judge");
-    }
-
-    private List<String> recordCalls() {
-        List<String> calls = new ArrayList<>();
-        when(client.placeOrder(anyString())).thenAnswer(inv -> {
-            calls.add("order");
-            return new OrderResult(Outcome.ACCEPTED, "T-" + orderIds.incrementAndGet(), null, 200);
-        });
-        return calls;
-    }
-
     @Test
-    @DisplayName("QA-1148: 판정용 읽기가 40초 걸려도 같은 주기의 다른 스탑은 제때 나감(먼저 보낸 뒤 읽음) — STOP_SELL 한 번에 보냄 1·놓침 1")
+    @DisplayName("QA-1148: 판정용 읽기가 40초 걸리는 동안 새로 생긴 다른 스탑도 그 창 안에서 나감 — 읽기는 낼 주문이 없을 때 한 번뿐")
     void qa1148SlowReadDoesNotDelayOtherStops() {
-        anotherStopInTheJudgingCycle();
-        List<String> calls = recordCalls();
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
+        openAtToss(appSellOfA());
+        run("11:00:10");
         Reply<Preflight> held = client.preflight(Set.of(), Set.of(A));
+        AtomicInteger judged = new AtomicInteger();
         judgingRead(inv -> {
-            calls.add("judge");
+            judged.incrementAndGet();
             clock.set(clock.now.plusSeconds(40));
+            when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(stopDue(901, A, "MARKET", kst("2026-11-06T11:00")),
+                    stopDue(902, B, "MARKET", kst("2026-11-06T11:03:30"))));
             return held;
         });
         run("11:03:10");
+        run("11:04:00");
 
-        assertOtherStopWentOutFirst(calls);
-        assertThat(events("STOP_SELL")).singleElement().satisfies(e -> {
-            assertThat(e.detail().path("sent").asInt()).isEqualTo(1);
-            assertThat(e.detail().path("missed").asInt()).isEqualTo(1);
-            assertThat(e.detail().path("roots").toString()).isEqualTo("[901]");
-        });
+        assertOrdersUnchanged("SELL " + B + " DAY 50");
+        assertThat(store.ordersForRoot("KR", 902L)).singleElement().satisfies(r -> assertThat(r.firstSentAt()).as("읽기가 끝난 다음 주기에 보냄")
+                .isEqualTo(kst("2026-11-06T11:04:00")));
+        assertThat(judged.get()).isEqualTo(1);
+        assertStopTotals(1, 0, 1, 0);
     }
 
     @Test
-    @DisplayName("QA-1148: 판정용 읽기가 예외로 끝나도 같은 주기의 다른 스탑과 그 '보냄' 알림은 그대로 — 30초는 읽기가 끝난 때부터 재고, 그 뒤 놓침 1")
-    void qa1148FailedReadDoesNotStopOtherStops() {
-        anotherStopInTheJudgingCycle();
-        List<String> calls = recordCalls();
+    @DisplayName("QA-1148: 판정용 읽기가 예외로 끝난 주기에는 세지 않음 — 30초는 읽기가 끝난 때부터 재고, 그 뒤 놓침 1")
+    void qa1148FailedReadIsRetriedThirtySecondsAfterItEnded() {
+        heldStopDay();
+        openAtToss(appSellOfA());
+        run("11:00:10");
         Reply<Preflight> held = client.preflight(Set.of(), Set.of(A));
         judgingRead(inv -> {
-            calls.add("judge");
             clock.set(clock.now.plusSeconds(40));
             throw new IllegalStateException("합성 오류");
         });
         run("11:03:10");
-        List<Integer> failedCycle = List.of(stopTotal("sent"), stopTotal("missed"));
+        int failedCycle = events("STOP_SELL").size();
 
         judgingRead(inv -> held);
         long before = preflightReads();
-        when(paper.dueOrders(anyString(), any(), any())).thenReturn(List.of(stopDue(901, A, "MARKET", kst("2026-11-06T11:00"))));
         run("11:04:10");
         long early = preflightReads() - before;
         run("11:04:20");
 
-        assertOtherStopWentOutFirst(calls);
-        assertThat(failedCycle).as("읽기가 실패한 주기에도 '보냄 1'은 남고 놓침은 세지 않음").containsExactly(1, 0);
+        assertOrdersUnchanged();
+        assertThat(failedCycle).isZero();
         assertThat(early).as("11:03:50에 끝난 읽기부터 30초 전").isZero();
         assertThat(preflightReads()).isEqualTo(before + 1);
-        assertStopTotals(1, 0, 1, 0);
+        assertStopTotals(0, 0, 1, 0);
     }
 
     @Test
@@ -2643,7 +2632,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 같은 주기에 낼 다른 스탑이 있으면 그 주문을 정하려고 읽은 보유로 판정 — 알림용으로 따로 읽지 않고, STOP_SELL 한 번에 보냄 1·놓침 1")
     void qa1158JudgesWithTheHoldingsReadForTheOrder() {
         anotherStopInTheJudgingCycle();
@@ -2661,7 +2649,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 먼저 낸 다른 스탑의 창이 열려 있는 동안(덜 체결이면 시도 2를 냄)에는 읽지 않음 — 그 창이 끝난 주기에 한 번 읽어 놓침 1·덜 체결 1을 함께 알림")
     void qa1158WaitsWhileAnotherStopMayStillBeSent() {
         heldStopDay();
@@ -2688,7 +2675,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 3분 안에 따라 할 스탑이 목록에 있어도 읽지 않음 — 그 스탑을 낼 때 읽은 보유로 놓침 1")
     void qa1158WaitsForTheStopAboutToOpen() {
         heldStopDay();
@@ -2709,7 +2695,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 종가 스탑이 남은 날 — 그 스탑을 낼 때 읽은 보유로 바로 알리고, 조회가 이어서 실패하면 종가 창이 끝난 15:28 뒤 한 번 읽어 둘을 함께 놓침으로 알림")
     void qa1158WaitsForTheCloseStop() {
         heldStopDay();
@@ -2735,7 +2720,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 스탑이 아닌 장중 주문도 그 창(따라 할 시각 + 3분)이 끝날 때까지 기다림")
     void qa1158WaitsForAnOrdinaryOrder() {
         heldStopDay();
@@ -2757,7 +2741,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 묶음이 VI 종목을 기다려 늘어난 맞추기 창(09:22까지)에서는 읽지 않음 — 그 창이 끝나면 놓침 1")
     void qa1158WaitsForTheExtendedSyncWindow() {
         RealTradeFixtures.live(store, true, d("6000000"));
@@ -2797,7 +2780,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 맞추기 시각이 10:00인 날 — 맞추기 창이 3분 안에 열리면 읽지 않음(길면 41초라 묶음의 첫 주문이 늦음), 묶음이 끝난 뒤 놓침 1")
     void qa1158WaitsForTheSyncWindowAboutToOpen() {
         lateSyncDay("09:54");
@@ -2835,7 +2817,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 결과를 모르는 매도를 같은 키로 다시 보내는 7분 동안에는 읽지 않음 — 그 뒤 보유가 남았으면 덜 체결 1")
     void qa1158WaitsForTheResendOfAnUnknownOrder() {
         when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
@@ -2856,7 +2837,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 토스 조회가 모두 27초씩 걸려 실패하는 동안에도 다른 스탑을 팔아 볼 기회는 알림용 읽기가 없을 때와 같음(다섯 번 시작) — 그 창 안에서 알림용으로 읽지 않음")
     void qa1158FailingReadsDoNotTakeTheOtherStopsWindow() {
         anotherStopInTheJudgingCycle();
@@ -2903,7 +2883,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 같은 종목의 다른 스탑을 그 주기에 팔았으면 그 주문을 정하려고 읽은 보유(팔기 전)로는 판정하지 않음 — 다 팔렸으면 끝까지 조용함")
     void qa1158DoesNotJudgeTheSymbolSoldInTheSameCycle() {
         heldStopDay();
@@ -2923,7 +2902,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 주문보다 먼저 읽은 보유(예전 판정 — QA-321)로도 그 주기에 파는 종목은 판정하지 않음 — 다 팔렸으면 끝까지 조용함")
     void qa1158DoesNotJudgeTheSymbolBeingSoldWithAnEarlierRead() {
         heldStopDay();
@@ -2952,7 +2930,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 앞 주기에 낸 같은 종목의 매도가 아직 체결되지 않았으면, 또 다른 스탑을 내려고 읽은 보유로도 판정하지 않음 — 다 팔렸으면 끝까지 조용함")
     void qa1158DoesNotJudgeTheSymbolStillBeingSold() {
         heldStopDay();
@@ -2977,7 +2954,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 같은 종목을 그 주기에 스탑이 아닌 매도로 팔았으면 판정하지 않음(토스의 답이 35초 걸려도 — 읽은 보유는 팔기 전 것) — 다 팔렸으면 끝까지 조용함")
     void qa1158DoesNotJudgeTheSymbolJustSoldByAnOrdinaryOrder() {
         heldStopDay();
@@ -3003,7 +2979,6 @@ class RealTradeJobDbTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("QA-1158 재현 — 다음 커밋에서 고침")
     @DisplayName("QA-1158: 결과를 모르던 매도를 창이 끝난 뒤 다시 보내 토스가 막 받았으면 30초 동안 판정하지 않음 — 그사이 다 팔렸으면 끝까지 조용함")
     void qa1158DoesNotJudgeTheSellAcceptedJustNow() {
         when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));

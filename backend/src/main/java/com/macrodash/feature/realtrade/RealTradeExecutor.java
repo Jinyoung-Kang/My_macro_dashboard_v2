@@ -350,6 +350,15 @@ class RealTradeExecutor {
     }
 
     /**
+     * 결과를 모르는 주문을 같은 키로 다시 보내는 동안인가({@link #resolveUnknown}의 재전송 조건 — 간격은 보지 않음). 첫 전송이 토스에 닿지 않았다면 그 재전송이 실제로
+     * 주문을 내는 길이라, 알림만 정하는 조회가 그 사이에 끼지 않게 봅니다(QA-1158).
+     */
+    boolean resendMayFollow(Instant now) {
+        return store.unfinishedOrders(MARKET).stream().anyMatch(row -> RealTradeStore.OUTCOME_UNKNOWN.equals(row.sendOutcome())
+                && row.sendCount() < MAX_SENDS && now.isBefore(row.firstSentAt().plus(RESEND_WINDOW)));
+    }
+
+    /**
      * 꺼짐·이상 멈춤에서 이 주기에 이 행의 대조를 건너뛰는가(QA-380) — 세션이 오늘보다 앞이거나(목록에 나타날 수 없음), 첫 전송부터
      * {@link #RECONCILE_EVERY_CYCLE_FOR}가 지났고 목록을 읽고도 정하지 못한 마지막 대조부터 {@link #RECONCILE_RETRY_SPACING}이 지나지 않았을 때.
      */

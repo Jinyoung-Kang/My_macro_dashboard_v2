@@ -113,6 +113,10 @@ class RealTradeJob {
     static final Duration WARMUP_SPACING = Duration.ofMinutes(5);
     /** 사전 조회를 다시 하는 최소 간격(시가 맞추기 재시도·마무리) — 토스 호출 한도를 아낌. */
     static final Duration RETRY_SPACING = Duration.ofSeconds(30);
+    /** 방금 낸 주문이 체결과 보유에 나타날 시간 — 그 종목의 놓침·덜 체결은 이 뒤에 판정합니다(QA-1158, 알림만). */
+    private static final Duration JUST_SENT = Duration.ofSeconds(30);
+    /** 수집기는 정규장 끝 − 이만큼까지만 장중 주문을 받습니다(수집기 {@code DAY_CLOSE_BEFORE}와 같은 값) — 그 뒤에는 새 주문도 같은 키 재전송도 나가지 못함(QA-1158). */
+    static final Duration LAST_ORDER_BEFORE_CLOSE = Duration.ofSeconds(60);
     static final Duration CALENDAR_RETRY = Duration.ofSeconds(60);
     /** 그날 토스 장 운영 정보를 받기 시작하는 시각(KST). */
     static final LocalTime CALENDAR_FROM = LocalTime.of(7, 30);
@@ -602,13 +606,13 @@ class RealTradeJob {
          */
         final Map<String, BigDecimal> reduced = new TreeMap<>();
         final Set<Long> handledRoots = new HashSet<>();
-        /** 놓침을 스탑 매도 알림에 이미 센 스탑 뿌리(같은 놓침을 주기마다 다시 세지 않게). */
+        /** 놓침·막힘·덜 체결로 스탑 매도 알림에 이미 센 스탑 뿌리(주기마다 다시 세지 않게 — 토스 거절·안 보냄의 막힘은 넣지 않음). */
         final Set<Long> stopMissCounted = new HashSet<>();
         /** 주문 없이 그날 닫았고 아직 알리지 않은 스탑 뿌리(QA-1148) — 창이 끝나면 보유가 남았는지 한 번 봄({@link #judgeEndedStops}, 알림만). */
         final Set<Long> stopRecheck = new HashSet<>();
         /** 창이 끝난 뒤 '덜 체결' 판정을 마친 스탑 뿌리(QA-1153). 메모리에만 있어 다시 띄우면 한 번 더 봄 — 알린 뿌리는 위 집합이 이벤트에서 되살림. */
         final Set<Long> stopFillJudged = new HashSet<>();
-        /** 그 두 판정에 쓸 보유를 읽지 못했을 때 다시 읽을 시각(그 전에는 읽지 않음). */
+        /** 그 두 판정에 쓸 보유를 읽지 못했을 때 다시 읽을 시각(그 전에는 읽지 않음 — 그 뒤에도 낼 주문이 남아 있으면 기다림, {@link #ordersMayFollow}). */
         Instant stopHoldingsRetryAt;
         /**
          * '준비 안 됨' 사유 → 지금 이어지는 끊김(QA-342 보완 — 처음 본 시각과 이 끊김을 이미 알렸는가). 그 사유 없이 한 주기를 지나거나 켜짐이 아니게
@@ -667,7 +671,7 @@ class RealTradeJob {
             return day;
         }
         DayState fresh = new DayState(today);
-        // 그날 스탑 매도 알림에 이미 센 뿌리(놓침·막힘)를 되살립니다(QA-321) — 다시 띄운 작업이 같은 놓침을 또 알리지 않게. 이벤트가 많은 날에도 빠지지 않게
+        // 그날 스탑 매도 알림에 이미 센 뿌리(놓침·막힘·덜 체결)를 되살립니다(QA-321) — 다시 띄운 작업이 같은 놓침을 또 알리지 않게. 이벤트가 많은 날에도 빠지지 않게
         // 최근 몇 건이 아니라 그날 그 종류를 읽습니다.
         for (Event e : store.eventsSince(MARKET, RealTradeNotices.EVENT_STOP_SELL, today.atStartOfDay(Kst.ZONE).toInstant())) {
             JsonNode detail = e.detail();
@@ -1718,7 +1722,7 @@ class RealTradeJob {
         StopTally tally = new StopTally();
         EndedStops ended = new EndedStops();
         mirrorOrders(c, upcoming, tally, ended);
-        judgeEndedStops(c, upcoming, tally, ended);   // 이 주기의 주문을 다 낸 뒤 — 읽기가 느리거나 실패해도 위의 주문은 그대로
+        judgeEndedStops(c, upcoming, tally, ended);   // 이 주기의 주문을 다 낸 뒤, 낼 주문이 남지 않았을 때만 따로 읽음 — 알림이 주문을 늦추지 않게(QA-1158)
         if (tally.sent + tally.blocked + tally.missed + tally.unfilled > 0) {
             Map<String, Object> detail = new LinkedHashMap<>();
             detail.put("sent", tally.sent);
@@ -1754,6 +1758,8 @@ class RealTradeJob {
     private static final class EndedStops {
         boolean read;
         Account account;
+        /** 이 주기에 낼 주문을 정하려고 읽은 보유(읽지 않았거나 못 읽었으면 null) — 있으면 판정이 그대로 써서 따로 읽지 않음(QA-1158). */
+        Account orderAccount;
         final List<EndedStop> stops = new ArrayList<>();
     }
 
@@ -1847,6 +1853,7 @@ class RealTradeJob {
         if (f == null || !lossCheck(c, f)) {
             return;
         }
+        ended.orderAccount = f.account();   // 창이 끝난 다른 스탑의 판정에도 씀(judgeEndedStops) — 아래 주문에는 쓰지 않음
         Set<String> blocked = new HashSet<>(f.blocked());
         BigDecimal reserved = f.reserved();
         int ordersLeft = f.daily().orders();
@@ -2003,31 +2010,87 @@ class RealTradeJob {
 
     /**
      * 창이 끝난 스탑에 보유가 1주 이상 남았는지 한 번 보고 알릴 것을 셉니다(<b>알림만</b>) — 주문 없이 닫은 것은 놓침({@code missed}, QA-1148과 QA-1147 ④),
-     * 낸 주문이 전량 체결되지 않은 것은 덜 체결({@code unfilled}, QA-1153). 스탑을 닫는 것·다시 내는 것({@code handledRoots}·시도 번호)은 읽지도 바꾸지도
-     * 않습니다.
+     * 낸 주문이 전량 체결되지 않은 것은 덜 체결({@code unfilled}, QA-1153). 스탑을 닫는 것·다시 내는 것({@code handledRoots}·시도 번호)은 바꾸지 않습니다.
      *
-     * <p>이 주기의 주문을 다 낸 뒤에 부릅니다 — 사전 조회는 길면 40초라, 먼저 읽으면 같은 주기의 다른 스탑이 그만큼 늦습니다. 어떤 실패도 밖으로 던지지
-     * 않습니다(같은 주기의 '보냄' 이벤트와 창 요약이 사라지지 않게). 보유를 읽지 못하면 판정하지 않고, 읽기가 끝난 때부터 {@link #RETRY_SPACING} 뒤에 다시
-     * 봅니다. 오늘 체결로 어림하지 않는 것은({@link #stopAlreadyFlat}의 대체 판정) 앱에서 판 것을 몰라 거짓 놓침이 되기 때문입니다. 판정한 뿌리는 다시 보지
-     * 않고, 센 뿌리는 이벤트 근거({@link #STOP_ROOTS})로 남아 다시 띄워도 또 알리지 않습니다. 같은 주기에 멈춤·끄기가 끼어들었으면 보지 않습니다.
+     * <p><b>다른 주문을 늦추지 않게</b>(QA-1158) 봅니다 — 정기 작업은 한 스레드이고 사전 조회는 길면 41초라, 그동안 다음 주문이 나가지 못합니다. 이 주기의 주문을 다
+     * 낸 뒤에 부르고, 이 주기에 이미 읽은 보유(주문을 정하려고 읽은 것이 먼저)가 있으면 그것으로 판정합니다. 없으면 낼 주문이 남지 않았을 때만
+     * ({@link #ordersMayFollow}) 따로 읽습니다. 그래서 알림은 길면 그 주문들의 창이 끝날 때까지 늦습니다. 이 기능이 방금 냈거나({@link #justSent}) 곧 낼
+     * 종목은 어느 쪽으로도 판정하지 않고 미룹니다 — 막 판 것이 남은 것으로 보일 수 있습니다.
+     *
+     * <p>어떤 실패도 밖으로 던지지 않습니다(같은 주기의 '보냄' 이벤트와 창 요약이 사라지지 않게). 보유를 읽지 못하면 판정하지 않고, 읽기가 끝난 때부터
+     * {@link #RETRY_SPACING}이 지나야 다시 읽습니다. 오늘 체결로 어림하지 않는 것은({@link #stopAlreadyFlat}의 대체 판정) 앱에서 판 것을 몰라 거짓 놓침이 되기
+     * 때문입니다. 판정한 뿌리는 다시 보지 않고, 센 뿌리는 이벤트 근거({@link #STOP_ROOTS})로 남아 다시 띄워도 또 알리지 않습니다. 같은 주기에 멈춤·끄기가
+     * 끼어들었으면 보지 않습니다.
      */
     private void judgeEndedStops(Cycle c, List<DueOrder> upcoming, StopTally tally, EndedStops ended) {
         try {
-            List<EndedStop> open = ended.stops.stream().filter(s -> unsettled(c, s)).toList();
-            boolean waiting = !ended.read && c.day.stopHoldingsRetryAt != null && c.now.isBefore(c.day.stopHoldingsRetryAt);
-            if (open.isEmpty() || waiting || !live(c)) {
+            List<EndedStop> unsettled = ended.stops.stream().filter(s -> unsettled(c, s)).toList();
+            if (unsettled.isEmpty() || !live(c)) {
                 return;
             }
-            readHoldings(upcoming, ended);
-            if (ended.account != null) {
-                open.forEach(s -> judge(c, s, ended.account, tally));
+            List<DueOrder> pending = pendingOrders(c, upcoming);
+            Set<String> busy = justSent(c);
+            pending.forEach(o -> busy.add(o.ticker()));
+            List<EndedStop> open = unsettled.stream().filter(s -> !busy.contains(s.order().ticker())).toList();
+            if (open.isEmpty()) {
                 return;
             }
-            log.warn("창이 끝난 스탑의 보유를 읽지 못해 놓침·덜 체결을 판정하지 않음 — {}초 뒤 다시", RETRY_SPACING.toSeconds());
+            if (ended.orderAccount == null && !ended.read) {
+                boolean spaced = c.day.stopHoldingsRetryAt != null && c.now.isBefore(c.day.stopHoldingsRetryAt);
+                if (spaced || ordersMayFollow(c, pending)) {
+                    return;
+                }
+                readHoldings(upcoming, ended);
+            }
+            Account known = ended.orderAccount != null ? ended.orderAccount : ended.account;
+            if (known != null) {
+                open.forEach(s -> judge(c, s, known, tally));
+                return;
+            }
+            log.warn("창이 끝난 스탑의 보유를 읽지 못해 놓침·덜 체결을 판정하지 않음 — {}초 뒤, 낼 주문이 없을 때 다시", RETRY_SPACING.toSeconds());
         } catch (RuntimeException e) {
-            log.warn("창이 끝난 스탑의 놓침·덜 체결 판정 실패({}) — {}초 뒤 다시", e.getClass().getSimpleName(), RETRY_SPACING.toSeconds());
+            log.warn("창이 끝난 스탑의 놓침·덜 체결 판정 실패({}) — {}초 뒤, 낼 주문이 없을 때 다시", e.getClass().getSimpleName(), RETRY_SPACING.toSeconds());
         }
         c.day.stopHoldingsRetryAt = clock.instant().plus(RETRY_SPACING);
+    }
+
+    /**
+     * 이 기능이 {@link #JUST_SENT} 안에 낸(다시 보낸 것 포함) 주문의 종목(QA-1158) — 체결과 보유에 아직 나타나지 않았을 수 있습니다. 주기를 시작한 때부터 거슬러
+     * 셉니다: 이 주기의 주문을 정하려고 읽은 보유는 그 뒤에 낸 주문보다 앞입니다.
+     */
+    private Set<String> justSent(Cycle c) {
+        Instant since = c.now.minus(JUST_SENT);
+        Set<String> out = new HashSet<>();
+        store.ordersOn(MARKET, c.today).stream().filter(row -> (row.lastSentAt() != null ? row.lastSentAt() : row.firstSentAt()).isAfter(since))
+                .forEach(row -> out.add(row.symbol()));
+        return out;
+    }
+
+    /**
+     * 창이 끝나지 않았고 아직 닫지 않은 모의 주문(QA-1158) — 3분 안에 따라 할 것도 넣습니다({@code upcoming}의 범위). 스탑 매도는 토스가 받은 뒤에도 창이 끝날
+     * 때까지 남아 있습니다(덜 체결로 끝나면 시도 2를 냄).
+     */
+    private static List<DueOrder> pendingOrders(Cycle c, List<DueOrder> upcoming) {
+        Day w = c.day.windows;
+        return upcoming.stream().filter(o -> o.supported() && !c.day.handledRoots.contains(o.rootOrderId())).filter(o -> {
+            boolean close = RealTradePlanner.WINDOW_CLOSE.equals(o.timing());
+            Window win = o.stop() ? RealTradePlanner.stopWindow(w, o.mirrorAt(), close) : RealTradePlanner.mirrorWindow(w, o.mirrorAt(), close);
+            return win != null && !c.now.isAfter(win.end());
+        }).toList();
+    }
+
+    /**
+     * 이 기능이 곧 낼 주문이 남았는가(QA-1158) — {@link #pendingOrders}가 있거나, 마무리 창(시각 맞추기 날은 맞추기 창)이 열려 있거나 3분 안에 열리고 그날 낼
+     * 것이 남았거나, 결과를 모르는 주문을 같은 키로 다시 보내는 동안. 정규장 끝 1분 전부터는 수집기가 재전송도 받지 않아({@link #LAST_ORDER_BEFORE_CLOSE}) 늦출
+     * 주문이 없습니다. 시가 단일가 맞추기 창(개장 전)에는 창이 끝난 스탑이 없어 보지 않습니다.
+     */
+    private boolean ordersMayFollow(Cycle c, List<DueOrder> pending) {
+        if (c.now.isAfter(c.day.windows.regularEnd().minus(LAST_ORDER_BEFORE_CLOSE))) {
+            return false;
+        }
+        Window batch = c.day.windows.followup();
+        boolean batchMayFollow = !c.day.followupDone && !c.now.isAfter(batch.end()) && !batch.start().isAfter(c.now.plus(WARMUP_LEAD));
+        return !pending.isEmpty() || batchMayFollow || executor.resendMayFollow(c.now);
     }
 
     /**
