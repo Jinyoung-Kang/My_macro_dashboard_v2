@@ -128,7 +128,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * 실행은 '없음'끼리 같은 관측치). 두 계좌가 같은 실행에서 결정하면
  * 시장 입력을 한 번 읽어 함께 씁니다(입력 동결). 개장 전 컷오프·소상한·호출 상한은 {@link ClaudeBookService#decideClaude2}가 봅니다. 오류 횟수는
  * (시장, 거래일, 계좌2)로 따로 셉니다.
- * 수동 결정·수동 출발은 '확정 종가 처리(1분봉 기다림 풀림 포함) 뒤 ~ 다음 세션 09:00 ET' 창 안에서만이고, 수동 출발은 정기 출발과 같이 관측치 사슬
+ * 수동 결정·수동 출발은 '확정 종가 처리(1분봉 기다림 풀림 포함) 뒤 ~ 다음 세션 09:15 ET' 창 안에서만이고, 수동 출발은 정기 출발과 같이 관측치 사슬
  * 고리가 있어야 합니다(없으면 400 '관측치 사슬 준비 중' — {@link #runNow(PaperMarket, String)}·{@link #startClaude2Now}).
  *
  * <p><b>실행 하나 = 달력 한 벌·설정 판 하나</b>(C1a): 정기·수동 실행은 시작할 때 그 시장의 실행 문맥({@link MarketRun})을 한 번 열어
@@ -655,7 +655,7 @@ public class PaperDecisionJob {
      * 않았으면(기다림 중) 결정하지 않고 다음 주기에 다시 봅니다(오류가 아님). 출발은 이번 관측치의 사슬 고리도 있어야 합니다({@link #claude2ChainWait} —
      * 없으면 같은 기다림 칸 {@code waiting}, 해 본 것으로 세지 않음). 작업 기록 칸 {@code claude2}에 결과를 남깁니다.
      *
-     * <p>⑤ 개장 전 컷오프({@link ClaudeBookService#claude2Cutoff} — 목표 세션 09:00 ET)는 ③보다 먼저 봅니다. 컷오프가 지났으면 기다림과 상관없이
+     * <p>⑤ 개장 전 컷오프({@link ClaudeBookService#claude2Cutoff} — 목표 세션 09:15 ET)는 ③보다 먼저 봅니다. 컷오프가 지났으면 기다림과 상관없이
      * {@link ClaudeBookService#decideClaude2}를 불러 그 거래일을 끝냅니다(정기는 Claude 없이 {@code SKIPPED} '개장 전 컷오프', 출발은 쓰지 않고 실패 —
      * 그 창의 출발을 해 본 것으로 셈). 어느 쪽도 대기 주문을 '대신함'으로 지우지 않으므로 ③의 까닭(풀리지 않은 d 주문을 지우지 않음)과 부딪히지 않고,
      * 계좌2 장부가 그 관측치에서 보류된 날에도 기다림이 d가 바뀔 때까지 이어지지 않습니다.
@@ -1607,11 +1607,11 @@ public class PaperDecisionJob {
             detail.put("pricesFinal", pricesFinal);
             quotes.ifPresent(q -> detail.put("ledger", ledgerDetail(ledger.process(market, q))));
             if (usSteps(market) && market.claudeBook().equals(code) && FreeTimingSettings.from(market.settingsBody()).claude()) {
-                // 자유 시점 판을 켠 계좌1의 수동 결정(ADR 0027 결정 7) — 계좌2 수동 결정과 같은 창: 다음 세션 09:00 ET 전이고 계좌1 장부가 이번
+                // 자유 시점 판을 켠 계좌1의 수동 결정(ADR 0027 결정 7) — 계좌2 수동 결정과 같은 창: 다음 세션 09:15 ET 전이고 계좌1 장부가 이번
                 // 관측치를 처리한 뒤. 정규장 중에 받으면 앞선 결정의 시각 지정 주문(1분봉을 기다리는 것 포함)을 '다음 결정이 대신함'으로 지웁니다.
                 Instant cutoff = ClaudeBookService.claude2Cutoff(market.calendar(), d);
                 if (!now.isBefore(cutoff)) {
-                    throw new InvalidRequestException("자유 시점 판을 켠 계좌1의 수동 결정은 확정 종가 처리 뒤 ~ 다음 세션 09:00 ET("
+                    throw new InvalidRequestException("자유 시점 판을 켠 계좌1의 수동 결정은 확정 종가 처리 뒤 ~ 다음 세션 " + ClaudeBookService.CLAUDE2_CUTOFF_ET + " ET("
                             + Kst.stamp(cutoff) + ") 전에만 받습니다(정규장 중에는 받지 않음 — 앞선 결정의 시각 지정 주문을 장중에 대신하면 체결 "
                             + "순서가 깨짐) — 지금 " + Kst.stamp(now) + "(기준 거래일 " + d + ")");
                 }
@@ -1654,7 +1654,7 @@ public class PaperDecisionJob {
     /**
      * 계좌2 수동 출발(POST /api/paper/run/initial-decision {@code {"book":"claude2"}} — 계좌2 명세 §5-4·§4-1) — 결정 작업의 잠금을 기다린 뒤 정기 출발과
      * 같은 파이프라인({@link ClaudeBookService#decideClaude2} — INITIAL, 사후 체결 문장 없는 정기 조립)을 같은 창('확정 종가 처리(1분봉 기다림 풀림 포함) 뒤
-     * ~ 다음 세션 09:00 ET') 안에서만, 수동 호출 문턱(상한 − 정기 작업 몫 예약)으로 한 번 냅니다(한국 F1b 선례). 이미 출발했으면 아무것도 하지 않고 그 출발
+     * ~ 다음 세션 09:15 ET') 안에서만, 수동 호출 문턱(상한 − 정기 작업 몫 예약)으로 한 번 냅니다(한국 F1b 선례). 이미 출발했으면 아무것도 하지 않고 그 출발
      * 기록({@value #ALREADY_STARTED} — 출발일의 INITIAL 결정)을 돌려줍니다. 출발하면 작업 기록을 정기 출발과 같은 모양({@code manual:true})으로 남깁니다.
      *
      * @throws InvalidRequestException 설정 {@code claude2.enabled}가 꺼짐·창 밖(정규장 중 포함 — 기록 없음)·관측치 사슬 준비 중(그 관측치의 고리가 실행
@@ -1690,7 +1690,7 @@ public class PaperDecisionJob {
     }
 
     /**
-     * 계좌2 수동 결정·수동 출발의 공통 몫(계좌2 명세 §5-4) — 설정 {@code claude2.enabled}, 창(지금 &lt; 다음 세션 09:00 ET이고 d 확정 종가 관측치를 계좌2
+     * 계좌2 수동 결정·수동 출발의 공통 몫(계좌2 명세 §5-4) — 설정 {@code claude2.enabled}, 창(지금 &lt; 다음 세션 09:15 ET이고 d 확정 종가 관측치를 계좌2
      * 장부가 처리함 — 1분봉 기다림 풀림 포함; 그 전에 최신 관측치를 장부에 적용)을 보고, 출발이면 그 관측치의 사슬 고리({@link #claude2ChainWait})도 본 뒤
      * 수동 문턱으로 냅니다. 창 밖·꺼짐·사슬 준비 중은 400(기록 없음), 낸 결정은
      * 작업 기록에 {@code manual:true}로 남깁니다(출발 실패는 기록·쓰기 없음).
@@ -1702,7 +1702,7 @@ public class PaperDecisionJob {
         Instant cutoff = ClaudeBookService.claude2Cutoff(market.calendar(), d);
         if (!now.isBefore(cutoff)) {
             throw new InvalidRequestException("계좌2 수동 " + (RuleBookService.INITIAL.equals(kind) ? "출발" : "결정")
-                    + "은 확정 종가 처리 뒤 ~ 다음 세션 09:00 ET(" + Kst.stamp(cutoff) + ") 전에만 받습니다(정규장 중에는 받지 않음 — 앞선 "
+                    + "은 확정 종가 처리 뒤 ~ 다음 세션 " + ClaudeBookService.CLAUDE2_CUTOFF_ET + " ET(" + Kst.stamp(cutoff) + ") 전에만 받습니다(정규장 중에는 받지 않음 — 앞선 "
                     + "결정의 시각 지정 주문을 장중에 대신하면 체결 순서가 깨짐) — 지금 " + Kst.stamp(now) + "(기준 거래일 " + d + ")");
         }
         Optional<Quotes> quotes = reader.quietly(() -> marketData.quotes(market));

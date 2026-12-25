@@ -22,7 +22,7 @@ import java.util.Map;
  *  GET  /api/paper/decisions?book=rules&amp;limit=50  결정 목록(최근 순, 1–500)
  *  GET  /api/paper/decisions/{id}                    결정 한 건(선정·신호·주문·게이트 참고)과 그 주문
  *  POST /api/paper/run/decision?market=US            {"book"} 수동 결정(MANUAL — 미국은 시각 조건 없이 한 번(계좌2 claude2는 확정 종가 처리 뒤 ~
- *                                                    다음 세션 09:00 ET 창 안에서만), 한국은 kr_claude만·결정 창·자료 게이트 안에서)
+ *                                                    다음 세션 09:15 ET 창 안에서만), 한국은 kr_claude만·결정 창·자료 게이트 안에서)
  *  POST /api/paper/run/initial-decision?market=US    {"book", "preview"?} 시작(초기 결정 + 출발일 사후 체결 — 계좌2는 앞으로 체결 출발, 같은 창 안에서만,
  *                                                    미리보기 없음) — 한국은 본문 없이 네 계좌 함께 출발(정기 출발과 같은 창·게이트, 이미 출발했으면 그 기록)
  * </pre>

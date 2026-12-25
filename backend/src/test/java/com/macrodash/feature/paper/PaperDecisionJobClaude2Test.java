@@ -56,7 +56,7 @@ import static org.mockito.Mockito.when;
  * 기다림(③), 출발을 그 창에서 한 번(작업 기록 {@code claude2.startTried} — 재기동해도), 계좌2 오류 횟수, 수동 결정·수동 출발의 창. 계좌2 결정 자체
  * ({@link ClaudeBookService#decideClaude2})는 가짜로 두고(그 몫은 Claude2DecisionTest), 작업이 무엇을 언제 무엇으로 부르는지만 봅니다.
  *
- * <p>기준 거래일 d = 2026-10-26(월, 마감 20:00Z). 결정 시각 07:30 KST = 22:30Z, 다음 세션 09:00 ET 컷오프 = 10-27 13:00Z.
+ * <p>기준 거래일 d = 2026-10-26(월, 마감 20:00Z). 결정 시각 07:30 KST = 22:30Z, 다음 세션 09:15 ET 컷오프 = 10-27 13:15Z.
  */
 class PaperDecisionJobClaude2Test {
 
@@ -363,7 +363,7 @@ class PaperDecisionJobClaude2Test {
     }
 
     @Test
-    @DisplayName("자유 시점 판을 켠 계좌1의 수동 결정 run/decision {book:claude}: 정규장 중(다음 세션 09:00 ET 뒤)과 계좌1 장부가 관측치를 아직 처리하지 않은 때는 "
+    @DisplayName("자유 시점 판을 켠 계좌1의 수동 결정 run/decision {book:claude}: 정규장 중(다음 세션 09:15 ET 뒤)과 계좌1 장부가 관측치를 아직 처리하지 않은 때는 "
             + "400(부르지 않음·기록 없음), 창 안이면 그대로. 스위치가 꺼져 있으면 정규장 중에도 받음(지금 그대로)")
     void manualFreeTimingBook1Decision() {
         observed(Instant.parse("2026-10-27T14:00:00Z"), TUE);
@@ -505,7 +505,7 @@ class PaperDecisionJobClaude2Test {
     }
 
     @Test
-    @DisplayName("⑤ 개장 전 컷오프가 ③ 1분봉 기다림보다 먼저: 계좌2 장부가 그 관측치를 아직 처리하지 않았어도(장부 보류·기다림) 목표 세션 09:00 ET 뒤면 계좌2 결정을 불러 그 거래일을 끝냄(부르는 쪽이 Claude 없이 SKIPPED '개장 전 컷오프'·출발은 실패)")
+    @DisplayName("⑤ 개장 전 컷오프가 ③ 1분봉 기다림보다 먼저: 계좌2 장부가 그 관측치를 아직 처리하지 않았어도(장부 보류·기다림) 목표 세션 09:15 ET 뒤면 계좌2 결정을 불러 그 거래일을 끝냄(부르는 쪽이 Claude 없이 SKIPPED '개장 전 컷오프'·출발은 실패)")
     void cutoffComesBeforeTheBarsWait() {
         enabled(true);
         claude2(FRI, PaperBooks.ACTIVE);
@@ -513,7 +513,7 @@ class PaperDecisionJobClaude2Test {
         dueTimedOrder();
         Instant observedAt = Instant.parse("2026-10-26T22:50:00Z");
         observed(observedAt, MON);
-        Instant cutoff = Instant.parse("2026-10-27T13:00:00Z");
+        Instant cutoff = Instant.parse("2026-10-27T13:15:00Z");
 
         job(cutoff.minusSeconds(60), observedAt.plusSeconds(60)).run();
         assertThat(calls).as("컷오프 전 — 기다림").filteredOn(c -> c.startsWith("claude2")).isEmpty();
@@ -521,6 +521,27 @@ class PaperDecisionJobClaude2Test {
         job(cutoff, observedAt.plusSeconds(120)).run();
         assertThat(calls).filteredOn(c -> c.startsWith("claude2")).containsExactly("claude2 2026-10-26 SCHEDULED");
         assertThat(lastRun().path(PaperBooks.CLAUDE2).has("waiting")).isFalse();
+    }
+
+    @Test
+    @DisplayName("일봉이 하루 뒤로 간 밤(2026-12-16): 개장 45분 전 결정은 확정 종가를 09:00 ET까지 기다린 뒤 다음 주기 09:07 ET에 세 계좌가 모두 확정 전 값으로 진행 — 컷오프가 09:00 ET이면 "
+            + "계좌2만 부르지 않았음")
+    void book2DecidesInTheCycleAfterTheWait() {
+        enabled(true);
+        claude2(FRI, PaperBooks.ACTIVE);
+        ((ObjectNode) store.settings.body()).put("decisionBeforeOpenMinutes", 45);
+        observed(Instant.parse("2026-10-27T12:17:00Z"), FRI);   // 08:17 ET에 받은 저장본의 마지막 봉이 월요일이 아니라 금요일
+
+        assertThat(job(Instant.parse("2026-10-27T12:57:00Z")).run().outcome()).isEqualTo(PaperDecisionJob.PRICES_NOT_FINAL);
+        assertThat(calls).isEmpty();
+
+        Instant next = Instant.parse("2026-10-27T13:07:00Z");
+        assertThat(next).as("기한 뒤 첫 주기가 컷오프 전").isBefore(ClaudeBookService.claude2Cutoff(US.calendar(), MON));
+        assertThat(job(next).run().outcome()).isEqualTo(PaperDecisionJob.DECIDED);
+        assertThat(calls).containsExactly("rules 2026-10-26 SCHEDULED", "claude(shared) 2026-10-26 SCHEDULED", "claude2 2026-10-26 SCHEDULED");
+        verify(claude).decideClaude2(any(), eq(MON), eq(RuleBookService.SCHEDULED), eq(false), same(inputs), any(), eq(true));
+        assertThat(lastRun().path("pastDeadline").asBoolean()).isTrue();
+        assertThat(lastRun().path(PaperBooks.CLAUDE2).has("waiting")).as("그 관측치를 처리했으면 1분봉 기다림에 걸리지 않음").isFalse();
     }
 
     @Test
@@ -550,7 +571,7 @@ class PaperDecisionJobClaude2Test {
 
     // ------------------------------------------------------------------ 수동(§5-4)
     @Test
-    @DisplayName("수동 결정 run/decision {book:claude2}: 꺼짐·정규장 중(다음 세션 09:00 ET 뒤)·확정 종가 전은 400(부르지 않음·기록 없음), 창 안이면 MANUAL을 수동 문턱으로(같은 실행 입력 없음)")
+    @DisplayName("수동 결정 run/decision {book:claude2}: 꺼짐·정규장 중(다음 세션 09:15 ET 뒤)·확정 종가 전은 400(부르지 않음·기록 없음), 창 안이면 MANUAL을 수동 문턱으로(같은 실행 입력 없음)")
     void manualBook2Decision() {
         claude2(FRI, PaperBooks.ACTIVE);
         assertThatThrownBy(() -> job(MON_RUN).runNow(PaperBooks.CLAUDE2)).isInstanceOf(InvalidRequestException.class)
@@ -581,8 +602,8 @@ class PaperDecisionJobClaude2Test {
     void manualBook2Start() {
         enabled(true);
         chainLink(MON_OBSERVED);   // 출발은 그 관측치의 사슬 고리가 있을 때만(리뷰 F2 — manualStartWaitsForTheChainLink)
-        assertThatThrownBy(() -> job(Instant.parse("2026-10-27T13:00:00Z")).startClaude2Now())
-                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("09:00 ET");
+        assertThatThrownBy(() -> job(Instant.parse("2026-10-27T13:15:00Z")).startClaude2Now())
+                .isInstanceOf(InvalidRequestException.class).hasMessageContaining("09:15 ET");
         next = ClaudeBookService.Claude2Outcome.failed("개장 전 컷오프", 0);
         assertThatThrownBy(() -> job(MON_RUN).startClaude2Now()).isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("출발하지 않았습니다(아무것도 쓰지 않음)");
@@ -750,7 +771,7 @@ class PaperDecisionJobClaude2Test {
         assertThat(lastRun().path(PaperBooks.CLAUDE2).path("waiting").asString()).contains("관측치 사슬 준비 중");
         assertThat(calls).filteredOn(c -> c.startsWith("claude2")).isEmpty();
 
-        job(Instant.parse("2026-10-27T13:00:00Z")).run();   // 개장 전 컷오프 — 기다림과 상관없이 불러 그 창을 끝냄
+        job(Instant.parse("2026-10-27T13:15:00Z")).run();   // 개장 전 컷오프 — 기다림과 상관없이 불러 그 창을 끝냄
         assertThat(calls).filteredOn(c -> c.startsWith("claude2")).containsExactly("claude2 2026-10-26 INITIAL");
         assertThat(store.jobRuns).hasSize(2);
         assertThat(lastRun().path(PaperBooks.CLAUDE2).path(PaperDecisionJob.CLAUDE2_START_TRIED).asBoolean()).isTrue();

@@ -74,7 +74,7 @@ const STATUS: Pick<PaperStatusResponse, "claude2"> = {
     book: "claude2", status: "NOT_STARTED", startedOn: null, enabled: true,
     nextDecision: {
       tradingDate: "2026-10-30", atKst: "2026-10-31 07:30 KST", atEt: "2026-10-30 18:30 ET",
-      cutoffKst: "2026-11-02 23:00 KST", cutoffEt: "2026-11-02 09:00 ET",
+      cutoffKst: "2026-11-02 23:15 KST", cutoffEt: "2026-11-02 09:15 ET",
     },
     cycle: { tradingDate: "2026-10-29", calls: 1, cap: 2 },
     bars: null,
@@ -161,7 +161,7 @@ describe("계좌2 출발 카드", () => {
     expect(view?.body).toContain("미리보기는 없습니다");
     expect(view?.lines).toEqual([
       { key: "nextDecision", label: "다음 결정(기준 거래일 2026-10-30)", value: "2026-10-31 07:30 KST · 2026-10-30 18:30 ET" },
-      { key: "cutoff", label: "개장 전 컷오프", value: "2026-11-02 23:00 KST · 2026-11-02 09:00 ET" },
+      { key: "cutoff", label: "개장 전 컷오프", value: "2026-11-02 23:15 KST · 2026-11-02 09:15 ET" },
       { key: "cycle", label: "이번 결정 주기 호출(2026-10-29)", value: "1회 / 상한 2회" },
     ]);
     expect(claude2StartView({ initialized: true, books: [CLAUDE1, { ...CLAUDE2, status: "ACTIVE", startedOn: "2026-11-02" }] }, STATUS))
@@ -176,25 +176,25 @@ describe("계좌2 출발 카드", () => {
       ...STATUS.claude2!,
       nextDecision: {
         tradingDate: "2026-10-29", atKst: "2026-10-30 07:30 KST", atEt: "2026-10-29 18:30 ET",
-        cutoffKst: "2026-10-30 22:00 KST", cutoffEt: "2026-10-30 09:00 ET",
+        cutoffKst: "2026-10-30 22:15 KST", cutoffEt: "2026-10-30 09:15 ET",
       },
     };
     const value = (now: Date | null) => claude2WindowLines(group, now)[0].value;
     expect(value(null)).toBe("2026-10-30 07:30 KST · 2026-10-29 18:30 ET");
     expect(value(new Date("2026-10-29T22:29:00Z"))).toBe("2026-10-30 07:30 KST · 2026-10-29 18:30 ET");   // 07:29 KST — 아직
-    expect(value(new Date("2026-10-29T22:30:00Z"))).toBe("결정 창 열림(07:30부터 컷오프 22:00 KST까지)");   // 07:30 KST 정각
-    expect(value(new Date("2026-10-30T08:43:00Z"))).toBe("결정 창 열림(07:30부터 컷오프 22:00 KST까지)");   // 17:43 KST
-    expect(value(new Date("2026-10-30T13:00:00Z"))).toBe("이번 창 닫힘(컷오프 22:00 KST 지남) — 다음 결정은 다음 미국 세션 마감 뒤 창");
-    // 주말을 건너는 창(금요일 세션 — 토 07:30부터 월 09:00 ET = 23:00 KST 컷오프)은 날짜까지.
+    expect(value(new Date("2026-10-29T22:30:00Z"))).toBe("결정 창 열림(07:30부터 컷오프 22:15 KST까지)");   // 07:30 KST 정각
+    expect(value(new Date("2026-10-30T08:43:00Z"))).toBe("결정 창 열림(07:30부터 컷오프 22:15 KST까지)");   // 17:43 KST
+    expect(value(new Date("2026-10-30T13:15:00Z"))).toBe("이번 창 닫힘(컷오프 22:15 KST 지남) — 다음 결정은 다음 미국 세션 마감 뒤 창");
+    // 주말을 건너는 창(금요일 세션 — 토 07:30부터 월 09:15 ET = 23:15 KST 컷오프)은 날짜까지.
     const weekend = {
       ...group,
       nextDecision: {
         tradingDate: "2026-10-30", atKst: "2026-10-31 07:30 KST", atEt: "2026-10-30 18:30 ET",
-        cutoffKst: "2026-11-02 23:00 KST", cutoffEt: "2026-11-02 09:00 ET",
+        cutoffKst: "2026-11-02 23:15 KST", cutoffEt: "2026-11-02 09:15 ET",
       },
     };
     expect(claude2WindowLines(weekend, new Date("2026-11-01T03:00:00Z"))[0].value)
-      .toBe("결정 창 열림(2026-10-31 07:30부터 컷오프 2026-11-02 23:00 KST까지)");
+      .toBe("결정 창 열림(2026-10-31 07:30부터 컷오프 2026-11-02 23:15 KST까지)");
     // 컷오프·이번 주기 호출 줄은 지금과 상관없이 받은 글자 그대로, 출발 카드도 같은 줄.
     expect(claude2WindowLines(group, new Date("2026-10-30T08:43:00Z")).slice(1)).toEqual(claude2WindowLines(group, null).slice(1));
     expect(claude2StartView({ initialized: true, books: BOOKS }, { claude2: group }, new Date("2026-10-30T08:43:00Z"))?.lines)

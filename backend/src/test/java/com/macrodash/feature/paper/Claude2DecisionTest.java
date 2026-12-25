@@ -55,7 +55,7 @@ import static org.mockito.Mockito.when;
  * 했습니다.
  *
  * <p>시각: 기준 거래일 d = 10-26(월), 지금 = 10-26 23:00Z(19:00 ET — 마감 뒤, KST 10-27 08:00), 목표 세션 E = 10-27, 개장 전 컷오프 = 10-27
- * 13:00Z(09:00 ET).
+ * 13:15Z(09:15 ET).
  */
 class Claude2DecisionTest {
 
@@ -532,15 +532,15 @@ class Claude2DecisionTest {
 
     // ------------------------------------------------------------------ 정기 결정의 계좌2 조건(§5-1 ④⑤)
     @Test
-    @DisplayName("개장 전 컷오프(⑤ — E 09:00 ET): 지난 뒤면 Claude를 부르지 않고 정기 결정은 SKIPPED '개장 전 컷오프', 출발은 쓰지 않고 실패, 수동은 400")
+    @DisplayName("개장 전 컷오프(⑤ — E 09:15 ET): 지난 뒤면 Claude를 부르지 않고 정기 결정은 SKIPPED '개장 전 컷오프', 출발은 쓰지 않고 실패, 수동은 400")
     void preOpenCutoff() {
         active();
-        Instant cutoff = Instant.parse("2026-10-27T13:00:00Z");
+        Instant cutoff = Instant.parse("2026-10-27T13:15:00Z");
         assertThat(ClaudeBookService.claude2Cutoff(UsPaperMarket.INSTANCE.calendar(), MON)).isEqualTo(cutoff);
 
         Decision skipped = decide(cutoff, RuleBookService.SCHEDULED).decision();
         assertThat(skipped.status()).isEqualTo(ClaudeBookService.STATUS_SKIPPED);
-        assertThat(skipped.response().path("skipped").asString()).startsWith("개장 전 컷오프 — 목표 세션 2026-10-27 09:00 ET");
+        assertThat(skipped.response().path("skipped").asString()).startsWith("개장 전 컷오프 — 목표 세션 2026-10-27 09:15 ET(2026-10-27 22:15 KST)");
         assertThat(requests).isEmpty();
         assertThatThrownBy(() -> service(cutoff).decideClaude2(MarketRun.of(UsPaperMarket.INSTANCE, store), MON,
                 RuleBookService.MANUAL, true, null, null, false)).isInstanceOf(InvalidRequestException.class)
@@ -558,15 +558,55 @@ class Claude2DecisionTest {
     }
 
     @Test
-    @DisplayName("개장 전 컷오프는 목표 세션 날짜의 뉴욕 09:00(고정 오프셋 아님): 서머타임이 끝난 주 — 10-30(금, EDT) 결정의 E = 11-02(월, EST) → 14:00Z = 23:00 KST, 다시 시작한 주 — 2027-03-12(금, EST) 결정의 E = 03-15(월, EDT) → 13:00Z")
+    @DisplayName("개장 전 컷오프는 목표 세션 날짜의 뉴욕 09:15(고정 오프셋 아님): 서머타임이 끝난 주 — 10-30(금, EDT) 결정의 E = 11-02(월, EST) → 14:15Z = 23:15 KST, 다시 시작한 주 — 2027-03-12(금, EST) 결정의 E = 03-15(월, EDT) → 13:15Z")
     void preOpenCutoffFollowsNewYorkTime() {
         com.macrodash.analytics.TradingCalendar us = UsPaperMarket.INSTANCE.calendar();
 
         Instant winter = ClaudeBookService.claude2Cutoff(us, LocalDate.of(2026, 10, 30));
-        assertThat(winter).isEqualTo(Instant.parse("2026-11-02T14:00:00Z"));
-        assertThat(com.macrodash.Kst.stamp(winter)).isEqualTo("2026-11-02 23:00 KST");
+        assertThat(winter).isEqualTo(Instant.parse("2026-11-02T14:15:00Z"));
+        assertThat(com.macrodash.Kst.stamp(winter)).isEqualTo("2026-11-02 23:15 KST");
         assertThat(ClaudeBookService.claude2Cutoff(us, LocalDate.of(2027, 3, 12)))
-                .isEqualTo(Instant.parse("2027-03-15T13:00:00Z"));
+                .isEqualTo(Instant.parse("2027-03-15T13:15:00Z"));
+    }
+
+    /** 정기 결정 한 번 — 결정 작업은 앞 실행이 끝난 뒤 10분에 다시 돌므로({@code decision-interval-ms}), 이어 부르는 시각도 그만큼 띄웁니다. */
+    private Decision scheduledAt(String instant, boolean pricesFinal) {
+        return service(Instant.parse(instant)).decideClaude2(MarketRun.of(UsPaperMarket.INSTANCE, store), MON,
+                RuleBookService.SCHEDULED, pricesFinal, null, null, true).decision();
+    }
+
+    @Test
+    @DisplayName("시세 대기 기한(개장 45분 전 결정이면 09:00 ET)이 지난 뒤의 한 주기는 컷오프 09:15 ET 안에 들어 확정 전 값으로 부름(컷오프가 09:00 ET이던 때는 SKIPPED — 2026-12-16 밤). "
+            + "그 호출이 09:07 ET에 API 오류로 끝나면 다음 주기는 09:17 ET라 재시도하지 않음")
+    void cutoffLeavesRoomForOneCycleAfterTheWait() {
+        active();
+        answerOverloaded();
+        Decision failed = scheduledAt("2026-10-27T13:07:00Z", false);
+        assertThat(failed.status()).isEqualTo(ClaudeBookService.STATUS_API_ERROR);
+        assertThat(failed.pricesFinal()).as("확정 종가 없이 진행한 표시").isFalse();
+        assertThat(requests).hasSize(1);
+
+        answerJson(decision());
+        Decision late = scheduledAt("2026-10-27T13:17:05Z", false);
+        assertThat(late.id()).isEqualTo(failed.id());
+        assertThat(late.status()).isEqualTo(ClaudeBookService.STATUS_API_ERROR);
+        assertThat(late.error()).contains("재시도 안 함: 개장 전 컷오프");
+        assertThat(requests).as("다시 부르지 않음").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("종가가 제때 온 밤 — 08:54 ET의 호출이 API 오류로 끝나도 다음 주기 09:04 ET의 재시도가 컷오프 09:15 ET 안에 듦(컷오프가 09:00 ET이던 때는 재시도 안 함)")
+    void cutoffLeavesRoomForTheRetryOnAnOrdinaryNight() {
+        active();
+        answerOverloaded();
+        Decision failed = scheduledAt("2026-10-27T12:54:00Z", true);
+        assertThat(failed.status()).isEqualTo(ClaudeBookService.STATUS_API_ERROR);
+
+        answerJson(decision());
+        Decision retried = scheduledAt("2026-10-27T13:04:30Z", true);
+        assertThat(retried.id()).isEqualTo(failed.id());
+        assertThat(retried.status()).isNotIn(ClaudeBookService.STATUS_API_ERROR, ClaudeBookService.STATUS_SKIPPED);
+        assertThat(requests).hasSize(2);
     }
 
     @Test
@@ -621,7 +661,7 @@ class Claude2DecisionTest {
         assertThat(store.books.get(PaperBooks.CLAUDE2).status()).isEqualTo(PaperBooks.NOT_STARTED);
 
         active();
-        Decision skipped = decide(Instant.parse("2026-10-27T13:00:00Z"), RuleBookService.SCHEDULED).decision();
+        Decision skipped = decide(Instant.parse("2026-10-27T13:15:00Z"), RuleBookService.SCHEDULED).decision();
         assertThat(skipped.status()).isEqualTo(ClaudeBookService.STATUS_SKIPPED);
         assertThat(skipped.model()).as("Claude를 부르지 않은 행").isNull();
         assertThat(ClaudeBookService.claude2CallsInCycle(store, MON)).isZero();

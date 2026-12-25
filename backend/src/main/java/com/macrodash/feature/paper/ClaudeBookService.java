@@ -942,14 +942,17 @@ public class ClaudeBookService {
         return calls;
     }
 
-    /** 계좌2 개장 전 컷오프(§5-1 ⑤) — 목표 세션 E(기준 거래일 다음 거래일) 09:00 ET. 호출(≤300초)·검증이 첫 메뉴 시각 09:30 ET 전에 끝나게. */
+    /** 계좌2 개장 전 컷오프(§5-1 ⑤) — 목표 세션 E(기준 거래일 다음 거래일) 09:15 ET. 호출(≤300초)·검증이 개장 09:30 ET 전에 끝나게. */
     static Instant claude2Cutoff(com.macrodash.analytics.TradingCalendar calendar, LocalDate asOf) {
         LocalDate session = calendar.nextTradingDay(asOf);
         return java.time.ZonedDateTime.of(session, CLAUDE2_CUTOFF_ET, calendar.zone()).toInstant();
     }
 
-    /** 계좌2 개장 전 컷오프의 뉴욕 시각(§5-1 ⑤). */
-    static final java.time.LocalTime CLAUDE2_CUTOFF_ET = java.time.LocalTime.of(9, 0);
+    /**
+     * 계좌2 개장 전 컷오프의 뉴욕 시각(§5-1 ⑤). 개장 45분 전 결정(ADR 0039)에서는 확정 종가를 기다리는 기한이 09:00 ET라, 컷오프가 09:00이면 종가 없이 진행하는
+     * 밤에 계좌2만 늘 건너뛰었습니다(2026-12-16). 그래서 그 뒤의 한 주기(10분)가 들어가게 09:15로 둡니다(2026-12-25, ADR 0022 덧붙임).
+     */
+    static final java.time.LocalTime CLAUDE2_CUTOFF_ET = java.time.LocalTime.of(9, 15);
 
     /**
      * 미국 Claude 계좌2의 그 거래일 결정(계좌2 명세 §5-1·§4-1) — 정기({@code SCHEDULED}), 수동({@code MANUAL}), 앞으로 체결 출발({@code INITIAL}).
@@ -959,7 +962,7 @@ public class ClaudeBookService {
      * <ul>
      *   <li><b>이미 있는 행</b>: 그대로(재시도할 API 오류면 한 번 더 — 같은 행, 계좌1과 같음).</li>
      *   <li><b>상태</b>: 출발은 시작 전 계좌만, 정기·수동은 출발한 계좌만(시작 전이면 400). 일시정지면 계좌1처럼 정기는 {@code SKIPPED}, 수동은 400.</li>
-     *   <li><b>⑤ 개장 전 컷오프</b>: 지금이 E 09:00 ET 뒤면 부르지 않음 — 정기는 {@code SKIPPED}(사유 '개장 전 컷오프', 계좌1은 그대로 진행 — T17), 출발은
+     *   <li><b>⑤ 개장 전 컷오프</b>: 지금이 E 09:15 ET 뒤면 부르지 않음 — 정기는 {@code SKIPPED}(사유 '개장 전 컷오프', 계좌1은 그대로 진행 — T17), 출발은
      *       쓰지 않고 실패.</li>
      *   <li><b>④ 소상한</b>(정기만): 그 결정 주기 호출 수({@link #claude2CallsInCycle})가 {@code claude2.maxCallsPerCycle} 이상이면 부르지 않음(정기는
      *       {@code SKIPPED}, 출발은 실패). 하루 상한·정기 작업 몫 문턱은 계좌1과 같음({@link ClaudeSettings#callLimit}).</li>
@@ -1032,7 +1035,7 @@ public class ClaudeBookService {
         }
         Instant cutoff = claude2Cutoff(run.calendar(), asOf);
         if (!clock.instant().isBefore(cutoff)) {
-            String reason = "개장 전 컷오프 — 목표 세션 " + run.calendar().nextTradingDay(asOf) + " 09:00 ET(" + Kst.stamp(cutoff)
+            String reason = "개장 전 컷오프 — 목표 세션 " + run.calendar().nextTradingDay(asOf) + " " + CLAUDE2_CUTOFF_ET + " ET(" + Kst.stamp(cutoff)
                     + ") 뒤라 Claude를 부르지 않았습니다(첫 메뉴 시각 09:30 ET 전에 호출·검증이 끝나게)";
             if (initial) {
                 return Claude2Outcome.failed(reason, 0);

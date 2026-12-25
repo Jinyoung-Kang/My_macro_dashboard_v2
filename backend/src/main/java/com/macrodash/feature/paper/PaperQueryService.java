@@ -641,7 +641,7 @@ public class PaperQueryService {
     /**
      * 미국 Claude 계좌2 묶음(계좌2 명세 §13-1, ADR 0022) — {@code {book, status, startedOn, enabled, nextDecision:{tradingDate, atKst, atEt, cutoffKst,
      * cutoffEt}, cycle:{tradingDate, calls, cap}, bars, chainReady, checkpoint}}(장중 확인 {@code checkpoint} — 단계 2, {@link #checkpointStatus}). 다음 결정은 마감이 끝난 최근 세션 d의 계좌2 정기·출발 행이 아직 없으면 d, 있으면 d 다음 거래일의
-     * 결정 시각(설정 {@code decisionTimeKst} — 계좌1과 같은 시각)이고, 컷오프는 그 결정의 목표 세션 09:00 ET(§5-1 ⑤)입니다 — 계좌2가 꺼졌거나 시작
+     * 결정 시각(설정 {@code decisionTimeKst} — 계좌1과 같은 시각)이고, 컷오프는 그 결정의 목표 세션 09:15 ET(§5-1 ⑤)입니다 — 계좌2가 꺼졌거나 시작
      * 전이어도 그 창의 시각입니다(켜면 그때 냄). 이번 결정 주기 호출 수는 d의 계좌2 정기·출발·장중 확인 행(1 + 재시도 수 — {@link ClaudeBookService#claude2CallsInCycle})
      * 이고 상한은 {@code claude2.maxCallsPerCycle}. {@code bars}는 지금이 미국 정규장일 때만 1분봉 저장본의 받은 시각·나이·지연({@link ExecutionAudit#lagSeconds}
      * — SPY 기준, 모르면 null), 정규장 밖은 null(그때 값은 지연이 아니라 장이 닫힌 시간). 계좌2가 없으면(초기화 전) {@code status}·{@code startedOn}은 null.

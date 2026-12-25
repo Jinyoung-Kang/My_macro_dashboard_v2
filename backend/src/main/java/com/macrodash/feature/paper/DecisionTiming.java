@@ -31,7 +31,7 @@ final class DecisionTiming {
     static final String KR_KEY = "kr.decisionBeforeOpenMinutes";
     /** 저장할 수 있는 가장 큰 값(분) — 개장 10시간 전. */
     static final int MAX_MINUTES = 600;
-    /** 켤 때 미국의 가장 작은 값(분) — 호출(최대 300초)과 검증이 계좌2 개장 전 컷오프(09:00 ET)·첫 체결(09:40 ET) 전에 끝나게. */
+    /** 켤 때 미국의 가장 작은 값(분) — 호출(최대 300초)과 검증이 계좌2 개장 전 컷오프(09:15 ET)·첫 체결(09:40 ET) 전에 끝나게. */
     static final int US_MIN_MINUTES = 40;
     /** 켤 때 한국의 가장 작은 값(분) — 기한(개장 30분 전)보다 앞이어야 결정할 창이 생깁니다. */
     static final int KR_MIN_MINUTES = 45;
