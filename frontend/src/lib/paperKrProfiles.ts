@@ -85,6 +85,9 @@ const KR_FRAME_ACTIVATION_SETTINGS: AccountProfile["settings"] = [
   { key: "frameActivationTokenBudget", label: "펼치기 예산(두 시장 공유 — 조건·연결로 더 싣는 규칙)", unit: "토큰" },
 ];
 
+/** 손절 뒤 다시 들어오는 길 스위치(kr.claude2.returnPath)의 지금 값 이름표 — ON은 값만 있고 이 판에서는 OFF와 같습니다. */
+const KR_RETURN_PATH_LABELS = { OFF: "끔(OFF — 지금 그대로)", SHADOW: "기록만(SHADOW — 지금 그대로 보냄)", ON: "켬(ON — 아직 동작이 없어 끔과 같음)" };
+
 /** 장중 판단 고정 일정의 시각(kr.intradayFixedTimes — ADR 0039 덧붙임 2026-12-21)의 지금 값 이름표. */
 const KR_FIXED_TIMES_LABELS = { OPEN_AND_CLOSE: "개장 1시간 뒤·마감 40분 전(두 번)", CLOSE_ONLY: "마감 40분 전만(한 번)" };
 
@@ -311,6 +314,7 @@ export const KR_ACCOUNT_PROFILES: Readonly<Record<string, AccountProfile>> = {
     ],
     settings: [
       { key: "kr.claude2.riskProfile", label: "투자 성향" },
+      { key: "kr.claude2.returnPath", label: "손절 뒤 다시 들어오는 길(되돌릴 몫 세기 — 이어받기를 켠 자유 시점 판만)", labels: KR_RETURN_PATH_LABELS },
       { key: "kr.claude2.checkpoints", label: "장중 확인(세션당 최대 한 번 — 끈 판)" },
       { key: "kr.claude2.freeTiming", label: "자유 시점 판(지정 시각·장중 판단)" },
       { key: "kr.continuity", label: "판단 이어받기(진입 논거·남긴 조건을 다음 판단에 — 자유 시점 판만)" },

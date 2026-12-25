@@ -437,6 +437,9 @@ const US_FRAME_ACTIVATION_SETTINGS: AccountSettingSpec[] = [
   { key: "frameActivationTokenBudget", label: "펼치기 예산(두 시장 공유 — 조건·연결로 더 싣는 규칙)", unit: "토큰" },
 ];
 
+/** 손절 뒤 다시 들어오는 길 스위치(claude2.returnPath)의 지금 값 이름표 — ON은 값만 있고 이 판에서는 OFF와 같습니다. */
+const US_RETURN_PATH_LABELS = { OFF: "끔(OFF — 지금 그대로)", SHADOW: "기록만(SHADOW — 지금 그대로 보냄)", ON: "켬(ON — 아직 동작이 없어 끔과 같음)" };
+
 /** 장중 스탑 감시 스위치(stopWatch.mode)의 지금 값 이름표. */
 const US_STOP_WATCH_LABELS = {
   OFF: "끔(OFF — 시간별 관측치 스탑만)",
@@ -674,6 +677,7 @@ export const ACCOUNT_PROFILES: Readonly<Record<string, AccountProfile>> = {
       ...US_FRAME_ACTIVATION_SETTINGS,
       ...US_INTRADAY_SETTINGS,
       { key: "claude2.riskProfile", label: "투자 성향" },
+      { key: "claude2.returnPath", label: "손절 뒤 다시 들어오는 길(되돌릴 몫 세기 — 이어받기를 켠 자유 시점 판만)", labels: US_RETURN_PATH_LABELS },
       { key: "model", label: "모델" },
       { key: "decisionTimeKst", label: "결정 시각(KST, 계좌1과 같음)" },
       { key: "decisionBeforeOpenMinutes", label: "결정을 다음 개장 몇 분 전에(0 = 끔 — 결정 시각 그대로)", unit: "분" },

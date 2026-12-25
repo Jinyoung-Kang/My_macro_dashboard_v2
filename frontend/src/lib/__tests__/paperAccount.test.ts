@@ -216,6 +216,24 @@ describe("계좌의 지금 설정", () => {
     expect(rows["claude2.executionRecord"]).toBe("—");
     expect(rows.slippageBp).toBe("5bp");
   });
+
+  it("손절 뒤 다시 들어오는 길 스위치는 두 시장의 계좌2에만 — 값 셋의 이름표, ON은 아직 동작이 없다고 적음, 본문에 없으면 '—'", () => {
+    const value = (code: string, key: string, settings: Record<string, unknown>) =>
+      accountSettingRows(code, settings).find((row) => row.key === key)?.value;
+    for (const [code, key, wrap] of [
+      ["claude2", "claude2.returnPath", (mode: string) => ({ claude2: { returnPath: mode } })],
+      ["kr_claude2", "kr.claude2.returnPath", (mode: string) => ({ kr: { claude2: { returnPath: mode } } })],
+    ] as const) {
+      expect(value(code, key, wrap("OFF"))).toBe("끔(OFF — 지금 그대로)");
+      expect(value(code, key, wrap("SHADOW"))).toBe("기록만(SHADOW — 지금 그대로 보냄)");
+      expect(value(code, key, wrap("ON"))).toBe("켬(ON — 아직 동작이 없어 끔과 같음)");
+      expect(value(code, key, { claude2: {}, kr: { claude2: {} } })).toBe("—");
+    }
+    for (const [code, profile] of Object.entries({ claude: accountProfile("claude"), kr_claude: accountProfile("kr_claude"),
+      rules: accountProfile("rules"), kr_rules: accountProfile("kr_rules") })) {
+      expect(profile?.settings.some((spec) => spec.key.endsWith("returnPath")), code).toBe(false);
+    }
+  });
 });
 
 describe("계좌 구성", () => {
