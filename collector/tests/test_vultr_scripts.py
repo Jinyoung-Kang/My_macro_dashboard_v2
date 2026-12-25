@@ -65,6 +65,14 @@ def test_스크립트는_bash_문법이_맞고_실패하면_멈춘다(name):
     assert os.access(path, os.X_OK), f"{name}: 실행 권한(cron·user-data가 직접 부름)"
 
 
+def test_ADR0053_덜_끝난_꾸러미의_판정은_한_파일에만_있다():
+    text = (ROOT / "scripts/vultr/pkg-state.sh").read_text(encoding="utf-8")
+    assert "unfinished_pkgs() {" in text and "unfinished_kernel() {" in text
+    for name in ("maintenance.sh", "reboot-check.sh"):
+        other = (ROOT / "scripts/vultr" / name).read_text(encoding="utf-8")
+        assert "source scripts/vultr/pkg-state.sh" in other and "half-configured" not in other, name
+
+
 def test_tailscale_up은_auth_key를_stdin으로만_받고_tailnet_안에서만_연다():
     text = (ROOT / "scripts/vultr/tailscale-up.sh").read_text(encoding="utf-8")
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
@@ -200,7 +208,7 @@ def server(tmp_path):
     shutil.copy(ROOT / "scripts/vultr/realtrade-guard.sh", seed / "scripts/vultr/realtrade-guard.sh")   # 실제 매매 가드(source)
     shutil.copy(ROOT / "scripts/vultr/backup-age.sh", seed / "scripts/vultr/backup-age.sh")   # 끝 요약의 S3 백업 나이(QA-199)
     shutil.copy(ROOT / "scripts/vultr/reboot-check.sh", seed / "scripts/vultr/reboot-check.sh")   # 끝 요약의 재부팅 필요 여부
-    for name in ("disk-check.sh", "notify-common.sh"):                                            # 끝 요약의 디스크·inode 사용률
+    for name in ("disk-check.sh", "notify-common.sh", "pkg-state.sh"):                            # 끝 요약의 디스크·inode 사용률
         shutil.copy(ROOT / "scripts/vultr" / name, seed / "scripts/vultr" / name)
     shutil.copy(ROOT / "scripts/vultr/inventory.sh", seed / "scripts/vultr/inventory.sh")         # 끝의 버전 목록(ADR 0046)
     for name in ("db-backup.sh", "db-common.sh"):   # 배포 전 덤프(QA-200)가 부르는 것
@@ -1562,7 +1570,7 @@ def reboot_root(tmp_path):
     """서버 역할의 저장소 최상위 — reboot-check.sh(+ cron 길이 부르는 disk-check.sh)·db-common.sh와 서버 .env(Vultr 덧붙임 + 운영 텔레그램 봇)."""
     root = tmp_path / "My_macro_dashboard_v2"
     (root / "scripts/vultr").mkdir(parents=True)
-    for name in ("reboot-check.sh", "disk-check.sh", "notify-common.sh"):
+    for name in ("reboot-check.sh", "disk-check.sh", "notify-common.sh", "pkg-state.sh"):
         shutil.copy(ROOT / "scripts/vultr" / name, root / "scripts/vultr" / name)
     shutil.copy(ROOT / "scripts/db-common.sh", root / "scripts/db-common.sh")
     (root / ".env").write_text(f"COMPOSE_FILE=docker-compose.yml:compose.vultr.yml\nTELEGRAM_BOT_TOKEN={TG_TOKEN}\n"
@@ -1633,6 +1641,32 @@ def test_QA_1141_재부팅_안내는_정해_둔_결정_시각을_말하지_않�
     # 미국 결정은 서머타임이면 21:45 KST라 권장 창 안입니다 — 창이 결정까지 피한다고 말하지 않고 표를 보게 합니다.
     for text in (summary, alert):
         assert "한국 장·미국 장을 피" in text and "정기 결정은 DEVELOPMENT §7 '배포 창' 표에서 시각을 보고 피" in text
+
+
+def test_ADR0053_커널_설치가_덜_끝났으면_재부팅하라고_하지_않고_마저_끝내라고_알린다(reboot_root, fakes, tmp_path):
+    """주간 유지보수는 같은 상태에서 "재부팅하지 않음"이라고 멈춥니다 — 매일 점검이 "재부팅 필요"라고 하면 부팅하지 못할 커널로 재부팅하게 됩니다."""
+    extra = {**_reboot_flag(tmp_path, "linux-image-6.8.0-fake2-generic"), "FAKE_DPKG_UNFINISHED": "linux-image-6.8.0-fake2-generic"}
+    summary = _reboot_check(reboot_root, fakes, "--summary", **extra).stdout
+    assert "커널 설치가 덜 끝남(linux-image) — 끝내기 전에는 재부팅하지 않기" in summary
+    assert "먼저 sudo dpkg --configure -a, 그다음 sudo apt-get -f install" in summary and "재부팅은 16:00" not in summary
+    assert _reboot_check(reboot_root, fakes, **extra).returncode == 0
+    log = fakes[1].read_text(encoding="utf-8")
+    assert "text=[운영 서버] 커널 설치가 덜 끝남\n" in log and "• 재부팅 필요(패키지: linux-image-6.8.0-fake2-generic)" in log
+    assert "sudo dpkg --configure -a\n   sudo apt-get -f install" in log and "reboot-check.sh --summary" in log
+    assert "sudo reboot" not in log and "Server > Restart" not in log
+
+
+def test_ADR0053_자동_업데이트가_커널을_설치하는_중이면_끝나기를_기다렸다가_판정한다(reboot_root, fakes, tmp_path):
+    busy = Path(f"{fakes[1]}.dpkg-busy")
+    extra = {**_reboot_flag(tmp_path, "linux-base"), "FAKE_DPKG_BUSY": "linux-image-generic"}
+    busy.write_text("3\n", encoding="utf-8")
+    assert _reboot_check(reboot_root, fakes, **extra).returncode == 0
+    log = fakes[1].read_text(encoding="utf-8")
+    assert busy.read_text(encoding="utf-8").strip() == "0", "세 번 덜 끝난 모양을 보고 네 번째에 끝난 것을 봄"
+    assert "text=[운영 서버] 재부팅 필요\n" in log and "덜 끝남" not in log
+    busy.write_text("99\n", encoding="utf-8")
+    assert "커널 설치가 덜 끝남" in _reboot_check(reboot_root, fakes, "--summary", **extra).stdout
+    assert busy.read_text(encoding="utf-8").strip() == "98", "배포 끝의 한 줄 요약은 기다리지 않음"
 
 
 def test_reboot_check는_같은_날_같은_알림을_다시_보내지_않는다(reboot_root, fakes, tmp_path):

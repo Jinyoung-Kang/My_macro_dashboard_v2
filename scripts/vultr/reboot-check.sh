@@ -8,6 +8,8 @@
 #   · /var/run/reboot-required(패키지 목록은 .pkgs)가 있음
 #   · Livepatch가 지금 커널을 지원하지 않음, 점검·적용이 실패함, 지원 기한이 30일 안이거나 지남, 마지막 점검이 48시간보다 오래됨,
 #     상태를 읽지 못함(canonical-livepatch 없음 등)
+#   · 커널 설치가 덜 끝남(scripts/vultr/pkg-state.sh — 주간 유지보수와 같은 판정). 이때는 재부팅하라고 하지 않고 먼저 마저 끝내라고 합니다 —
+#     덜 끝난 커널로 재부팅하면 부팅하지 못할 수 있습니다(ADR 0053 덧붙임 2026-12-25)
 # Livepatch 상태는 root가 아니면 sudo -n으로 읽습니다(QA-417 후속 — cron에는 사용자 세션 버스가 없어 root가 아닌 사용자의 snap 실행이
 # 'is not a snap cgroup'으로 실패함, 2026-11-20 서버 재현). sudo -n이 안 되는 곳(PC 등)에서는 그냥 부릅니다.
 #
@@ -69,6 +71,19 @@ if [ -e "$flag" ]; then
     needs_reboot=1
     pkgs="$( (sort -u "$flag.pkgs" 2>/dev/null || true) | sed '/^$/d' | head -n 8 | paste -sd, - | sed 's/,/, /g')"
     reasons+=("재부팅 필요${pkgs:+(패키지: $pkgs)}")
+fi
+
+# 1-2. 커널 설치가 덜 끝났는지. 자동 업데이트가 설치하는 중에도 잠깐 이 모양이라, 알림을 보내는 cron 길만 1분 간격으로 열 번까지 다시 봅니다.
+kernel_left=""
+if [ -f scripts/vultr/pkg-state.sh ]; then
+    # shellcheck source=scripts/vultr/pkg-state.sh
+    source scripts/vultr/pkg-state.sh
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        kernel_left="$(unfinished_kernel 2>/dev/null)"
+        if [ -z "$kernel_left" ] || [ "$mode" != "" ] || [ "$attempt" = 10 ]; then break; fi
+        sleep 60
+    done
+    [ -z "$kernel_left" ] || reasons+=("커널 설치가 덜 끝남($kernel_left) — 끝내기 전에는 재부팅하지 않기")
 fi
 
 # 2. Livepatch — 지금 돌고 있는 커널의 항목(없으면 첫 항목)을 봅니다. 판정은 아래 python 한 곳.
@@ -166,7 +181,9 @@ if [ "${#reasons[@]}" -eq 0 ]; then
 else
     summary="경고: $(printf '%s; ' "${reasons[@]}")"
     summary="${summary%; }"
-    if [ -n "$needs_reboot" ]; then
+    if [ -n "$kernel_left" ]; then
+        summary+=" — 먼저 sudo dpkg --configure -a, 그다음 sudo apt-get -f install"
+    elif [ -n "$needs_reboot" ]; then
         summary+=" — 재부팅은 16:00~21:00 KST에(한국 장·미국 장을 피함 — 정기 결정은 DEVELOPMENT §7 '배포 창' 표에서 시각을 보고 피함, 순서는 '재부팅 뒤 확인')"
     else
         summary+=" — DEVELOPMENT §7 '재부팅 뒤 확인'"
@@ -194,9 +211,17 @@ if [ "$(cat "$sent" 2>/dev/null || true)" = "$stamp" ]; then
 fi
 
 # 운영 알림에는 할 일을 함께 적습니다(2026-11-13 사용자 요청 — 받은 사람이 그대로 따라 할 수 있게). 한 줄 요약(--summary)은 그대로입니다.
-if [ -n "$needs_reboot" ]; then text="[운영 서버] 재부팅 필요"; else text="[운영 서버] Livepatch 확인 필요"; fi
+if [ -n "$kernel_left" ]; then
+    text="[운영 서버] 커널 설치가 덜 끝남"
+elif [ -n "$needs_reboot" ]; then text="[운영 서버] 재부팅 필요"; else text="[운영 서버] Livepatch 확인 필요"; fi
 text+=$'\n\n사유\n'"$(printf '• %s\n' "${reasons[@]}")"
-if [ -n "$needs_reboot" ]; then
+if [ -n "$kernel_left" ]; then
+    # 재부팅 할 일은 적지 않습니다 — 마저 끝낸 다음 날의 점검이 재부팅이 필요하면 그때 알립니다.
+    text+=$'\n\n할 일 — 커널 설치 마저 끝내기(끝나기 전에는 재부팅하지 않기)'
+    text+=$'\n1. 셸에서 차례로\n   ssh ubuntu@my-macro-app\n   sudo dpkg --configure -a\n   sudo apt-get -f install'
+    text+=$'\n2. 확인(\'커널 설치가 덜 끝남\'이 없으면 됨)\n   cd ~/My_macro_dashboard_v2 && bash scripts/vultr/reboot-check.sh --summary'
+    text+=$'\n3. 2에 \'재부팅 필요\'가 남으면 그때 재부팅(16:00~21:00 KST, DEVELOPMENT §7 \'재부팅 뒤 확인\')'
+elif [ -n "$needs_reboot" ]; then
     text+=$'\n\n할 일 — 재부팅(16:00~21:00 KST)'
     text+=$'\n1. Vultr 화면 > my-macro-app > Server > Restart'
     text+=$'\n   또는 셸에서'
@@ -212,7 +237,10 @@ if [ -n "$livepatch_issue" ]; then
     text+=$'\n2. 다음 날 점검에서 사라지면 할 일 없음'
 fi
 text+=$'\n\n참고\n'
-if [ -n "$needs_reboot" ]; then
+if [ -n "$kernel_left" ]; then
+    text+=$'주간 유지보수(토 17:30 KST)도 이 상태에서는 아무것도 올리지 않고 멈춥니다.'
+    text+=$'\n\n직접 하기 어려우면 Claude Code에 "커널 설치 마저 끝내 줘"라고 하면 됩니다.'
+elif [ -n "$needs_reboot" ]; then
     text+=$'한국 장·미국 장을 피한 시각입니다. 정기 결정은 DEVELOPMENT §7 \'배포 창\' 표에서 시각을 보고 피합니다. 순서는 같은 절의 \'재부팅 뒤 확인\'.'
     text+=$'\n\n직접 하기 어려우면 Claude Code에 "재부팅해 줘"라고 하면 됩니다.'
 else

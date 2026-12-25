@@ -78,6 +78,8 @@ if [ "${1:-}" = -s ]; then
     [ "${FAKE_APT_FAIL:-}" != simulate ] || exit 100
     touch "$FAKE_LOG.phased"
     while read -r n; do
+        # 새 이름의 꾸러미(linux-image-<판>)를 함께 들여야 하는 커널은 진짜 apt처럼 --with-new-pkgs가 있을 때만 올릴 것에 나옵니다.
+        case " $* $n" in *" --with-new-pkgs "*) ;; *" linux-"*) continue ;; esac
         [ -z "$n" ] || grep -qxF -- "$n" "$FAKE_LOG.phased" || echo "Inst $n [9.9.9-0fake1] (9.9.9-0fake2 Fake:1/fakecode-updates [amd64])"
     done < "$FAKE_LOG.upg"
     exit 0
@@ -160,7 +162,7 @@ _DATE = ('#!/usr/bin/env bash\n'
          'if [ "$1" = "+%u %H%M" ]; then echo "$FAKE_KST_NOW"; else exec ' + _REAL_DATE + ' "$@"; fi\n')
 
 _COPIED = ["scripts/vultr/maintenance.sh", "scripts/vultr/deploy.sh", "scripts/vultr/realtrade-guard.sh", "scripts/vultr/backup-s3.sh",
-           "scripts/vultr/backup-age.sh", "scripts/vultr/reboot-check.sh", "scripts/vultr/disk-check.sh", "scripts/vultr/notify-common.sh",
+           "scripts/vultr/backup-age.sh", "scripts/vultr/reboot-check.sh", "scripts/vultr/disk-check.sh", "scripts/vultr/notify-common.sh", "scripts/vultr/pkg-state.sh",
            "scripts/vultr/inventory.sh", "scripts/vultr/tailscale-up.sh", "scripts/db-backup.sh", "scripts/db-common.sh",
            "deploy/vultr/Caddyfile"]
 
@@ -478,8 +480,26 @@ def test_ADR0053_커널_올림이_덜_끝나면_이미지도_재부팅도_하지
     assert not (maint.here / "backups/.maintenance-reboot").exists()
     [msg] = [m for m in maint.messages() if "주간 유지보수" in m]
     assert "✗ 2 커널: 올림 실패(linux-generic, linux-image-generic, linux-headers-generic) — 재부팅하지 않음" in msg
-    assert "sudo dpkg --configure -a" in msg
+    assert _FINISH in msg and "systemd-run" in msg and "docker compose ps" in msg
     _no_versions_or_secrets(maint, result.stdout)
+
+
+# 앞의 명령만으로는 지우다 만 옛 커널(half-installed)과 다 풀지 못한 것(unpacked)이 남습니다 — 둘을 차례로, 그리고 확인까지 적습니다.
+_FINISH = ("sudo dpkg --configure -a\n   sudo apt-get -f install\n   cd ~/My_macro_dashboard_v2 && bash scripts/vultr/maintenance.sh --dry-run")
+
+
+@pytest.mark.parametrize("state", ["install ok half-installed", "deinstall ok half-installed", "install ok unpacked", "install ok half-configured",
+                                   "install ok triggers-awaited", "install ok triggers-pending"])
+def test_ADR0053_덜_끝난_모양은_어느_것이든_멈춘다(maint, state):
+    result = maint.run(FAKE_DPKG_UNFINISHED="linux-image-6.8.0-fake1-generic", FAKE_DPKG_STATE=state, FAKE_KSTA="3")
+    assert result.returncode == 1, result.stdout
+    assert not [c for c in maint.calls() if c.startswith(("apt-get install", "compose build", "systemctl reboot"))]
+
+
+@pytest.mark.parametrize("state", ["deinstall ok config-files", "unknown ok not-installed", "hold ok installed"])
+def test_ADR0053_지운_커널의_설정만_남은_것은_덜_끝난_것이_아니다(maint, state):
+    result = maint.run(FAKE_DPKG_UNFINISHED="linux-image-6.8.0-fake1-generic", FAKE_DPKG_STATE=state)
+    assert result.returncode == 0, maint.side("") + result.stdout
 
 
 @pytest.mark.parametrize("left,named", [("linux-image-generic", "linux-image-generic"), ("linux-image-6.8.0-fake2-generic", "linux-image")])
@@ -490,7 +510,8 @@ def test_ADR0053_자동_업데이트가_커널을_덜_끝냈으면_아무것도_
     assert result.returncode == 1, result.stdout
     assert not [c for c in maint.calls() if c.startswith(("apt-get install", "compose build", "systemctl reboot"))]
     [msg] = maint.messages()
-    assert f"✗ 2 패키지: 지난 올림이 덜 끝난 꾸러미({named})" in msg and "sudo dpkg --configure -a" in msg
+    assert f"✗ 2 패키지: 지난 올림이 덜 끝난 꾸러미({named}) — 재부팅하지 않음" in msg and _FINISH in msg
+    assert "systemd-run" in msg and "deploy.sh" not in msg, "커널이면 배포가 아니라 유지보수를 다시 — 새 커널로 재부팅하는 단계까지"
     _no_versions_or_secrets(maint)
     [saved] = (maint.here / "backups/maintenance").glob("*.log")
     assert left == named or left in saved.read_text(encoding="utf-8"), "온전한 이름은 서버의 출력 파일에"
@@ -568,7 +589,7 @@ def test_QA_1144_지난주에_덜_끝난_Docker는_이미지를_다시_빌드하
     assert result.returncode == 1, result.stdout
     assert not [c for c in maint.calls() if c.startswith(("compose build", "systemctl reboot"))]
     [msg] = maint.messages()
-    assert "✗ 2 패키지: 지난 올림이 덜 끝난 꾸러미(docker-ce, containerd.io)" in msg and "sudo dpkg --configure -a" in msg
+    assert "✗ 2 패키지: 지난 올림이 덜 끝난 꾸러미(docker-ce, containerd.io)\n" in msg and _FINISH in msg and "deploy.sh --no-fetch" in msg
     _no_versions_or_secrets(maint)
 
 
@@ -576,6 +597,8 @@ def test_QA_1144_미리_보기도_덜_끝난_꾸러미를_알린다(maint):
     result = maint.run("--dry-run", FAKE_DPKG_UNFINISHED="tailscale")
     assert result.returncode == 0, result.stdout
     assert "✗ 지난 올림이 덜 끝난 꾸러미: tailscale" in result.stdout
+    kernel = maint.run("--dry-run", FAKE_DPKG_UNFINISHED="linux-image-6.8.0-fake2-generic").stdout
+    assert "✗ 지난 올림이 덜 끝난 꾸러미: linux-image —" in kernel and "sudo apt-get -f install" in kernel
     assert "덜 끝난 꾸러미" not in maint.run("--dry-run").stdout
 
 

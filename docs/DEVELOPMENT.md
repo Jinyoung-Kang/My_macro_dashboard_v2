@@ -892,7 +892,7 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
 1. S3 백업(`backup-s3.sh`).
 2. `apt-get update` 뒤 Docker(`docker-ce`·`docker-ce-cli`·`docker-ce-rootless-extras`·`docker-compose-plugin`·`containerd.io`·`docker-buildx-plugin`)와 Git PPA(`git`·`git-man`)의 보류만
    `--only-upgrade`(needrestart는 목록만). 이어서 커널 메타 꾸러미(`linux-generic`·`linux-image-generic`·`linux-headers-generic`)를 따로 올립니다 — 자동 업데이트도 올리지만 보안 저장소에 올라온
-   뒤라 며칠 늦습니다. 배포판이 단계적으로 내보내는 중이라 미룬 판은 올리지 않습니다. 커널 올림이 실패하거나 지난 설치가 덜 끝나 있으면 이미지도 재부팅도 하지 않고 멈춥니다.
+   뒤라 몇 시간 ~ 며칠 늦을 수 있습니다. 배포판이 단계적으로 내보내는 중이라 미룬 판은 올리지 않습니다. 커널 올림이 실패하거나 지난 설치가 덜 끝나 있으면 이미지도 재부팅도 하지 않고 멈춥니다.
    그 밖의 보류는 올리지 않고 보고에 이름만 적습니다.
 3. `deploy.sh --no-fetch` — 코드를 받지 않고(날짜를 정해 배포하기로 한 main의 변경이 저절로 나가지 않게) 다시 빌드·기동, 이미지 안 OS 패키지 층은 `OS_PKG_REFRESH=<그날 날짜>`로 새로.
 4. Tailscale — 보류가 있으면 따로 올리고, 올릴 것이 없어도 넷을 봅니다: `tailscaled` 동작 · tailnet `Running` · `tailscale serve`의 `127.0.0.1:8201` 줄 · 이름 조회(`/etc/resolv.conf`가
@@ -929,7 +929,10 @@ cron 등록(서버 ubuntu — 서버 시간대는 UTC, 08:30 UTC = 토 17:30 KST
 ```
 
 실패 알림을 받았을 때: 알림의 '할 일'을 따르고(멈춘 단계마다 다름), 고친 뒤 위 systemd 단위로 다시 돌리거나 다음 토요일을 기다립니다. 같은 실행 안에서 재시도하지 않으므로
-단계 1(백업)·2(apt)에서 멈췄으면 컨테이너는 그대로이고, 3(이미지)에서 멈췄으면 `docker compose ps`로 내려간 서비스를 보고 `bash scripts/vultr/deploy.sh --no-fetch`로 다시 띄웁니다.
+단계 1(백업)·2(apt)에서 멈췄으면 컨테이너는 그대로입니다(다만 그 실행에서 Docker를 이미 올린 뒤 커널에서 멈췄으면 `docker compose ps`로 한 번 봄).
+'덜 끝난 꾸러미'로 멈췄으면 `sudo dpkg --configure -a`, 이어서 `sudo apt-get -f install` — 앞의 것만으로는 지우다 만 옛 커널과 다 풀지 못한 꾸러미가 남습니다. 매일 16:10의 `reboot-check.sh`도 같은 판정
+(`scripts/vultr/pkg-state.sh`)을 보고, 커널이 덜 끝났으면 재부팅하라고 하지 않습니다.
+3(이미지)에서 멈췄으면 `docker compose ps`로 내려간 서비스를 보고 `bash scripts/vultr/deploy.sh --no-fetch`로 다시 띄웁니다.
 
 ### 할 일 알림 (cron, 예약한 날만 — 2026-12-07)
 

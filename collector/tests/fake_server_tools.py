@@ -136,11 +136,16 @@ esac
 _FAKE_DPKG_QUERY = """#!/usr/bin/env bash
 echo "dpkg-query $*" >> "$FAKE_LOG.host"
 case " ${FAKE_HOST_FAIL:-} " in *" dpkg-query "*) exit 2 ;; esac
-# 꾸러미 하나의 상태 — FAKE_DPKG_UNFINISHED에 이름이 있으면 설정이 덜 끝난 모양(진짜 dpkg의 세 낱말 그대로).
+# 꾸러미 하나의 상태 — FAKE_DPKG_UNFINISHED에 이름이 있으면 덜 끝난 모양(진짜 dpkg의 세 낱말 그대로 — FAKE_DPKG_STATE로 바꿈).
+# <기록>.dpkg-busy에 수가 있으면 물을 때마다 하나씩 줄고 0이 되면 끝난 모양(자동 업데이트가 설치하는 중).
 if [ "${1:-}" = -W ] && [ "${2:-}" = '-f=${Status}' ]; then
     unfinished="${FAKE_DPKG_UNFINISHED:-}"
     [ ! -e "$FAKE_LOG.kernel-done" ] || unfinished="$unfinished ${FAKE_KERNEL_LEAVES_UNFINISHED:-}"
-    case " $unfinished " in *" ${3:-} "*) printf 'install ok half-configured' ;; *) printf 'install ok installed' ;; esac
+    if [ -s "$FAKE_LOG.dpkg-busy" ] && [ "${3:-}" = "${FAKE_DPKG_BUSY:-}" ]; then
+        left="$(cat "$FAKE_LOG.dpkg-busy")"
+        if [ "$left" -gt 0 ]; then echo "$((left - 1))" > "$FAKE_LOG.dpkg-busy"; unfinished="$unfinished $3"; fi
+    fi
+    case " $unfinished " in *" ${3:-} "*) printf '%s' "${FAKE_DPKG_STATE:-install ok half-configured}" ;; *) printf 'install ok installed' ;; esac
     exit 0
 fi
 # 설치된 커널 꾸러미의 이름(FAKE_DPKG_KERNELS, 기본은 메타 하나와 판 둘).
