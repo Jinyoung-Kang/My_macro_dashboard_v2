@@ -396,6 +396,7 @@ class BriefingTest {
         assertThat(schema.validate(missing)).isNotEmpty();
         assertThat(schema.validate(ok.deepCopy().put("schemaVersion", 2))).isNotEmpty();
         assertThat(schema.forApi()).isNotNull();
+        assertThat(Briefing.PROMPT).as("결정 때의 값을 오늘 확인된 것으로 쓰지 않게(QA-1159)").contains(Briefing.VALUE_FROM + "이 DECISION이면");
         assertThat(Briefing.PROMPT).contains("120자 이내").contains("700자 이내").contains("500자 이내").contains("160자 이내").contains("300자 이내")
                 .contains("모의 매매의 입력으로 쓰이지 않는다");
         Map<String, Object> defaults = Briefing.defaultsBody();

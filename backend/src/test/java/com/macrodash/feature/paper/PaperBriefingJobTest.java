@@ -341,11 +341,53 @@ class PaperBriefingJobTest {
         return sent.get(0);
     }
 
+    @Test
+    @DisplayName("QA-1159 결정 때의 값은 그 조건을 남긴 결정에서, 계좌마다 자기 결정에서 읽는다 — 같은 날 수동 결정이 뒤에 있으면 그 결정의 조건과 값, 다른 계좌의 값과 섞이지 않음. "
+            + "패킷에 그 값이 없으면 '평가 불가'이고 결정 때의 값이라고 적지 않음")
+    void decisionValuesComeFromTheDecisionThatLeftTheCondition() {
+        store.books.put(PaperBooks.CLAUDE2, new Book(PaperBooks.CLAUDE2, PaperBooks.KIND_CLAUDE, "Claude 계좌2", 100_000,
+                LocalDate.of(2026, 11, 2), PaperBooks.ACTIVE, store.dbNow, Book.MARKET_US, "USD"));
+        store.states.put(PaperBooks.CLAUDE2, new BookState(PaperBooks.CLAUDE2, 100_000, 100_000, 0, 0, store.dbNow, store.dbNow,
+                LocalDate.of(2026, 11, 11), store.dbNow));
+        LocalDate asOf = LocalDate.of(2026, 11, 11);
+        decisionLeaving(PaperBooks.CLAUDE, asOf, "hyOas", 3.5, regime(2.91));
+        decisionLeaving(PaperBooks.CLAUDE, asOf, RuleBookService.MANUAL, "hyOas", 3.5, regime(3.9));
+        decisionLeaving(PaperBooks.CLAUDE2, asOf, "hyOas", 3.5, regime(2.0));
+        enable(false);
+        assertThat(run(UsPaperMarket.INSTANCE, US_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+        assertThat(conditionOf(PaperBooks.CLAUDE).get("current").asDouble()).as("뒤에 한 수동 결정의 값").isEqualTo(3.9);
+        assertThat(conditionOf(PaperBooks.CLAUDE).get("status").asString()).isEqualTo("충족");
+        assertThat(conditionOf(PaperBooks.CLAUDE2).get("current").asDouble()).as("계좌2 자기 결정의 값").isEqualTo(2.0);
+        assertThat(conditionOf(PaperBooks.CLAUDE2).get("status").asString()).isEqualTo("미충족");
+
+        setUp();
+        rows.clear();
+        decisionLeaving(PaperBooks.CLAUDE, asOf, "hyOas", 3.5, MAPPER.createObjectNode());
+        enable(false);
+        assertThat(run(UsPaperMarket.INSTANCE, US_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+        assertThat(onlyCondition("US " + US_SESSION).get("status").asString()).isEqualTo("평가 불가");
+        assertThat(onlyCondition("US " + US_SESSION).has(Briefing.VALUE_FROM)).isFalse();
+    }
+
+    private tools.jackson.databind.JsonNode conditionOf(String code) {
+        for (tools.jackson.databind.JsonNode book : rows.get("US " + US_SESSION).facts().get("books")) {
+            if (code.equals(book.path("code").asString())) {
+                assertThat(book.get("conditions")).hasSize(1);
+                return book.get("conditions").get(0);
+            }
+        }
+        throw new AssertionError("브리핑 사실에 계좌가 없음: " + code);
+    }
+
     /** 그 세션을 목표로 한 정기 결정 한 건(기준 거래일 {@code asOf}) — 응답에 조건 하나, 패킷은 결정 때 값이 든 섹션 하나. */
     private void decisionLeaving(String code, LocalDate asOf, String metric, double level, ObjectNode packet) {
+        decisionLeaving(code, asOf, RuleBookService.SCHEDULED, metric, level, packet);
+    }
+
+    private void decisionLeaving(String code, LocalDate asOf, String kind, String metric, double level, ObjectNode packet) {
         ObjectNode response = MAPPER.createObjectNode().put("schemaVersion", 3);
         response.putArray("conditions").addObject().put("metric", metric).put("op", "ABOVE").put("level", level).put("then", "다시 본다").putNull("ticker");
-        store.insertDecisionIfAbsent(new com.macrodash.store.PaperStore.Decision(0, code, asOf, RuleBookService.SCHEDULED, store.dbNow, "OK",
+        store.insertDecisionIfAbsent(new com.macrodash.store.PaperStore.Decision(0, code, asOf, kind, store.dbNow, "OK",
                 "claude-sonnet-5-6", 22, 40, asOf, 30.0, packet, null, null, response, null, null, List.of(), true, 1000L, 0));
     }
 
