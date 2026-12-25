@@ -2837,6 +2837,61 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @DisplayName("QA-1158: 같은 키로 다시 보낼 횟수(12번)를 다 쓴 매도는 7분을 채우지 않고 마지막으로 보낸 30초 뒤에 판정 — 더 보낼 것이 없음")
+    void qa1158DoesNotWaitAfterTheLastResend() {
+        when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
+        heldStopDay();
+        run("11:00:10");
+        AtomicInteger judged = judgingReads(heldNow());
+        for (int i = 1; i <= 10; i++) {   // 11:03:30까지 20초마다 — 처음까지 열한 번
+            clock.set(kst("2026-11-06T11:00:10").plusSeconds(20L * i));
+            job.cycle(clock.now);
+        }
+        run("11:03:50");   // 열두 번째
+        run("11:04:10");
+        int justSent = judged.get();
+        run("11:04:20");
+
+        assertThat(sentSummaries()).hasSize(12).allMatch(o -> o.equals("SELL " + A + " DAY 100"));
+        assertThat(justSent).as("다시 보내는 동안과 마지막으로 보낸 뒤 30초").isZero();
+        assertThat(judged.get()).isEqualTo(1);
+        assertUnfilledOnce(901);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 정규장 끝 1분 전부터는 결과를 모르는 종가 매도를 다시 보내는 중이어도 기다리지 않음 — 수집기가 더는 주문을 받지 않아 늦출 것이 없음")
+    void qa1158DoesNotWaitInTheLastMinute() {
+        when(client.placeOrder(anyString())).thenReturn(new OrderResult(Outcome.UNKNOWN, null, "collector-timeout", null));
+        heldStopDay();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, B, new String[]{"50", "20000"}), Map.of());
+        dueList(stopDue(901, A, "NEXT_CLOSE", kst("2026-11-06T15:20")), stopDue(902, B, "NEXT_CLOSE", kst("2026-11-06T15:20")));
+        openAtToss(appSellOfA());
+        run("15:25:10");   // A는 앱의 매도가 보유만큼이라 닫고, B는 보낸 결과를 모름 — 15:32:10까지 다시 보냄
+        AtomicInteger judged = judgingReads(heldNow());
+        run("15:28:10");   // 두 종가 창이 끝남
+        run("15:29:00");
+        int whileOrdersMayGo = judged.get();
+        run("15:29:10");
+
+        assertThat(whileOrdersMayGo).as("수집기가 주문을 받는 15:29:00까지 읽은 수").isZero();
+        assertThat(judged.get()).isEqualTo(1);
+        assertStopTotals(1, 0, 1, 0);
+        assertThat(lastStopRoots()).isEqualTo("[901]");
+    }
+
+    @Test
+    @DisplayName("QA-1158: 알림 판정이 더 기다리지 않는 정규장 끝 1분 전은 수집기가 장중 주문을 그만 받는 때(DAY_CLOSE_BEFORE)와 같다")
+    void qa1158LastMinuteMatchesTheCollector() throws Exception {
+        java.nio.file.Path trade = java.nio.file.Path.of("../collector/app/services/toss_trade.py");
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.Files.exists(trade), "collector/app/services/toss_trade.py를 찾을 수 없습니다");
+        java.util.regex.Matcher close = java.util.regex.Pattern.compile("(?m)^DAY_CLOSE_BEFORE\\s*=\\s*timedelta\\(seconds=(\\d+)\\)")
+                .matcher(java.nio.file.Files.readString(trade));
+
+        assertThat(close.find()).as("DAY_CLOSE_BEFORE").isTrue();
+        assertThat(Long.parseLong(close.group(1))).isEqualTo(RealTradeJob.LAST_ORDER_BEFORE_CLOSE.toSeconds());
+    }
+
+    @Test
     @DisplayName("QA-1158: 토스 조회가 모두 27초씩 걸려 실패하는 동안에도 다른 스탑을 팔아 볼 기회는 알림용 읽기가 없을 때와 같음(다섯 번 시작) — 그 창 안에서 알림용으로 읽지 않음")
     void qa1158FailingReadsDoNotTakeTheOtherStopsWindow() {
         anotherStopInTheJudgingCycle();
@@ -2930,6 +2985,32 @@ class RealTradeJobDbTest {
     }
 
     @Test
+    @DisplayName("QA-1158: 한 주기에 보유를 두 번 읽었으면 나중 것(주문을 정하려고 읽은 것)으로 판정 — 그 사이 앱의 매도가 체결됐으면 놓침이 아님")
+    void qa1158JudgesWithTheLaterReadOfTheCycle() {
+        heldStopDay();
+        dueList(stopDue(901, A, "MARKET", kst("2026-11-06T10:59")), stopDue(902, B, "MARKET", kst("2026-11-06T11:00")),
+                stopDue(903, C, "MARKET", kst("2026-11-06T11:03:05")));
+        openAtToss(appSellOfA());
+        run("10:59:10");   // 901은 앱의 매도 때문에 주문 없이 닫힘
+        when(client.preflight(any(), any())).thenReturn(Reply.failed("collector-timeout"));
+        run("11:00:10");
+        run("11:02:50");   // 902(보유 없는 B)는 조회가 이어서 실패해 닫지 못한 채 창이 끝남
+        openAtToss();
+        preflight("6000000", Map.of(C, new String[]{"30", "10000"}), Map.of(A, "50000", B, "20000"));
+        Reply<Preflight> later = heldNow();
+        preflight("1000000", Map.of(A, new String[]{"100", "50000"}, C, new String[]{"30", "10000"}), Map.of(B, "20000"));
+        when(client.preflight(any(), org.mockito.ArgumentMatchers.argThat(sell -> sell != null && !sell.isEmpty()))).thenReturn(later);
+        run("11:03:10");   // 902의 예전 판정이 읽을 때는 A가 있었고, 903을 팔려고 읽을 때는 앱의 매도가 체결됨
+        when(client.order("T-1")).thenReturn(Reply.of(broker("T-1", C, "SELL", "DAY", "FILLED", "30", "30", clock.now, clock.now)));
+        preflight("6300000", Map.of(), Map.of(A, "50000", B, "20000", C, "10000"));
+        run("11:03:20");
+        run("15:19:40");
+
+        assertOrdersUnchanged("SELL " + C + " DAY 30");
+        assertStopTotals(1, 0, 0, 0);
+    }
+
+    @Test
     @DisplayName("QA-1158: 앞 주기에 낸 같은 종목의 매도가 아직 체결되지 않았으면, 또 다른 스탑을 내려고 읽은 보유로도 판정하지 않음 — 다 팔렸으면 끝까지 조용함")
     void qa1158DoesNotJudgeTheSymbolStillBeingSold() {
         heldStopDay();
@@ -2995,6 +3076,22 @@ class RealTradeJobDbTest {
 
         assertThat(sentSummaries()).as("같은 키로 다시 보내는 것은 그대로").hasSize(3).allMatch(o -> o.equals("SELL " + A + " DAY 100"));
         assertStopTotals(1, 0, 0, 0);
+    }
+
+    @Test
+    @DisplayName("QA-1158: 창 끝에 낸 매도는 보낸 때부터 30초가 지나야 판정 — 그때도 남았으면 덜 체결 1")
+    void qa1158JudgesTheLateSellAfterThirtySeconds() {
+        heldStopDay();
+        run("11:02:50");   // T-1 — 체결되지 않음
+        AtomicInteger judged = judgingReads(heldNow());
+        run("11:03:10");
+        int early = judged.get();
+        run("11:03:20");
+
+        assertOrdersUnchanged("SELL " + A + " DAY 100");
+        assertThat(early).as("보낸 지 20초").isZero();
+        assertThat(judged.get()).isEqualTo(1);
+        assertUnfilledOnce(901);
     }
 
     @Test
