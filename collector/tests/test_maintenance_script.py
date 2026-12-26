@@ -50,6 +50,11 @@ case " $* " in
         for ((i = 0; i < ${FAKE_ERROR_LINES:-0}; i++)); do echo "backend-1  | 2026-12-05 ERROR fake failure $i"; done
         echo "backend-1  | 2026-12-05 INFO fine"
         exit 0 ;;
+    *" compose config --images browser "*) echo my_macro_dashboard_v2-browser; exit 0 ;;
+    *" image inspect --format {{.Id}} my_macro_dashboard_v2-browser "*) echo sha256:fake1; exit 0 ;;
+    *" run --rm --name my-macro-browser-check "*)
+        if [ -n "${FAKE_SELFCHECK_FAIL:-}" ]; then printf '%s\n' '✗ 5. UDP가 나가지 않음 — Chrome 9.9.9-0fake2' '결과: 실패 1건'; exit 1; fi
+        printf '%s\n' '✓ 0. 드라이버의 Node — Node 9.9.9-0fake2' '결과: 통과'; exit 0 ;;
     *" system df "*)
         printf 'Images\t9.9GB\t1.1GB (11%%)\nContainers\t12.3MB\t0B (0%%)\nLocal Volumes\t7.7GB\t0B (0%%)\nBuild Cache\t1.2GB\t0.8GB\n'
         exit 0 ;;
@@ -163,7 +168,7 @@ _DATE = ('#!/usr/bin/env bash\n'
 
 _COPIED = ["scripts/vultr/maintenance.sh", "scripts/vultr/deploy.sh", "scripts/vultr/realtrade-guard.sh", "scripts/vultr/backup-s3.sh",
            "scripts/vultr/backup-age.sh", "scripts/vultr/reboot-check.sh", "scripts/vultr/disk-check.sh", "scripts/vultr/notify-common.sh", "scripts/vultr/pkg-state.sh",
-           "scripts/vultr/inventory.sh", "scripts/vultr/tailscale-up.sh", "scripts/db-backup.sh", "scripts/db-common.sh",
+           "scripts/vultr/browser-check.sh", "scripts/vultr/inventory.sh", "scripts/vultr/tailscale-up.sh", "scripts/db-backup.sh", "scripts/db-common.sh",
            "deploy/vultr/Caddyfile"]
 
 
@@ -387,13 +392,35 @@ def test_ADR0053_순서대로_올리고_Tailscale은_이미지_뒤에_따로_올
     assert msg.startswith("[운영 서버] 주간 유지보수 ✓ 끝\n\n단계\n✓ 0 점검")
     for line in ("✓ 1 S3 백업", "✓ 2 패키지: Docker·Git 3개 올림(docker-ce, containerd.io, git)",
                  f"✓ 3 이미지: 다시 빌드·기동(main@{head[:7]}", "✓ 4 Tailscale: 올림, 확인 넷 통과", "✓ 5 재부팅: 필요 없음",
-                 "✓ 6 확인:", "참고: 기동 뒤 5분의 ERROR 줄 0개", "✓ 7 버전 목록 갱신", "남은 보류(올리지 않음 — 배포판 보안 수정은 자동 업데이트)\nlibfake-other"):
+                 "✓ 6 확인:", "참고: 기동 뒤 5분의 ERROR 줄 0개", "✓ 브라우저 이미지의 실제 Chrome 확인 통과(", "✓ 7 버전 목록 갱신", "남은 보류(올리지 않음 — 배포판 보안 수정은 자동 업데이트)\nlibfake-other"):
         assert line in msg, (line, msg)
     assert "할 일" not in msg
     _no_versions_or_secrets(maint, result.stdout, result.stderr)
     logs = list((maint.here / "backups/maintenance").glob("*.log"))
     assert len(logs) == 1 and oct(logs[0].stat().st_mode & 0o777) == "0o600", "자세한 출력은 소유자만"
     assert SECRET not in logs[0].read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("reboot", [False, True], ids=["재부팅_없음", "재부팅_뒤"])
+def test_ADR0053_새_브라우저_이미지가_실제_Chrome_확인에_실패하면_끝내되_제목과_할_일에_알린다(maint, reboot):
+    """
+    유지보수는 코드 변경 없이 Chrome·Node의 새 판을 들이므로 CI가 보지 못한 판이 처음 도는 곳입니다. 배포 출력은 로그 파일에만 남아 사람이 보지
+    않으므로 보고 한 통에 실어야 합니다. 화면·모의 매매는 그대로 도므로 유지보수를 실패로 만들지는 않습니다(재부팅 단계도 그대로).
+    """
+    result = maint.run(FAKE_SELFCHECK_FAIL="1", **({"FAKE_KSTA": "3"} if reboot else {}))
+    assert result.returncode == 0, result.stdout + result.stderr
+    if reboot:
+        assert maint.index("systemctl reboot") > 0 and maint.messages() == [], "확인 실패가 재부팅을 막지 않음, 보고는 부팅 뒤 한 통"
+        result = maint.run("--after-reboot", MAINT_BOOT_EPOCH=str(int(time.time()) - 400))     # 컨테이너를 다시 띄우지 않고 남은 기록을 읽음
+        assert result.returncode == 0, result.stdout + result.stderr
+    assert len([c for c in maint.calls() if c.startswith("run --rm --name my-macro-browser-check ")]) == 1
+
+    [msg] = maint.messages()
+    assert msg.startswith("[운영 서버] 주간 유지보수 ✓ 끝 — 경고: 브라우저 이미지\n\n단계\n")
+    assert "경고: 브라우저 이미지의 실제 Chrome 확인 실패 — 1건" in msg and "✓ 7 버전 목록 갱신" in msg
+    todo = msg[msg.index("\n\n할 일\n1. "):]
+    assert "browser-check.sh" in todo and '"브라우저 이미지 확인 실패 봐 줘"' in todo
+    _no_versions_or_secrets(maint, result.stdout, result.stderr)
 
 
 def test_ADR0053_올릴_것이_없어도_이미지는_다시_빌드하고_ERROR_줄을_센다(maint):

@@ -572,16 +572,20 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
 - 나가는 길 확인(ADR 0026 덧붙임 '브라우저의 나가는 길', QA-414): Chrome은 컨테이너 루프백의 필터 프록시로만 나갑니다. 배포가 주에 한 번(ISO 주가 바뀐 뒤 첫 배포 —
   배포 끝 요약의 'Chrome 새로 받기 주기 값'이 바뀐 배포) Chrome 안정판을 새로 받고(QA-1004), 그 앞의 층이 바뀐 배포에서도 주기 값과 상관없이 새로 받습니다 — 베이스 이미지,
   드라이버의 Node(`node:24-slim`의 새 판 — ADR 0026 덧붙임 '브라우저 드라이버의 Node.js를 공식 이미지에서 가져옴'), `sidecar/pinned.txt`. 배포 로그의 browser 빌드에서
-  `patchright install` 줄이 `CACHED`가 아니면 새로 받은 것입니다. CI의 확인은 push 때 받은 판만 보고 배포는 확인을 돌리지 않으므로(`/health`는 브라우저를 띄우지 않음), 그런 배포 뒤
-  서버에서 한 번 돌립니다 — 망이 없는 새 컨테이너에서 그 안의 루프백 서버만 쓰고(외부 요청 없음, 돌고 있는 `browser`를 건드리지 않음), 20초쯤 걸리며 메모리를 1g까지 씁니다:
-  `cd ~/My_macro_dashboard_v2 && docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=collector/sidecar/seccomp.json --init --memory 1g --shm-size 256m my_macro_dashboard_v2-browser xvfb-run -a python -m sidecar.selfcheck`
-  — 마지막 줄이 `결과: 통과`. 실패한 줄이 `5.`·`7.`·`8.`이면 Chrome이 WebRTC·이름 풀이 스위치를 바꾼 것입니다(`collector/sidecar/driver.py`의 `EGRESS_ARGS`).
+  `patchright install` 줄이 `CACHED`가 아니면 새로 받은 것입니다. CI의 확인은 push 때 받은 판만 보고 `/health`는 브라우저를 띄우지 않으므로, 배포가 끝에 새 이미지로 실제 Chrome을 띄워
+  봅니다(`scripts/vultr/browser-check.sh` — 주간 유지보수의 빌드도 같은 길). 망이 없는 새 컨테이너에서 그 안의 루프백 서버만 쓰고(외부 요청 없음, 돌고 있는 `browser`를 건드리지 않음), 20~30초 걸리며
+  메모리를 1g까지 씁니다. 이미 통과한 이미지면 건너뛰고, 여유 메모리가 1GB 미만이면 돌리지 않습니다. 배포 출력에서 볼 줄:
+  - `✓ 브라우저 이미지의 실제 Chrome 확인 …개 통과` — 할 일 없음.
+  - `경고: 브라우저 이미지의 실제 Chrome 확인 실패` — 배포는 끝났고 화면·모의 매매는 그대로지만 계층 2를 쓰는 출처의 수집이 실패할 수 있습니다. 실패한 줄이 함께 나오고 전체 출력은 `backups/.browser-check.log`(소유자만).
+    한 번 더 돌려 봅니다: `cd ~/My_macro_dashboard_v2 && bash scripts/vultr/browser-check.sh`(지금 이미지의 마지막 결과만 보려면 `--summary`, 통과한 이미지를 다시 보려면 `--force`).
+  - `경고: 브라우저 이미지를 확인하지 못했습니다` — 적힌 까닭(메모리·다른 확인이 돌고 있음 등)이 풀린 뒤 같은 명령으로.
+  되풀이해 실패할 때 그 줄이 `5.`·`7.`·`8.`이면 Chrome이 WebRTC·이름 풀이 스위치를 바꾼 것입니다(`collector/sidecar/driver.py`의 `EGRESS_ARGS`).
   `9.`가 실패하면 요청의 강제 상한(아래)이 그 Chrome 판에서 듣지 않는 것입니다 — 그 요청의 Chrome을 명령줄의 프록시 인자로 찾지 못했거나(`collector/sidecar/reap.py`),
   끝내도 드라이버의 호출이 돌아오지 않는 경우입니다. 그 판에서는 붙잡는 페이지 하나가 계층 2를 멈출 수 있습니다(고치기 전과 같은 상태) — 끄려면 위의 `BROWSER_FETCH_URL` 줄.
-  서버 `.env`에 `BROWSER_SANDBOX=false`를 둔 경우에는 `-e BROWSER_SANDBOX=false`를 더합니다. 운영 중 막은 목적지는 `docker compose logs browser`의 `막은 목적지: 호스트` 줄입니다.
+  실패 줄이 없이 끝났으면 드라이버나 Chrome이 뜨지 않은 것입니다(새 Node·Chrome 판부터 의심). 서버 `.env`에 `BROWSER_SANDBOX=false`를 둔 경우에는 확인도 같은 설정으로 돕니다. 운영 중 막은 목적지는 `docker compose logs browser`의 `막은 목적지: 호스트` 줄입니다.
 - Chrome을 급히 올릴 때(보안 공지가 Chrome을 '해당'으로 알렸는데 주가 바뀌기 전): 서버에서
   `cd ~/My_macro_dashboard_v2 && docker compose build --pull --build-arg CHROME_REFRESH=manual-$(date -u +%Y%m%d%H%M) browser && docker compose up -d --no-deps browser`
-  (값은 지난 빌드와 다르기만 하면 됩니다 — Chrome 설치 층만 다시 만듦). 그 뒤 위의 이미지 안 확인을 돌리고, 올라간 판은 `bash scripts/vultr/inventory.sh` 뒤 화면 `/security`의
+  (값은 지난 빌드와 다르기만 하면 됩니다 — Chrome 설치 층만 다시 만듦). 그 뒤 `bash scripts/vultr/browser-check.sh`로 새 이미지를 확인하고(이 길은 배포를 거치지 않아 저절로 돌지 않음), 올라간 판은 `bash scripts/vultr/inventory.sh` 뒤 화면 `/security`의
   버전 목록에서 봅니다. 다음 정기 배포는 그 주의 값으로 한 번 더 새로 받습니다.
 - 요청의 강제 상한(ADR 0026 덧붙임 '요청 하나의 강제 상한', QA-416): 페이지가 브라우저를 붙잡아도 요청 하나는 100초에 끝나고(그 요청의 Chrome을 끝냄), 그 실행만
   실패합니다. `docker compose logs browser`에 `받지 못함: 요청 상한(100초)을 넘겨 브라우저를 끝냄: 호스트`가 남습니다 — 같은 호스트가 되풀이되면 그 출처의 페이지가
@@ -607,7 +611,7 @@ git clone git@github-v2:Jinyoung-Kang/My_macro_dashboard_v2.git ~/My_macro_dashb
 bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
 ```
 
-- 순서: main fast-forward → 버전 → backend → frontend → collector → browser → caddy 하나씩 빌드(4 GB — caddy는 공식 이미지 위에 OS 패키지 층 하나, `deploy/vultr/caddy.Dockerfile`) → postgres 이미지 받기 → 배포 전 DB 덤프 → 기동 → 스키마 → caddy 다시 만들기 → 정리.
+- 순서: main fast-forward → 버전 → backend → frontend → collector → browser → caddy 하나씩 빌드(4 GB — caddy는 공식 이미지 위에 OS 패키지 층 하나, `deploy/vultr/caddy.Dockerfile`) → postgres 이미지 받기 → 배포 전 DB 덤프 → 기동 → 스키마 → caddy 다시 만들기 → 정리 → 새 browser 이미지의 실제 Chrome 확인(위 '나가는 길 확인' — 실패해도 경고만).
 - PC에서 돌릴 때: 빌드가 수 분 걸리므로 넉넉한 시간 제한으로 뒤에서 돌리고 로그를 읽습니다 —
   `timeout 2400 ssh -o BatchMode=yes -o ServerAliveInterval=30 ubuntu@<tailnet 주소> 'bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh' > <로그> 2>&1`.
   ssh가 도중에 끊기면 배포도 멈춰, 아래 가드로 멈춘 때처럼 서버 폴더는 새 `main`인데 컨테이너는 옛 이미지입니다 — 다시 배포하면 됩니다.
@@ -897,13 +901,14 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
    뒤라 몇 시간 ~ 며칠 늦을 수 있습니다. 배포판이 단계적으로 내보내는 중이라 미룬 판은 올리지 않습니다. 커널 올림이 실패하거나 지난 설치가 덜 끝나 있으면 이미지도 재부팅도 하지 않고 멈춥니다.
    그 밖의 보류는 올리지 않고 보고에 이름만 적습니다.
 3. `deploy.sh --no-fetch` — 코드를 받지 않고(날짜를 정해 배포하기로 한 main의 변경이 저절로 나가지 않게) 다시 빌드·기동, 이미지 안 OS 패키지 층은 `OS_PKG_REFRESH=<그날 날짜>`로 새로.
+   끝에 새 browser 이미지로 실제 Chrome을 띄워 봅니다(`browser-check.sh` — 위 '나가는 길 확인'). 실패해도 다음 단계로 갑니다.
 4. Tailscale — 보류가 있으면 따로 올리고, 올릴 것이 없어도 넷을 봅니다: `tailscaled` 동작 · tailnet `Running` · `tailscale serve`의 `127.0.0.1:8201` 줄 · 이름 조회(`/etc/resolv.conf`가
    `100.100.100.100`이 아님). 어긋나면 위 '재부팅 뒤 확인'의 복구(`sudo bash scripts/vultr/tailscale-up.sh` + 앱 컨테이너 재시작)를 **한 번만** 하고 다시 보며, 그래도 어긋나면
    **재부팅하지 않고** 멈춥니다. 올림이 실패했으면 넷이 맞아도 재부팅하지 않고 멈춥니다. 로그아웃·재가입·키·방화벽으로는 고치지 않습니다.
 5. 재부팅 — `/var/run/reboot-required`가 있거나 needrestart가 새 커널·재시작이 필요한 서비스를 말할 때만. 표시 파일(`backups/.maintenance-reboot`)을 남기고 재부팅하면 `@reboot` cron이
    `--after-reboot`로 6·7을 마저 합니다(표시가 2시간보다 오래됐으면 지우고 아무것도 하지 않음).
 6. 확인 — Tailscale 넷(재부팅 뒤 이름 조회가 깨졌으면 같은 복구 한 번 — 2026-11-12 장애 꼴)·컨테이너 모두 동작·건강·백엔드 `/api/health`·스키마 번호·`reboot-check.sh --summary`.
-   기동(재부팅) 뒤 5분의 `ERROR` 줄 수는 참고로 적습니다.
+   기동(재부팅) 뒤 5분의 `ERROR` 줄 수는 참고로 적고, 3의 실제 Chrome 확인이 통과가 아니면 보고 제목이 `✓ 끝 — 경고: 브라우저 이미지`가 되고 '할 일'이 붙습니다.
 7. `inventory.sh`(버전 목록) → 운영 봇 한 통. 보고와 syslog에는 패키지 이름·건수·단계 결과만 — 버전 문자열은 없습니다(ADR 0046). 보내지 못하면(이름 조회가 깨짐 등)
    `backups/.maintenance-unsent`에 남겨 다음 실행과 매일 16:10 KST의 `reboot-check.sh`가 다시 보냅니다.
 

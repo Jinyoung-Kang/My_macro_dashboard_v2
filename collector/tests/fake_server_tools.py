@@ -47,8 +47,17 @@ case " $* " in
         exit "${FAKE_EXEC_RC:-0}" ;;
 esac
 if [ -n "${FAKE_DOCKER_FAIL:-}" ] && [[ "$*" == *"$FAKE_DOCKER_FAIL"* ]]; then exit 1; fi
+# 브라우저 이미지 확인(scripts/vultr/browser-check.sh)이 묻는 것 — 이미지 이름·ID(FAKE_BROWSER_IMAGE_ID, 빈 값이면 없는 이미지)와 확인용 컨테이너의
+# 출력(FAKE_SELFCHECK_OUT, 기본은 통과)·종료 코드(FAKE_SELFCHECK_RC).
 # 디스크 알림(scripts/vultr/disk-check.sh)이 읽는 종류별 크기 — 종류<탭>크기<탭>회수 가능.
 case " $* " in
+    *" compose config --images browser "*) echo my_macro_dashboard_v2-browser ;;
+    *" image inspect --format {{.Id}} my_macro_dashboard_v2-browser "*)
+        [ -n "${FAKE_BROWSER_IMAGE_ID-sha256:fake1}" ] || exit 1
+        echo "${FAKE_BROWSER_IMAGE_ID-sha256:fake1}" ;;
+    *" run --rm --name my-macro-browser-check "*)
+        printf '%b\\n' "${FAKE_SELFCHECK_OUT:-✓ 0. 드라이버의 Node — Node 24.0.0-fake\\n✓ 1. 페이지가 뜸\\n결과: 통과}"
+        exit "${FAKE_SELFCHECK_RC:-0}" ;;
     *" system df "*)
         printf 'Images\\t9.9GB\\t1.1GB (11%%)\\nContainers\\t12.3MB\\t0B (0%%)\\nLocal Volumes\\t7.7GB\\t0B (0%%)\\nBuild Cache\\t61.2GB\\t56.8GB\\n' ;;
 esac

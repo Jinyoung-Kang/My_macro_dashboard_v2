@@ -41,6 +41,8 @@
 #      정리가 실패해도 배포 결과는 그대로이고 '경고:' 한 줄만 찍습니다(QA-1034). 끝 요약에 디스크·inode 사용률(scripts/vultr/disk-check.sh — 80% 이상이면 '경고:',
 #      같은 판정을 make status·cron 알림이 씀)과 마지막 S3 백업(backups/.last-s3-ok — 36시간 넘었거나 없으면 경고, QA-199 —
 #      판정은 make status와 같이 쓰는 scripts/vultr/backup-age.sh)과 마지막 백업 복원 확인(scripts/vultr/restore-check.sh --summary — 9일 넘었거나 없으면 경고)과 재부팅 필요·Livepatch 상태(scripts/vultr/reboot-check.sh — 같은 판정을 make status·cron이 씀)
+#      그리고 새 browser 이미지로 실제 Chrome을 띄워 보는 확인(scripts/vultr/browser-check.sh — 망 없는 컨테이너, 30초 안팎, 이미 통과한 이미지면 건너뜀).
+#      실패하거나 확인하지 못하면 '경고:' 줄을 찍고 배포 결과는 그대로입니다(이미 새 이미지로 떠 있고, 브라우저를 쓰는 수집만 걸림 — ADR 0026 덧붙임 2026-12-27).
 # 어느 단계든 실패하면 0이 아닌 값으로 끝납니다.
 # =============================================================================
 set -euo pipefail
@@ -290,6 +292,9 @@ bash scripts/vultr/reboot-check.sh --summary || true
 # (버전은 운영 DB에만 — ADR 0046, 화면 /security의 버전 목록에서 봄).
 echo "   browser 이미지: Chrome 새로 받기 주기 값 $chrome_refresh(이 값이 바뀐 뒤 첫 배포에서 Chrome 안정판을 새로 받음 — 판은 /security 버전 목록)"
 echo "   이미지 OS 패키지: 새로 받기 주기 값 $os_refresh(이 값이 바뀐 뒤 첫 배포에서 apk·apt 패키지 층을 새로 만듦 — ADR 0053)"
+# 새 browser 이미지가 실제로 도는지 — CI는 push 때 받은 Chrome·Node만 봤고 /health는 브라우저를 띄우지 않아, 여기서 받은 판은 이 확인이 처음 봅니다.
+# 성공 문구 뒤에 두어 확인이 길어지거나 끊겨도 배포가 끝난 것이 보이고, 실패해도 배포를 실패로 만들지 않습니다.
+[ ! -f scripts/vultr/browser-check.sh ] || bash scripts/vultr/browser-check.sh || true
 # 보안 공지(ADR 0046)의 버전 목록 — 새 이미지의 버전을 바로 넘깁니다(배포 출력·syslog에는 건수만, 버전은 운영 DB에만). 실패해도 배포를 실패로 만들지 않습니다.
 bash scripts/vultr/inventory.sh || true
 [ -z "$paper_off" ] ||

@@ -32,6 +32,7 @@ from tests import fake_server_tools as tools
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ["bootstrap.sh", "tailscale-up.sh", "deploy.sh", "backup-s3.sh", "backup-age.sh", "reboot-check.sh", "disk-check.sh",
            "restore-check.sh", "inventory.sh", "instance.sh", "firewall-pc-ip.sh",
+           "browser-check.sh",  # 브라우저 이미지의 실제 Chrome 확인(동작은 tests/test_browser_check_script.py)
            "maintenance.sh",   # 주간 유지보수(동작은 tests/test_maintenance_script.py — ADR 0053)
            "remind.sh"]        # 할 일 알림(동작은 tests/test_remind_script.py)
 SECRET = tools.SECRET
@@ -211,6 +212,7 @@ def server(tmp_path):
     for name in ("disk-check.sh", "notify-common.sh", "pkg-state.sh"):                            # 끝 요약의 디스크·inode 사용률
         shutil.copy(ROOT / "scripts/vultr" / name, seed / "scripts/vultr" / name)
     shutil.copy(ROOT / "scripts/vultr/inventory.sh", seed / "scripts/vultr/inventory.sh")         # 끝의 버전 목록(ADR 0046)
+    shutil.copy(ROOT / "scripts/vultr/browser-check.sh", seed / "scripts/vultr/browser-check.sh")  # 끝의 실제 Chrome 확인(ADR 0026)
     for name in ("db-backup.sh", "db-common.sh"):   # 배포 전 덤프(QA-200)가 부르는 것
         shutil.copy(ROOT / "scripts" / name, seed / "scripts" / name)
     (seed / "deploy/vultr").mkdir(parents=True)
@@ -551,6 +553,41 @@ def test_QA_1034_deploy는_끝_정리가_실패해도_배포를_실패로_끝내
     assert "마지막 S3 백업" in result.stdout and "  버전 목록: " in result.stdout
     warned = [line for line in result.stderr.splitlines() if line.startswith("경고:") and "정리" in line]
     assert len(warned) == 1, result.stderr
+
+
+# --------------------------------------------------------------------------- 새 browser 이미지의 실제 Chrome 확인(ADR 0026 덧붙임 2026-12-27)
+_BROWSER_CHECK = "run --rm --name my-macro-browser-check "
+
+
+def test_deploy는_새_browser_이미지로_실제_Chrome_확인을_기동_뒤에_돌린다(server, fakes):
+    result = _deploy(server, fakes)
+    assert result.returncode == 0, result.stderr
+    calls = _docker_calls(fakes)
+    checks = [i for i, c in enumerate(calls) if c.startswith(_BROWSER_CHECK)]
+    assert len(checks) == 1 and checks[0] > calls.index(CADDY), "컨테이너가 다 뜬 뒤 한 번 — 확인하느라 화면이 늦게 뜨지 않게"
+    assert result.stdout.index("✓ 배포했습니다") < result.stdout.index("✓ 브라우저 이미지의 실제 Chrome 확인 2개 통과")
+    assert "경고: 브라우저" not in result.stdout + result.stderr
+
+    again = _deploy(server, fakes)                       # 이미지가 그대로인 다음 배포
+    assert again.returncode == 0 and "이미 통과한 이미지입니다" in again.stdout
+    assert len([c for c in _docker_calls(fakes) if c.startswith(_BROWSER_CHECK)]) == 1
+
+    _deploy(server, fakes, FAKE_BROWSER_IMAGE_ID="sha256:fake2")      # 새로 만들어진 이미지
+    assert len([c for c in _docker_calls(fakes) if c.startswith(_BROWSER_CHECK)]) == 2
+
+
+@pytest.mark.parametrize("extra, said", [
+    ({"FAKE_SELFCHECK_RC": "1", "FAKE_SELFCHECK_OUT": "✓ 0. 드라이버\\n✗ 5. UDP가 나가지 않음 — UDP가 받음\\n결과: 실패 1건"},
+     "경고: 브라우저 이미지의 실제 Chrome 확인 실패 — 1건"),
+    ({"FAKE_BROWSER_IMAGE_ID": ""}, "경고: 브라우저 이미지를 확인하지 못했습니다 — browser 이미지를 찾지 못함"),
+], ids=["실패", "확인하지_못함"])
+def test_deploy는_실제_Chrome_확인이_실패해도_배포를_성공으로_끝내고_경고한다(server, fakes, extra, said):
+    result = _deploy(server, fakes, **extra)
+
+    assert result.returncode == 0, result.stderr
+    assert "✓ 배포했습니다" in result.stdout and said in result.stdout
+    assert "  버전 목록: " in result.stdout, "끝 요약은 그대로 나옵니다"
+    assert (server[0] / "backups/.last-deploy-ok").exists(), "끝까지 배포한 기록도 그대로 — 주간 유지보수가 건너뛰지 않게"
 
 
 SIZE_PRUNE = "builder prune -f --max-used-space"

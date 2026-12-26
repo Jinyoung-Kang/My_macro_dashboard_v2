@@ -16,7 +16,7 @@
 #     올리지 않고 이름만 보고(배포판 보안 수정은 자동 업데이트가 맡음).
 #     그 꾸러미의 설치가 덜 끝나 있으면(지난 올림이 설정 단계에서 실패 — 보류 목록에는 안 나옴) 아무것도 올리지 않고 멈춤(QA-1144).
 #   3 이미지 다시 빌드·기동 — deploy.sh --no-fetch(코드를 받지 않음: 날짜를 정해 배포하기로 한 main의 변경이 저절로 나가지 않게) +
-#     OS_PKG_REFRESH=그날 날짜(이미지 안 OS 패키지 층을 새로 만듦)
+#     OS_PKG_REFRESH=그날 날짜(이미지 안 OS 패키지 층을 새로 만듦). deploy.sh가 끝에 새 browser 이미지로 실제 Chrome을 띄워 봅니다(browser-check.sh)
 #   4 Tailscale — 보류가 있으면 다른 것을 다 올린 뒤·재부팅 앞에 따로 올림. 그다음 확인 넷(tailscaled 동작·tailnet 연결 Running·serve의
 #     https:443 → 127.0.0.1:8201 줄·이름 조회와 /etc/resolv.conf가 Tailscale 리졸버가 아님). 어긋나면 복구 한 번(sudo bash
 #     scripts/vultr/tailscale-up.sh — 이미 tailnet에 있으면 키를 읽지 않음, stdin은 /dev/null — + 앱 컨테이너 재시작) 뒤 다시 확인,
@@ -25,7 +25,8 @@
 #   5 재부팅 — /var/run/reboot-required가 있거나 needrestart(-b)가 커널·서비스 재시작을 말할 때만. 표시 파일(backups/.maintenance-reboot)을
 #     남기고 재부팅하면 @reboot cron이 --after-reboot로 6·7을 마저 합니다(표시가 2시간보다 오래됐으면 무시 — 손으로 한 재부팅에서 돌지 않게).
 #   6 확인 — Tailscale 넷(이름 조회 포함 — 재부팅 뒤 어긋나면 같은 복구 한 번)·컨테이너 모두 동작·건강·백엔드 /api/health·스키마 번호·
-#     reboot-check.sh --summary. 기동(재부팅) 뒤 5분의 ERROR 줄 수는 참고로만 셉니다(재부팅 전 줄은 빼고).
+#     reboot-check.sh --summary. 기동(재부팅) 뒤 5분의 ERROR 줄 수는 참고로만 셉니다(재부팅 전 줄은 빼고). 3의 실제 Chrome 확인 결과
+#     (browser-check.sh --summary)도 싣습니다 — 통과가 아니면 유지보수는 성공으로 끝내되 제목과 할 일에 적습니다(브라우저를 쓰는 수집만 걸림).
 #   7 inventory.sh(버전 목록 — ADR 0046) → 텔레그램 운영 봇 한 통. 보내지 못하면 backups/.maintenance-unsent에 남겨 다음 실행과
 #     매일의 reboot-check.sh(16:10 KST)가 다시 보냅니다.
 #
@@ -253,7 +254,7 @@ containers_bad() {   # 동작하지 않거나 건강하지 않은 서비스(없�
 # ---------------------------------------------------------------- 6·7단계(재부팅 없이 이어서, 또는 재부팅 뒤)
 # $1 = 기준 시각(유닉스 초 — 재부팅이면 부팅 시각, 아니면 기동이 끝난 시각): ERROR 줄은 그 뒤 5분만 셉니다.
 final_checks_and_report() {
-    local since="$1" recovered="$2" problems=() out bad i health schema rc_line errors until_s
+    local since="$1" recovered="$2" problems=() out bad i health schema rc_line errors until_s browser_line
 
     # Tailscale 넷(이름 조회 포함). 재부팅 뒤에는 연결이 늦게 붙을 수 있어 2분까지 기다립니다.
     if ! out="$(ts_check_wait 12)"; then
@@ -301,9 +302,18 @@ final_checks_and_report() {
     errors="$( (docker compose logs --no-color --since "$(date -u -d "@$since" +%Y-%m-%dT%H:%M:%SZ)" \
         --until "$(date -u -d "@$until_s" +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null || true) | grep -c -w 'ERROR' || true)"
 
+    # 3의 deploy.sh가 남긴 실제 Chrome 확인의 결과(다시 돌리지 않음).
+    browser_line="$(bash scripts/vultr/browser-check.sh --summary 2>/dev/null)" || browser_line=""
+    case "$browser_line" in
+        경고:*) ;;
+        '') browser_line="경고: 브라우저 이미지의 확인 결과를 읽지 못함" ;;
+        *) browser_line="✓ $browser_line" ;;
+    esac
+
     if [ "${#problems[@]}" -gt 0 ]; then
         step "✗ 6 확인: $(printf '%s; ' "${problems[@]}" | sed 's/; $//')"
         step "참고: 기동 뒤 5분의 ERROR 줄 ${errors:-0}개"
+        step "$browser_line"
         bash scripts/vultr/inventory.sh || true
         pending_after="$(join_names "$(upgradable_names | tr '\n' ' ')")"
         finish failed "6 확인에서 어긋남" \
@@ -313,12 +323,19 @@ final_checks_and_report() {
     fi
     step "✓ 6 확인: Tailscale·이름 조회·컨테이너 모두 건강·백엔드·스키마·재부팅 점검${recovered:+(복구 한 번 씀)}"
     step "참고: 기동 뒤 5분의 ERROR 줄 ${errors:-0}개"
+    step "$browser_line"
     if bash scripts/vultr/inventory.sh; then
         step "✓ 7 버전 목록 갱신(판은 /security 버전 목록)"
     else
         step "경고: 7 버전 목록을 넘기지 못함(journalctl -t my-macro-inventory)"
     fi
     pending_after="$(join_names "$(upgradable_names | tr '\n' ' ')")"
+    case "$browser_line" in
+        경고:*)
+            finish ok "끝 — 경고: 브라우저 이미지" \
+                "브라우저(계층 2)를 쓰는 출처의 수집이 실패할 수 있습니다. 다시 확인${NL}ssh ubuntu@my-macro-app${NL}cd ~/My_macro_dashboard_v2 && bash scripts/vultr/browser-check.sh" \
+                "그래도 통과가 아니면 Claude Code에 \"브라우저 이미지 확인 실패 봐 줘\"(전체 출력 backups/.browser-check.log)" ;;
+    esac
     finish ok "끝"
 }
 
