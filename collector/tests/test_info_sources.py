@@ -334,7 +334,7 @@ def _page_tried(n: int, *, days_ago: float, status: str, got: bool = True, old_m
             "body_status": status, "fetch_tier": "impersonate", "meta": meta}
 
 
-def _run_blog_task(monkeypatch, routes: dict[str, bytes], blog: info_blogs.Blog = BLOG) -> str:
+def _run_blog_task(monkeypatch, routes: dict[str, "bytes | int"], blog: info_blogs.Blog = BLOG) -> str:
     """블로그 태스크를 실제 받기 계층 + 가짜 계층 1 전송으로 한 번 돌립니다(글의 나이는 NOW 기준으로 고정) → detail."""
     class Frozen(datetime):
         @classmethod
@@ -342,9 +342,9 @@ def _run_blog_task(monkeypatch, routes: dict[str, bytes], blog: info_blogs.Blog 
             return NOW
 
     def send(method, url, *, host, headers, params, data):
-        body = routes.get(url)
-        if body is None:
-            return Reply(status=404, headers={"content-type": "text/html"}, body=b"", final_url=url)
+        body = routes.get(url, 404)
+        if isinstance(body, int):
+            return Reply(status=body, headers={"content-type": "text/html"}, body=b"", final_url=url)
         kind = "application/rss+xml; charset=utf-8" if url == BLOG.feed else "text/html; charset=utf-8"
         return Reply(status=200, headers={"content-type": kind}, body=body, final_url=url)
 
@@ -586,6 +586,21 @@ def test_글_페이지가_거부되면_받은_글은_넣고_거부를_올린다(
     assert store.info_item(info_text.item_id("https://blog.example.com/2026/11/post-1/"))["body_status"] == "full"
     assert store.info_item(info_text.item_id("https://blog.example.com/2026/11/post-3/"))["body_status"] == "partial"
     assert len(fetch.pages()) == 1, "거부된 뒤에는 그 실행에서 페이지를 더 열지 않습니다"
+
+
+def test_피드는_통과하고_글_페이지만_막히는_블로그는_두_번째_실행부터_첫_거부가_아니다(store, example_host, monkeypatch):
+    """피드가 통과할 때마다 호스트의 연속 거부가 0이 되어, 그것만 보면 실행마다 '첫 거부'라 끊김 알림이 영영 가지 않습니다(ADR 0035 덧붙임 2026-12-27)."""
+    routes = {BLOG.feed: _feed(_item(1, content=None)), "https://blog.example.com/2026/11/post-1/?utm_source=rss": 403}
+    reasons = []
+    for _ in range(2):
+        with pytest.raises(ladder.FetchRejected):
+            _run_blog_task(monkeypatch, routes)
+        reasons.append(store.source_state(BLOG.task)["reason"])
+        assert store.fetch_host("blog.example.com")["fail_level"] == 1
+        store.save_fetch_host("blog.example.com", blocked_until=state._utcnow() - timedelta(minutes=1))
+
+    assert state.FIRST_REJECTION in reasons[0]
+    assert state.FIRST_REJECTION not in reasons[1] and state.REPEATED_REJECTION in reasons[1]
 
 
 # ==============================================================================

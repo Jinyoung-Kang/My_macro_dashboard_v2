@@ -50,9 +50,10 @@ public class SourceAlertStore {
                 + "ON CONFLICT (alert_key) DO NOTHING", key, task, kind, reason, Timestamp.from(at));
     }
 
-    /** 텔레그램을 보냈다고 적습니다. */
-    public void notified(String key, Instant at) {
-        jdbc.update("UPDATE source_alerts SET notified_at = ? WHERE alert_key = ? AND recovered_at IS NULL", Timestamp.from(at), key);
+    /** 텔레그램을 보냈다고 적습니다 — 사유도 보낸 글의 것으로 바꿉니다(그 뒤 더 손이 필요한 사유로 바뀌었는지 가리는 기준). */
+    public void notified(String key, String reason, Instant at) {
+        jdbc.update("UPDATE source_alerts SET notified_at = ?, reason = ? WHERE alert_key = ? AND recovered_at IS NULL",
+                Timestamp.from(at), reason, key);
     }
 
     /** 사건이 풀렸다고 적습니다. */

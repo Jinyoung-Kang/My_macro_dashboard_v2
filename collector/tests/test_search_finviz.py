@@ -331,6 +331,17 @@ def test_거부는_error와_끊김_알림(net):
     assert net.blocked == [("search_watch", "blocked", closed.message(), 120)]
 
 
+def test_첫_거부도_끊김_알림을_미루지_않게_표지를_떼고_건다(net):
+    """이 행은 관심 대상 수집의 다음 성공이 지우고 그 수집의 거부는 적지 않아, 미루면 두 번째 거부가 와도 알리지 못합니다(ADR 0035 덧붙임 2026-12-27)."""
+    until = datetime(2026, 12, 27, 3, 0, tzinfo=timezone.utc)
+    closed = state.Closed("finviz.com", "HTTP 403(계층 browser) · 첫 거부", until, False)
+    net.pages[finviz.quote_url(TICKER)] = ladder.FetchRejected(closed)
+    _ask()
+    assert finviz.wait_idle(5)
+    [(_, status, reason, _)] = net.blocked
+    assert status == "blocked" and reason == state.Closed("finviz.com", "HTTP 403(계층 browser)", until, False).message()
+
+
 def test_형식이_바뀌면_error(net):
     net.pages[finviz.quote_url(TICKER)] = "<html><body><p>Synthetic maintenance page</p></body></html>"
     _ask()

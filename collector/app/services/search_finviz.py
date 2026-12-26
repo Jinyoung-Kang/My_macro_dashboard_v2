@@ -525,9 +525,13 @@ def _closed() -> state.Closed | None:
 
 
 def _note_blocked(reason: str) -> None:
-    """거부를 끊김 알림에 겁니다(관심 대상 수집 태스크의 판정 blocked). 표에 쓰지 못해도 결과는 그대로(알림이 늦을 뿐)."""
+    """
+    거부를 끊김 알림에 겁니다(관심 대상 수집 태스크의 판정 blocked). 표에 쓰지 못해도 결과는 그대로(알림이 늦을 뿐).
+
+    '첫 거부' 표지를 떼어 바로 알립니다 — 이 행은 관심 대상 수집의 다음 성공이 지우고 그 수집의 거부는 적지 않아, 미루면 포기할 때까지 알림이 가지 않습니다.
+    """
     try:
-        store.note_source_state(WATCH_TASK, "blocked", reason, stale_after_minutes=BLOCKED_STALE_MINUTES)
+        store.note_source_state(WATCH_TASK, "blocked", state.unmarked(reason), stale_after_minutes=BLOCKED_STALE_MINUTES)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Finviz 거부를 끊김 알림에 남기지 못함(%s)", type(exc).__name__)
 

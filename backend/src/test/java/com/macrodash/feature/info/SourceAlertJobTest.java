@@ -68,10 +68,10 @@ class SourceAlertJobTest {
         }).when(alerts).open(anyString(), anyString(), anyString(), any(), any());
         doAnswer(call -> {
             SourceAlertStore.Open old = table.get((String) call.getArgument(0));
-            table.put(old.key(), new SourceAlertStore.Open(old.key(), old.task(), old.kind(), old.reason(), old.openedAt(),
-                    call.getArgument(1)));
+            table.put(old.key(), new SourceAlertStore.Open(old.key(), old.task(), old.kind(), call.getArgument(1), old.openedAt(),
+                    call.getArgument(2)));
             return null;
-        }).when(alerts).notified(anyString(), any());
+        }).when(alerts).notified(anyString(), any(), any());
         doAnswer(call -> table.remove((String) call.getArgument(0))).when(alerts).recovered(anyString(), any());
         when(telegram.configured()).thenReturn(true);
         contentAge = mock(ContentAgeService.class);
@@ -343,6 +343,47 @@ class SourceAlertJobTest {
     }
 
     @Test
+    @DisplayName("이미 알린 차단이 사람 확인·포기로 바뀌면 단계마다 한 통 더 — 같은 단계나 낮은 단계로는 다시 보내지 않고, 회복은 한 통")
+    void escalationIsToldOnce() {
+        String human = "conversableeconomist.com 사람 확인 요구(계층 browser) · 2026-11-12 09:00 KST까지 이 출처 호출을 멈춤";
+        String gaveUp = "conversableeconomist.com HTTP 403(계층 browser) · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음)";
+        state(BLOG, "blocked", 2, SECOND);
+        assertThat(job().run()).isEqualTo(1);
+
+        state(BLOG, "blocked", 3, human);
+        failure = "HTTP 500";
+        assertThat(job().run()).as("보내지 못하면 단계도 올리지 않음").isZero();
+        failure = null;
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(job().run()).isZero();
+        state(BLOG, "blocked", 4, SECOND.replace("연속 2회", "연속 4회"));
+        assertThat(job().run()).as("사람 확인 뒤의 보통 거부").isZero();
+        state(BLOG, "blocked", 5, human);
+        assertThat(job().run()).isZero();
+
+        state(BLOG, "blocked", 6, gaveUp);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(job().run()).isZero();
+        assertThat(sent).hasSize(3);
+        assertThat(sent.get(1)).contains("사람 확인 요구");
+        assertThat(sent.get(2)).contains("포기", "수집 포기 풀어 줘").doesNotContain("할 일 없음");
+
+        state(BLOG, "ok", 1, null);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent.get(3)).contains("수집 회복");
+        assertThat(table).isEmpty();
+    }
+
+    @Test
+    @DisplayName("사람 손이 필요한 사유의 글은 수집기가 적는 글과 같다")
+    void personMarksMatchCollector() throws IOException {
+        Path collector = Path.of("../collector/app");
+        assumeTrue(Files.exists(collector), "collector/app을 찾을 수 없습니다");
+        assertThat(Files.readString(collector.resolve("fetch/ladder.py"))).contains("return _HUMAN, \"" + SourceAlertJob.PERSON_MARKS.get(0) + "\"");
+        assertThat(Files.readString(collector.resolve("tasks/info.py"))).contains("KRX " + SourceAlertJob.PERSON_MARKS.get(1) + "({exc.code})");
+    }
+
+    @Test
     @DisplayName("이미 알린 끊김 뒤의 첫 거부는 새로 알리지 않고 그 사건도 닫지 않는다 — 정상이 되면 회복 한 통")
     void firstRejectionKeepsAnOpenIncident() {
         state(BLOG, "failed", 3, "conversableeconomist.com HTTP 503");
@@ -394,7 +435,8 @@ class SourceAlertJobTest {
     void firstRejectionMarkMatchesCollector() throws IOException {
         Path state = Path.of("../collector/app/fetch/state.py");
         assumeTrue(Files.exists(state), "collector/app/fetch/state.py를 찾을 수 없습니다");
-        assertThat(Files.readString(state)).contains("{'" + SourceIncidents.FIRST_REJECTION_MARK + "' if level == 1 else");
+        assertThat(Files.readString(state)).contains("FIRST_REJECTION = \"" + SourceIncidents.FIRST_REJECTION_MARK + "\"",
+                "{FIRST_REJECTION if level == 1 else");
         assertThat(SECOND).doesNotContain(SourceIncidents.FIRST_REJECTION_MARK);
     }
 

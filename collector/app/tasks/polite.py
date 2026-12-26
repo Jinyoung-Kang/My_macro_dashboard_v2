@@ -101,6 +101,21 @@ def _note(name: str, cadence: Cadence, status: str, reason: str | None) -> None:
         logger.warning("출처 상태를 남기지 못함(%s): %s", name, exc)
 
 
+def rejected_reason(name: str, reason: str) -> str:
+    """
+    이번에 요청이 나가 거부당한 실행의 사유 — 앞 실행도 거부로 끝났으면 '첫 거부' 표지를 '이어진 거부'로 바꿉니다(state.repeated, ADR 0035 덧붙임
+    2026-12-27). 닫혀 있어 보내지 않은 실행에는 쓰지 않습니다(잇달아 거부된 것이 아님). 앞 판정을 읽지 못하면 그대로 둡니다.
+    """
+    if state.FIRST_REJECTION not in reason:
+        return reason
+    try:
+        row = store.source_state(name)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("출처 상태를 읽지 못함(%s): %s", name, exc)
+        return reason
+    return state.repeated(reason) if row is not None and row["status"] == "blocked" else reason
+
+
 def should_run(name: str) -> bool:
     """틱이 그 태스크를 돌릴 때인가 — 일정이 아직 없거나(처음) 다음 실행 시각이 지났으면 True."""
     due = state.due_at(name)
@@ -147,7 +162,8 @@ def scheduled(name: str, cadence: CadenceLike, work: Callable[[], "str | Partial
         detail = work()
     except ladder.FetchRejected as exc:
         _reschedule(name, cadence, closed=exc.closed)
-        _note(name, cadence, "blocked", exc.closed.message())
+        reason = exc.closed.message()
+        _note(name, cadence, "blocked", rejected_reason(name, reason) if exc.sent else reason)
         raise
     except ShapeChanged as exc:
         when = _reschedule(name, cadence)

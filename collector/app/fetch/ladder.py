@@ -274,13 +274,13 @@ def _fetch_hop(url: str, *, expect: str, method: str, headers, params, data) -> 
                            tier=tier, final_url=reply.final_url, headers=dict(reply.headers))
         if verdict == _OTHER:
             raise FetchFailed(f"{host} {why}")
-        if verdict == _HUMAN:
-            shut = state.note_human_check(host, f"{why}{_where(tier, reply)}")
-            logger.warning("출처가 사람 확인을 요구: %s", shut.message())
-            raise FetchRejected(shut)
         wait = http.retry_after_seconds(reply.headers.get("retry-after"))
         if wait is not None:
             asked_wait = wait if asked_wait is None else max(asked_wait, wait)
+        if verdict == _HUMAN:
+            shut = state.note_human_check(host, f"{why}{_where(tier, reply, asked_wait)}", retry_after=asked_wait)
+            logger.warning("출처가 사람 확인을 요구: %s", shut.message())
+            raise FetchRejected(shut)
         blocked_why = f"{why}{_where(tier, reply, asked_wait)}"
 
     if blocked_why is None:

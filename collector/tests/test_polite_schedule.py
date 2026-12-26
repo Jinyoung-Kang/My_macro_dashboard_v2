@@ -252,3 +252,64 @@ def test_수집_그룹_API와_주기_표에는_polite가_없다(monkeypatch):
 
     assert client.post("/collect?group=polite").status_code == 422
     assert "polite" not in client.get("/status").json()["intervals"]
+
+
+# ==============================================================================
+# 이어진 거부 (ADR 0035 덧붙임 2026-12-27 — 백엔드는 사유의 '첫 거부'를 보고 텔레그램을 미룸)
+# ==============================================================================
+HOST = "feed.example.com"
+
+
+def _passes_then_rejected():
+    """한 실행 안에서 피드·로그인은 통과하고 그다음 요청이 거부됨 — 호스트의 연속 거부는 실행마다 다시 1이 됩니다."""
+    state.note_success(HOST, "impersonate")
+    raise ladder.FetchRejected(state.note_rejected(HOST, "HTTP 403(계층 impersonate)"))
+
+
+def _run(clock, work, *, hours: float = 12) -> str:
+    clock["t"] += timedelta(hours=hours)
+    _make_due(clock)
+    try:
+        polite.scheduled(NAME, CADENCE, work)
+    except ladder.FetchRejected:
+        pass
+    return app_store.source_state(NAME)["reason"] or ""
+
+
+def test_한_실행_안에서_통과한_뒤_거부되는_일이_이어지면_첫_거부로_남지_않는다(store, clock):
+    first = _run(clock, _passes_then_rejected)
+    assert state.FIRST_REJECTION in first
+
+    second = _run(clock, _passes_then_rejected)
+    assert state.FIRST_REJECTION not in second and " · 이어진 거부 · " in second
+    assert "첫 거부" in state.closed(HOST).reason, "호스트의 셈은 그대로 — 그 태스크의 판정에만"
+
+    assert _run(clock, lambda: "받음") == ""
+    assert state.FIRST_REJECTION in _run(clock, _passes_then_rejected), "정상이 된 뒤에는 다시 첫 거부부터"
+
+
+def test_닫혀_있어_보내지_않은_실행은_이어진_거부로_세지_않는다(store, clock):
+    _run(clock, _passes_then_rejected)
+
+    def shut():
+        raise ladder.FetchRejected(state.closed(HOST), sent=False)
+
+    assert state.FIRST_REJECTION in _run(clock, shut, hours=0.1)
+    assert "이어진 거부" in _run(clock, _passes_then_rejected), "그 사이 보내지 않은 실행이 있어도 앞의 거부와 이어짐"
+
+
+def test_연속_거부와_포기의_사유는_그대로다(store, clock):
+    def rejected():
+        raise ladder.FetchRejected(state.note_rejected(HOST, "HTTP 403(계층 impersonate)"))
+
+    reasons = [_run(clock, rejected, hours=48) for _ in range(5)]
+    assert "첫 거부" in reasons[0] and "연속 2회 거부" in reasons[1] and "연속 5회 거부로 포기" in reasons[4]
+    assert not any("이어진" in reason for reason in reasons)
+
+
+def test_앞_판정을_읽지_못하면_사유를_그대로_남긴다(store, clock, monkeypatch):
+    def broken(name):
+        raise RuntimeError("DB 없음")
+
+    monkeypatch.setattr(app_store, "source_state", broken)
+    assert polite.rejected_reason(NAME, "h HTTP 403 · 첫 거부 · 내일까지") == "h HTTP 403 · 첫 거부 · 내일까지"

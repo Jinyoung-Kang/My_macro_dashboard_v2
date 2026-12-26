@@ -30,7 +30,7 @@ public final class SourceIncidents {
     static final int FORMAT_STREAK = 2;
     static final int FAILED_STREAK = 3;
 
-    /** 그 호스트가 처음 거부했을 때 수집기가 사유에 붙이는 글(collector/app/fetch/state.py note_rejected — 시험이 그 파일과 대조합니다). */
+    /** 처음 거부당했을 때 수집기가 사유에 붙이는 글(collector/app/fetch/state.py FIRST_REJECTION — 시험이 그 파일과 대조합니다). */
     static final String FIRST_REJECTION_MARK = "첫 거부";
 
     private SourceIncidents() {
@@ -104,8 +104,8 @@ public final class SourceIncidents {
     /**
      * 텔레그램을 미룰 첫 거부인가 — 물러난 뒤 다음 수집에서 스스로 풀리는 일이 대부분이라, 두 번 잇달아 거부될 때 알립니다(ADR 0035 덧붙임 2026-12-27).
      *
-     * <p>사유에 {@value #FIRST_REJECTION_MARK} 표지가 있을 때만입니다. 사람 확인·KRX 로그인 거절·포기·두 번째 거부에는 표지가 없고, 표지를 모르는
-     * 사유도 미루지 않습니다. 첫 거부라도 이미 '오래 못 받음' 기준을 넘겼으면 미루지 않습니다 — 다음 수집이 돌지 않아도 이 기한에는 알립니다.
+     * <p>사유에 {@value #FIRST_REJECTION_MARK} 표지가 있을 때만입니다. 사람 확인·KRX 로그인 거절·포기·두 번째 거부에는 표지가 없고(피드는 통과하고 글
+     * 페이지만 막히는 출처도 두 번째 실행에는 '이어진 거부'로 바뀜), 표지를 모르는 사유도 미루지 않습니다. 첫 거부라도 이미 '오래 못 받음' 기준을 넘겼으면 미루지 않습니다 — 다음 수집이 돌지 않아도 이 기한에는 알립니다.
      */
     static boolean firstRejection(SourceState state, Instant now) {
         return "blocked".equals(state.status()) && state.reason() != null && state.reason().contains(FIRST_REJECTION_MARK)

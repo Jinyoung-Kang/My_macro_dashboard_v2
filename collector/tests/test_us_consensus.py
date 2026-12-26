@@ -558,6 +558,22 @@ def test_발표_직후_태스크가_닫은_호스트도_차단으로_한_번_남
     assert nasdaq.calls == [] and _state(store) == ("blocked", 1)
 
 
+def test_닫힌_동안_발표_직후_태스크가_또_거부당하면_새_사유로_한_번_고쳐_적는다(store, nasdaq):
+    """그대로 두면 두 번째 거부 뒤에도 '첫 거부'가 남아 끊김 알림이 다음 날까지 미뤄집니다(ADR 0035 덧붙임 2026-12-27)."""
+    nasdaq.outcomes["2026-10-28"] = _reply(403, {})
+    tasks.run_task(tasks.TASKS_BY_NAME["us_calendar_consensus"])
+    assert "첫 거부" in store.source_state("us_calendar_consensus")["reason"]
+
+    polite_state.note_rejected(svc.HOST, "HTTP 403(계층 impersonate)")          # 물러남이 풀린 뒤 발표 직후 태스크가 당한 두 번째 거부
+    for minutes in (20, 40):
+        nasdaq.clock["now"] = NOW + timedelta(minutes=minutes)
+        with pytest.raises(EmptyResult, match="묻지 않음"):
+            task_module.task_us_calendar_consensus()
+    row = store.source_state("us_calendar_consensus")
+    assert "연속 2회 거부" in row["reason"] and (row["status"], row["streak"]) == ("blocked", 2)
+    assert row["last_run_at"] == NOW + timedelta(minutes=20), "같은 닫힘은 다시 적지 않음"
+
+
 def test_몇_날만_잠깐_빈_답이면_형식_바뀜으로_적지_않는다(store, nasdaq):
     """형식 바뀜은 연속 2회에 알립니다. 2026-11-25에는 한두 날짜의 빈 답이 네 회차 이어졌다가 스스로 풀렸습니다."""
     nasdaq.outcomes["2026-11-03"] = _reply(200, {"data": None})

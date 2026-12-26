@@ -32,6 +32,8 @@ import java.util.stream.Collectors;
  *   <li><b>첫 거부는 미룸</b>(ADR 0035 덧붙임 2026-12-27): 그 호스트가 두 번 잇달아 거부하면 알립니다({@link SourceIncidents#firstRejection}). 기록도
  *       남기지 않으므로 다음 수집에서 풀리면 회복 글도 없습니다. 사람 확인·로그인 거절·포기는 첫 번째에 바로 알립니다. 이미 알린 사건 뒤의 첫 거부는
  *       그 사건을 닫지 않습니다(아직 정상이 아님).</li>
+ *   <li><b>더 무거운 차단이 되면 한 통 더</b>: 이미 알린 차단이 사람 확인·로그인 거절이나 포기로 바뀌면 다시 알립니다({@link #severity} — 같은
+ *       단계는 되풀이하지 않습니다). 포기는 사람이 풀어야 다시 받는데 앞 글은 '할 일 없음'이었을 수 있습니다.</li>
  *   <li><b>회복은 정상이 됐을 때만</b>(QA-404): 그 태스크에 지금 사건이 없고 마지막 판정이 정상일 때 한 통. 끊김의 종류만 바뀐 옛 기록은
  *       조용히 닫고, 아직 실패 중이면 열린 채 둡니다. 회복 글은 보낸 뒤에 기록해 보내지 못하면 다음 주기에 다시 보냅니다.</li>
  *   <li><b>자료 날짜가 멈춤</b>(ADR 0061): 모든 태스크의 저장본 날짜({@link ContentAgeService})로 알리고, 회복도 그 판정으로 가립니다.</li>
@@ -47,6 +49,8 @@ public class SourceAlertJob {
 
     /** 수집기가 포기로 닫을 때 사유 줄에 적는 글(collector/app/fetch/state.py Closed.message — 시험이 그 파일과 대조합니다). */
     static final String GIVE_UP_MARK = "포기";
+    /** 사람이 보아야 하는 닫힘의 사유 글 — 사람 확인(collector/app/fetch/ladder.py judge), KRX 로그인 거절(tasks/info.py). 시험이 그 파일들과 대조합니다. */
+    static final List<String> PERSON_MARKS = List.of("사람 확인 요구", "로그인 거절");
 
     private static final Logger log = LoggerFactory.getLogger(SourceAlertJob.class);
 
@@ -177,7 +181,7 @@ public class SourceAlertJob {
     private int announce(SourceIncidents.Incident incident, SourceAlertStore.Open known, Instant now) {
         if (known == null) {
             alerts.open(incident.key(), incident.task(), incident.kind(), incident.reason(), now);
-        } else if (known.notifiedAt() != null) {
+        } else if (known.notifiedAt() != null && severity(incident.kind(), incident.reason()) <= severity(known.kind(), known.reason())) {
             return 0;
         }
         String error = telegram.send(downText(incident, rejections(incident, now)));
@@ -185,8 +189,16 @@ public class SourceAlertJob {
             log.warn("수집 출처 끊김 알림을 보내지 못함 — 다음 주기에 다시: {}", error);
             return -1;
         }
-        alerts.notified(incident.key(), now);
+        alerts.notified(incident.key(), incident.reason(), now);
         return 1;
+    }
+
+    /** 차단이 사람 손을 얼마나 바라는가 — 0 스스로 풀림(거부 물러남), 1 사람 확인·로그인 거절, 2 포기. 차단이 아니면 0입니다. */
+    static int severity(String kind, String reason) {
+        if (!"blocked".equals(kind) || reason == null) {
+            return 0;
+        }
+        return reason.contains(GIVE_UP_MARK) ? 2 : PERSON_MARKS.stream().anyMatch(reason::contains) ? 1 : 0;
     }
 
     /** 풀린 사건을 알리고 닫습니다. @return 보냈으면 1 */

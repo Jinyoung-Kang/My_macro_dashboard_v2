@@ -399,6 +399,22 @@ def test_사람_확인은_풀지_않고_길게_닫는다(local, monkeypatch):
     assert len(calls) == 1, "한 번 요구받으면 다시 두드리지 않습니다"
 
 
+@pytest.mark.parametrize("header, noted, low, high", [
+    ("999999", "Retry-After 하루 넘음", 24, 24),        # 하루까지만 따름
+    ("60", "Retry-After 60초", 12, 24),                 # 뽑은 대기를 줄이지는 않음
+])
+def test_사람_확인의_답에_있던_Retry_After도_적고_따른다(local, monkeypatch, header, noted, low, high):
+    local.server.routes["/page"] = [(403, HTML, b"<html>Forbidden</html>")]
+    _with_browser(monkeypatch, [_browser_page(challenge=CHALLENGE_HUMAN, headers={"retry-after": header})])
+
+    with pytest.raises(ladder.FetchRejected) as caught:
+        ladder.fetch(f"{local.server.base}/page")
+
+    shut = caught.value.closed
+    assert shut.reason == f"사람 확인 요구(계층 browser, {noted})"
+    assert timedelta(hours=low) <= shut.until - local.clock["t"] <= timedelta(hours=high)
+
+
 # ==============================================================================
 # 4. 공용 세션의 래치와 분리
 # ==============================================================================

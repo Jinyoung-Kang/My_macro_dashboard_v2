@@ -35,7 +35,8 @@ slow 그룹(하루 1회) — 미국 경제 지표 컨센서스(v2 2단계 명세
   - 이미 받아 묻지 않음 · 예산·시간이 모자라 보내지 않은 날이 남음 · 운영 서버가 아님
   - 다른 날은 오늘 제대로 읽었는데 몇 날만 모양이 다름 — 그 날짜에 잠깐 빈 답이 온 것이지 형식이 바뀐 것이 아닙니다(2026-10-27·11-21·11-25에 두 회차
     이상 이어졌다가 스스로 풀림). 그대로 이어지면 사흘 뒤 '오래 못 받음'이 받쳐 줍니다
-  - 호스트가 닫혀 묻지 않았고 이미 blocked로 적혀 있음 — 되풀이해 적으면 '연속 N회'와 '끊김 시작'이 묻지도 않은 회차로 밀립니다
+  - 호스트가 닫혀 묻지 않았고 그 닫힘을 이미 적었음 — 되풀이해 적으면 '연속 N회'와 '끊김 시작'이 묻지도 않은 회차로 밀립니다. 발표 직후 태스크가 그 사이
+    다시 거부당해 새로 닫힌 것이면 한 번 고쳐 적습니다(그대로 두면 '첫 거부'가 남아 알림이 미뤄짐)
 발표 직후 태스크는 남기지 않습니다 — 발표가 있는 날에만 물어, 행을 따로 두면 발표 사이에 '오래 못 받음'이 잘못 울립니다.
 """
 from __future__ import annotations
@@ -108,8 +109,8 @@ def _run() -> str:
         return f"오늘(미국 동부 {today.isoformat()}) 이미 받음 — 호출 0회 · {len(keep)}일"
     shut = polite_state.closed(consensus_service.HOST)
     if shut is not None:
-        # 발표 직후 태스크가 닫은 호스트일 수 있어 아직 적히지 않았으면 여기서 적습니다. 이미 blocked면 그대로 둡니다(모듈 설명 '출처 상태').
-        if not _noted_blocked():
+        # 발표 직후 태스크가 닫은 호스트일 수 있어 아직 적히지 않은 닫힘이면 여기서 적습니다. 이미 적은 닫힘이면 그대로 둡니다(모듈 설명 '출처 상태').
+        if not _noted(shut.message()):
             _note("blocked", shut.message(), now)
         raise EmptyResult(f"{shut.message()} — 묻지 않음(외부 호출 0회) · 기존 저장본 유지")
 
@@ -188,13 +189,14 @@ def _fetched_today(entry, today: date) -> bool:
     return fetched_at is not None and fetched_at.astimezone(NEW_YORK).date() == today
 
 
-def _noted_blocked() -> bool:
+def _noted(message: str) -> bool:
+    """그 닫힘을 이미 적었는가 — 사유(풀리는 시각이 들어 있음)가 같은 blocked 행이 있음. 적을 때 바꾼 표지('이어진 거부')는 같은 것으로 봅니다."""
     try:
         row = store.source_state(TASK_NAME)
     except Exception as exc:  # noqa: BLE001
         logger.warning("출처 상태를 읽지 못함(%s): %s", TASK_NAME, exc)
         return False
-    return row is not None and row["status"] == "blocked"
+    return row is not None and row["status"] == "blocked" and row["reason"] in (message, polite_state.repeated(message))
 
 
 def _note(status: str, reason: str | None, now: datetime) -> None:
@@ -244,7 +246,8 @@ def _fetch(todo: list[date], stamp: str) -> tuple[dict[str, dict], dict[str, str
                 leave(reason)
                 break
             if isinstance(cause, ladder.FetchRejected):
-                trouble = ("blocked", cause.closed.message())
+                message = cause.closed.message()
+                trouble = ("blocked", polite.rejected_reason(TASK_NAME, message) if cause.sent else message)
                 calls += 1 if cause.sent else 0
                 reason = reason if cause.sent else f"{cause.closed.message()} — 묻지 않음"
                 failed[day.isoformat()] = reason

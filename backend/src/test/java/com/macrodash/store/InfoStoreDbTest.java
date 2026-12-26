@@ -261,8 +261,11 @@ class InfoStoreDbTest {
             assertThat(open.notifiedAt()).isNull();
         });
 
-        alerts.notified("test-task|blocked", NOW.plusSeconds(5));
-        assertThat(mine()).singleElement().satisfies(open -> assertThat(open.notifiedAt()).isEqualTo(NOW.plusSeconds(5)));
+        alerts.notified("test-task|blocked", "사람 확인 요구", NOW.plusSeconds(5));
+        assertThat(mine()).singleElement().satisfies(open -> {
+            assertThat(open.notifiedAt()).isEqualTo(NOW.plusSeconds(5));
+            assertThat(open.reason()).as("보낸 글의 사유").isEqualTo("사람 확인 요구");
+        });
 
         alerts.recovered("test-task|blocked", NOW.plusSeconds(600));
         assertThat(mine()).isEmpty();
