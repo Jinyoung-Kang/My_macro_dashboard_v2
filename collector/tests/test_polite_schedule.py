@@ -312,4 +312,25 @@ def test_앞_판정을_읽지_못하면_사유를_그대로_남긴다(store, clo
         raise RuntimeError("DB 없음")
 
     monkeypatch.setattr(app_store, "source_state", broken)
-    assert polite.rejected_reason(NAME, "h HTTP 403 · 첫 거부 · 내일까지") == "h HTTP 403 · 첫 거부 · 내일까지"
+    shut = state.Closed(HOST, "HTTP 403 · 첫 거부", clock["t"] + timedelta(hours=1), False)
+    assert polite.blocked_reason(NAME, shut, sent=True) == polite.blocked_reason(NAME, shut, sent=False) == shut.message()
+
+
+@pytest.mark.parametrize("unsent_runs", [1, 2])
+def test_다른_태스크가_닫아_보내지_않은_실행은_앞의_거부로_세지_않는다(store, clock, unsent_runs):
+    """
+    같은 호스트를 쓰는 태스크가 셋인 출처(waedge)에서, 남이 닫은 동안 깬 실행을 자기 거부로 세면 한참 뒤의 첫 거부에 바로 텔레그램이 갑니다.
+    """
+    _run(clock, lambda: "받음")
+    state.note_rejected(HOST, "HTTP 403(계층 impersonate)")          # 다른 태스크가 거부당해 닫음
+
+    def shut():
+        raise ladder.FetchRejected(state.closed(HOST), sent=False)
+
+    for _ in range(unsent_runs):
+        reason = _run(clock, shut, hours=0.1)
+        assert reason.count(state.NOT_SENT) == 1 and state.FIRST_REJECTION in reason
+
+    first = _run(clock, _passes_then_rejected)                        # 그 사이 호스트는 통과했고, 이 태스크는 처음 거부당함
+    assert state.FIRST_REJECTION in first and state.NOT_SENT not in first
+    assert "이어진 거부" in _run(clock, _passes_then_rejected)

@@ -574,6 +574,24 @@ def test_닫힌_동안_발표_직후_태스크가_또_거부당하면_새_사유
     assert row["last_run_at"] == NOW + timedelta(minutes=20), "같은 닫힘은 다시 적지 않음"
 
 
+def test_발표_직후_태스크가_닫은_것은_이_태스크의_앞_거부로_세지_않는다(store, nasdaq):
+    polite_state.note_rejected(svc.HOST, "HTTP 403(계층 impersonate)")          # 이 태스크는 아직 거부당한 적이 없음
+    for minutes in (20, 40):
+        nasdaq.clock["now"] = NOW + timedelta(minutes=minutes)
+        with pytest.raises(EmptyResult, match="묻지 않음"):
+            task_module.task_us_calendar_consensus()
+    row = store.source_state("us_calendar_consensus")
+    assert row["reason"].endswith(f" · {polite_state.NOT_SENT}") and "첫 거부" in row["reason"]
+    assert row["last_run_at"] == NOW + timedelta(minutes=20), "표지가 붙었어도 같은 닫힘은 다시 적지 않음"
+
+    polite_state.note_success(svc.HOST, "impersonate")                          # 발표 직후 태스크가 통과(그 태스크는 판정을 적지 않음)
+    store.save_fetch_host(svc.HOST, blocked_until=None, blocked_reason=None)
+    nasdaq.outcomes["2026-10-28"] = _reply(403, {})
+    with pytest.raises(EmptyResult):
+        task_module.task_us_calendar_consensus()
+    assert "첫 거부" in store.source_state("us_calendar_consensus")["reason"]
+
+
 def test_몇_날만_잠깐_빈_답이면_형식_바뀜으로_적지_않는다(store, nasdaq):
     """형식 바뀜은 연속 2회에 알립니다. 2026-11-25에는 한두 날짜의 빈 답이 네 회차 이어졌다가 스스로 풀렸습니다."""
     nasdaq.outcomes["2026-11-03"] = _reply(200, {"data": None})

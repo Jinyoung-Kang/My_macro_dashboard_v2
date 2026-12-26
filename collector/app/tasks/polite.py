@@ -101,19 +101,24 @@ def _note(name: str, cadence: Cadence, status: str, reason: str | None) -> None:
         logger.warning("출처 상태를 남기지 못함(%s): %s", name, exc)
 
 
-def rejected_reason(name: str, reason: str) -> str:
+def blocked_reason(name: str, closed: state.Closed, *, sent: bool) -> str:
     """
-    이번에 요청이 나가 거부당한 실행의 사유 — 앞 실행도 거부로 끝났으면 '첫 거부' 표지를 '이어진 거부'로 바꿉니다(state.repeated, ADR 0035 덧붙임
-    2026-12-27). 닫혀 있어 보내지 않은 실행에는 쓰지 않습니다(잇달아 거부된 것이 아님). 앞 판정을 읽지 못하면 그대로 둡니다.
+    거부로 끝난 실행이 출처 상태에 남길 사유(ADR 0035 덧붙임 2026-12-27).
+
+    이번에 거부당했고(``sent``) 앞 실행도 거부당했으면 '첫 거부' 표지를 '이어진 거부'로 바꿉니다(state.repeated). 닫혀 있어 보내지 않은 실행은
+    거부로 세지 않습니다 — 앞에 자기 거부가 없으면 ``state.NOT_SENT``를 붙여, 같은 호스트를 쓰는 다른 태스크가 닫은 것을 다음 실행이 자기 거부로
+    잇지 않게 합니다. 앞 판정을 읽지 못하면 닫힘의 사유 그대로입니다.
     """
-    if state.FIRST_REJECTION not in reason:
-        return reason
+    message = closed.message()
     try:
         row = store.source_state(name)
     except Exception as exc:  # noqa: BLE001
         logger.warning("출처 상태를 읽지 못함(%s): %s", name, exc)
-        return reason
-    return state.repeated(reason) if row is not None and row["status"] == "blocked" else reason
+        return message
+    refused_before = row is not None and row["status"] == "blocked" and state.NOT_SENT not in (row["reason"] or "")
+    if sent:
+        return state.repeated(message) if refused_before else message
+    return message if refused_before else f"{message} · {state.NOT_SENT}"
 
 
 def should_run(name: str) -> bool:
@@ -162,8 +167,7 @@ def scheduled(name: str, cadence: CadenceLike, work: Callable[[], "str | Partial
         detail = work()
     except ladder.FetchRejected as exc:
         _reschedule(name, cadence, closed=exc.closed)
-        reason = exc.closed.message()
-        _note(name, cadence, "blocked", rejected_reason(name, reason) if exc.sent else reason)
+        _note(name, cadence, "blocked", blocked_reason(name, exc.closed, sent=exc.sent))
         raise
     except ShapeChanged as exc:
         when = _reschedule(name, cadence)

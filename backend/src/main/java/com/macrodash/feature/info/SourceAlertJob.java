@@ -34,6 +34,7 @@ import java.util.stream.Collectors;
  *       그 사건을 닫지 않습니다(아직 정상이 아님).</li>
  *   <li><b>더 무거운 차단이 되면 한 통 더</b>: 이미 알린 차단이 사람 확인·로그인 거절이나 포기로 바뀌면 다시 알립니다({@link #severity} — 같은
  *       단계는 되풀이하지 않습니다). 포기는 사람이 풀어야 다시 받는데 앞 글은 '할 일 없음'이었을 수 있습니다.</li>
+ *   <li><b>포기를 푼 뒤는 새로 셈</b>: 포기로 알린 차단이 포기가 아닌 거부로 바뀌었으면 사람이 푼 것이므로 처음처럼 다시 알립니다.</li>
  *   <li><b>회복은 정상이 됐을 때만</b>(QA-404): 그 태스크에 지금 사건이 없고 마지막 판정이 정상일 때 한 통. 끊김의 종류만 바뀐 옛 기록은
  *       조용히 닫고, 아직 실패 중이면 열린 채 둡니다. 회복 글은 보낸 뒤에 기록해 보내지 못하면 다음 주기에 다시 보냅니다.</li>
  *   <li><b>자료 날짜가 멈춤</b>(ADR 0061): 모든 태스크의 저장본 날짜({@link ContentAgeService})로 알리고, 회복도 그 판정으로 가립니다.</li>
@@ -50,7 +51,11 @@ public class SourceAlertJob {
     /** 수집기가 포기로 닫을 때 사유 줄에 적는 글(collector/app/fetch/state.py Closed.message — 시험이 그 파일과 대조합니다). */
     static final String GIVE_UP_MARK = "포기";
     /** 사람이 보아야 하는 닫힘의 사유 글 — 사람 확인(collector/app/fetch/ladder.py judge), KRX 로그인 거절(tasks/info.py). 시험이 그 파일들과 대조합니다. */
-    static final List<String> PERSON_MARKS = List.of("사람 확인 요구", "로그인 거절");
+    static final String HUMAN_CHECK_MARK = "사람 확인 요구";
+    static final String LOGIN_MARK = "로그인 거절";
+    static final List<String> PERSON_MARKS = List.of(HUMAN_CHECK_MARK, LOGIN_MARK);
+    /** {@link #severity}의 가장 높은 단계. */
+    private static final int GAVE_UP = 2;
 
     private static final Logger log = LoggerFactory.getLogger(SourceAlertJob.class);
 
@@ -181,8 +186,13 @@ public class SourceAlertJob {
     private int announce(SourceIncidents.Incident incident, SourceAlertStore.Open known, Instant now) {
         if (known == null) {
             alerts.open(incident.key(), incident.task(), incident.kind(), incident.reason(), now);
-        } else if (known.notifiedAt() != null && severity(incident.kind(), incident.reason()) <= severity(known.kind(), known.reason())) {
-            return 0;
+        } else if (known.notifiedAt() != null) {
+            int stage = severity(incident.kind(), incident.reason());
+            int told = severity(known.kind(), known.reason());
+            boolean released = told == GAVE_UP && stage < GAVE_UP;       // 포기는 운영자가 풀어야 사라집니다
+            if (stage <= told && !released) {
+                return 0;
+            }
         }
         String error = telegram.send(downText(incident, rejections(incident, now)));
         if (error != null) {
@@ -193,12 +203,12 @@ public class SourceAlertJob {
         return 1;
     }
 
-    /** 차단이 사람 손을 얼마나 바라는가 — 0 스스로 풀림(거부 물러남), 1 사람 확인·로그인 거절, 2 포기. 차단이 아니면 0입니다. */
+    /** 차단이 사람 손을 얼마나 바라는가 — 0 스스로 풀림(거부 물러남), 1 사람 확인·로그인 거절, {@link #GAVE_UP} 포기. 차단이 아니면 0입니다. */
     static int severity(String kind, String reason) {
         if (!"blocked".equals(kind) || reason == null) {
             return 0;
         }
-        return reason.contains(GIVE_UP_MARK) ? 2 : PERSON_MARKS.stream().anyMatch(reason::contains) ? 1 : 0;
+        return reason.contains(GIVE_UP_MARK) ? GAVE_UP : PERSON_MARKS.stream().anyMatch(reason::contains) ? 1 : 0;
     }
 
     /** 풀린 사건을 알리고 닫습니다. @return 보냈으면 1 */
@@ -251,8 +261,12 @@ public class SourceAlertJob {
         }
         boolean aged = SourceIncidents.AGED.equals(incident.kind());
         String next = switch (incident.kind()) {
-            case "blocked" -> incident.reason() != null && incident.reason().contains(GIVE_UP_MARK)
+            case "blocked" -> says(incident, GIVE_UP_MARK)
                     ? "서버 IP가 계속 막혀 이 출처를 포기했습니다 — 운영자가 풀 때까지 다시 시도하지 않습니다."
+                    : says(incident, LOGIN_MARK)
+                    ? "출처가 로그인을 받아 주지 않아 이 출처만 사유의 시각까지 멈췄습니다. 까닭을 고치지 않으면 다시 거절됩니다."
+                    : says(incident, HUMAN_CHECK_MARK)
+                    ? "출처가 사람 확인을 요구해 이 출처만 사유의 시각까지 멈췄습니다. 사람 확인은 풀지 않고, 그 뒤 스스로 다시 시도합니다."
                     : "서버 IP가 막혀 이 출처만 잠시 멈췄습니다. 정해진 시각 뒤 스스로 다시 시도합니다(개인 IP로 돌리지 않음).";
             case "format" -> "출처의 화면·피드 형식이 바뀐 것 같습니다. 수집기 파서를 고쳐야 할 수 있습니다.";
             case "failed" -> "출처가 연속으로 응답하지 않았습니다. 스스로 다시 시도합니다.";
@@ -267,8 +281,12 @@ public class SourceAlertJob {
                 PaperTelegram.field("화면", aged ? "데이터 저장소 상태 > 스냅샷" : "정보 수집 > 출처 상태"));
     }
 
+    private static boolean says(SourceIncidents.Incident incident, String mark) {
+        return incident.reason() != null && incident.reason().contains(mark);
+    }
+
     private static boolean notSaved(SourceIncidents.Incident incident) {
-        return incident.reason() != null && incident.reason().contains(SourceIncidents.NOT_SAVED_MARK);
+        return says(incident, SourceIncidents.NOT_SAVED_MARK);
     }
 
     /**
@@ -283,8 +301,12 @@ public class SourceAlertJob {
     static String action(SourceIncidents.Incident incident, int rejections) {
         String label = incident.label();
         return switch (incident.kind()) {
-            case "blocked" -> incident.reason() != null && incident.reason().contains(GIVE_UP_MARK)
+            case "blocked" -> says(incident, GIVE_UP_MARK)
                     ? "Claude Code에 \"" + label + " 수집 포기 풀어 줘\"라고 하면 됩니다(절차: docs/DATA_SOURCES.md '닫힘·포기를 푸는 방법'). 막힌 원인이 그대로면 다시 막힐 수 있습니다."
+                    : says(incident, LOGIN_MARK)
+                    ? "사유에 적힌 것을 고칩니다(비밀번호 변경이면 출처에서 바꾼 뒤 서버 .env). 적힌 것이 없으면 Claude Code에 \"" + label + " 수집 차단 확인해 줘\"."
+                    : says(incident, HUMAN_CHECK_MARK)
+                    ? "Claude Code에 \"" + label + " 수집 차단 확인해 줘\"라고 하면 되풀이되는지 봅니다."
                     : rejections >= SourceIncidents.REPEAT_REJECTIONS
                     ? "스스로 다시 시도합니다. 다만 되풀이되는 차단이라 Claude Code에 \"" + label + " 수집 차단 확인해 줘\"라고 하면 원인을 봅니다."
                     : "할 일 없음 — 스스로 다시 시도합니다. 하루 넘게 이어지면 Claude Code에 \"" + label + " 수집 차단 확인해 줘\".";

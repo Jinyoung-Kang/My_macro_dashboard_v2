@@ -33,6 +33,8 @@ FALLBACK_PROFILE = "chrome"
 # 거부가 이어진 정도를 사유에 적는 글. 백엔드의 끊김 알림이 이 글을 읽습니다(SourceIncidents — 시험이 이 파일과 대조).
 FIRST_REJECTION = "첫 거부"          # 텔레그램을 미룸
 REPEATED_REJECTION = "이어진 거부"   # 미루지 않음 — 앞 실행도 거부로 끝난 태스크(:func:`repeated`)
+# 이 태스크는 거부당한 적 없이 남이 닫아 둔 호스트를 만남 — 다음에 거부당하면 그것이 첫 거부(tasks/polite.blocked_reason)
+NOT_SENT = "다른 수집이 닫아 보내지 않음"
 
 
 @dataclass(frozen=True)
@@ -80,7 +82,7 @@ def note_success(host: str, tier: str) -> None:
 
 def repeated(reason: str) -> str:
     """
-    첫 거부 표지를 '이어진 거부'로 바꾼 사유 — 앞 실행도 거부로 끝난 태스크가 이번에 또 거부당했을 때 부르는 쪽(tasks/polite.rejected_reason)이 씁니다.
+    첫 거부 표지를 '이어진 거부'로 바꾼 사유 — 앞 실행도 거부로 끝난 태스크가 이번에 또 거부당했을 때 부르는 쪽(tasks/polite.blocked_reason)이 씁니다.
 
     호스트의 연속 거부는 그 호스트가 한 번이라도 통과하면 0으로 돌아갑니다. 피드·로그인은 통과하고 글 페이지·자료만 막히는 출처는 실행마다
     '첫 거부'가 되어, 호스트의 셈만 보면 알림이 영영 가지 않습니다.

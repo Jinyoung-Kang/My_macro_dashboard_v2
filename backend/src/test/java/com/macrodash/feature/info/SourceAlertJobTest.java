@@ -365,7 +365,8 @@ class SourceAlertJobTest {
         assertThat(job().run()).isEqualTo(1);
         assertThat(job().run()).isZero();
         assertThat(sent).hasSize(3);
-        assertThat(sent.get(1)).contains("사람 확인 요구");
+        assertThat(sent.get(1)).contains("사람 확인 요구", "수집 차단 확인해 줘").doesNotContain("할 일 없음", "서버 IP가 막혀");
+        assertThat(MarkdownV2Check.problems(sent.get(1))).as(sent.get(1)).isEmpty();
         assertThat(sent.get(2)).contains("포기", "수집 포기 풀어 줘").doesNotContain("할 일 없음");
 
         state(BLOG, "ok", 1, null);
@@ -381,6 +382,48 @@ class SourceAlertJobTest {
         assumeTrue(Files.exists(collector), "collector/app을 찾을 수 없습니다");
         assertThat(Files.readString(collector.resolve("fetch/ladder.py"))).contains("return _HUMAN, \"" + SourceAlertJob.PERSON_MARKS.get(0) + "\"");
         assertThat(Files.readString(collector.resolve("tasks/info.py"))).contains("KRX " + SourceAlertJob.PERSON_MARKS.get(1) + "({exc.code})");
+    }
+
+    @Test
+    @DisplayName("로그인 거절은 IP가 막힌 것이 아니라 고칠 것이 있다고 알린다")
+    void loginRefusalTellsWhatToFix() {
+        state("info_krx_daily", "blocked", 1, "data.krx.co.kr KRX 로그인 거절(CD010) — 비밀번호 변경 필요(krx.co.kr에서 바꾼 뒤 서버 .env를 고침) · "
+                + "2026-11-12 09:00 KST까지 이 출처 호출을 멈춤");
+
+        assertThat(job().run()).isEqualTo(1);
+
+        assertThat(sent.get(0)).contains("로그인을 받아 주지 않아", "비밀번호 변경").doesNotContain("할 일 없음", "서버 IP가 막혀");
+        assertThat(MarkdownV2Check.problems(sent.get(0))).as(sent.get(0)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("포기를 푼 뒤 다시 막히면 새로 센다 — 첫 거부는 조용히, 두 번째와 다시 포기할 때 한 통씩")
+    void refusedAgainAfterRelease() {
+        String gaveUp = "conversableeconomist.com HTTP 403(계층 browser) · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음)";
+        state(BLOG, "blocked", 5, gaveUp);
+        assertThat(job().run()).isEqualTo(1);
+
+        state(BLOG, "blocked", 6, FIRST);
+        assertThat(job().run()).isZero();
+        state(BLOG, "blocked", 7, SECOND);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(job().run()).isZero();
+        state(BLOG, "blocked", 8, SECOND.replace("연속 2회", "연속 3회"));
+        assertThat(job().run()).isZero();
+        state(BLOG, "blocked", 10, gaveUp);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(job().run()).isZero();
+        assertThat(sent).hasSize(3);
+        assertThat(sent.get(2)).contains("수집 포기 풀어 줘");
+    }
+
+    @Test
+    @DisplayName("다른 태스크가 닫아 보내지 않은 실행도 닫힘의 단계대로 — 첫 거부면 미루고 포기면 바로")
+    void unsentRunFollowsTheClosing() {
+        state(BLOG, "blocked", 1, FIRST + " · 다른 수집이 닫아 보내지 않음");
+        assertThat(job().run()).isZero();
+        state(BLOG, "blocked", 2, "conversableeconomist.com HTTP 403 · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음) · 다른 수집이 닫아 보내지 않음");
+        assertThat(job().run()).isEqualTo(1);
     }
 
     @Test

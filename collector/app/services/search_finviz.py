@@ -528,7 +528,8 @@ def _note_blocked(reason: str) -> None:
     """
     거부를 끊김 알림에 겁니다(관심 대상 수집 태스크의 판정 blocked). 표에 쓰지 못해도 결과는 그대로(알림이 늦을 뿐).
 
-    '첫 거부' 표지를 떼어 바로 알립니다 — 이 행은 관심 대상 수집의 다음 성공이 지우고 그 수집의 거부는 적지 않아, 미루면 포기할 때까지 알림이 가지 않습니다.
+    즉석 검색이 당한 거부에만 부릅니다. '첫 거부' 표지를 떼어 바로 알립니다 — 이 행은 관심 대상 수집의 다음 성공이 지워, 미루면 이어서 세지 못합니다.
+    관심 대상 수집이 당한 거부와 그때의 포기는 적지 않습니다(QA-1162 — 알림도 화면의 사건도 없음).
     """
     try:
         store.note_source_state(WATCH_TASK, "blocked", state.unmarked(reason), stale_after_minutes=BLOCKED_STALE_MINUTES)

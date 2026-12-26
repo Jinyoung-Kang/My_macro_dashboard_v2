@@ -111,7 +111,7 @@ def _run() -> str:
     if shut is not None:
         # 발표 직후 태스크가 닫은 호스트일 수 있어 아직 적히지 않은 닫힘이면 여기서 적습니다. 이미 적은 닫힘이면 그대로 둡니다(모듈 설명 '출처 상태').
         if not _noted(shut.message()):
-            _note("blocked", shut.message(), now)
+            _note("blocked", polite.blocked_reason(TASK_NAME, shut, sent=False), now)
         raise EmptyResult(f"{shut.message()} — 묻지 않음(외부 호출 0회) · 기존 저장본 유지")
 
     fetched, failed, calls, trouble = _fetch(todo, stamp)
@@ -190,13 +190,14 @@ def _fetched_today(entry, today: date) -> bool:
 
 
 def _noted(message: str) -> bool:
-    """그 닫힘을 이미 적었는가 — 사유(풀리는 시각이 들어 있음)가 같은 blocked 행이 있음. 적을 때 바꾼 표지('이어진 거부')는 같은 것으로 봅니다."""
+    """그 닫힘을 이미 적었는가 — 사유(풀리는 시각이 들어 있음)가 같은 blocked 행이 있음. 적을 때 바꾸거나 붙인 표지는 같은 것으로 봅니다."""
     try:
         row = store.source_state(TASK_NAME)
     except Exception as exc:  # noqa: BLE001
         logger.warning("출처 상태를 읽지 못함(%s): %s", TASK_NAME, exc)
         return False
-    return row is not None and row["status"] == "blocked" and row["reason"] in (message, polite_state.repeated(message))
+    told = (row["reason"] or "").removesuffix(f" · {polite_state.NOT_SENT}") if row is not None and row["status"] == "blocked" else None
+    return told in (message, polite_state.repeated(message))
 
 
 def _note(status: str, reason: str | None, now: datetime) -> None:
@@ -246,8 +247,7 @@ def _fetch(todo: list[date], stamp: str) -> tuple[dict[str, dict], dict[str, str
                 leave(reason)
                 break
             if isinstance(cause, ladder.FetchRejected):
-                message = cause.closed.message()
-                trouble = ("blocked", polite.rejected_reason(TASK_NAME, message) if cause.sent else message)
+                trouble = ("blocked", polite.blocked_reason(TASK_NAME, cause.closed, sent=cause.sent))
                 calls += 1 if cause.sent else 0
                 reason = reason if cause.sent else f"{cause.closed.message()} — 묻지 않음"
                 failed[day.isoformat()] = reason
