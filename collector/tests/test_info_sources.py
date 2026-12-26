@@ -334,7 +334,7 @@ def _page_tried(n: int, *, days_ago: float, status: str, got: bool = True, old_m
             "body_status": status, "fetch_tier": "impersonate", "meta": meta}
 
 
-def _run_blog_task(monkeypatch, routes: dict[str, bytes]) -> str:
+def _run_blog_task(monkeypatch, routes: dict[str, bytes], blog: info_blogs.Blog = BLOG) -> str:
     """블로그 태스크를 실제 받기 계층 + 가짜 계층 1 전송으로 한 번 돌립니다(글의 나이는 NOW 기준으로 고정) → detail."""
     class Frozen(datetime):
         @classmethod
@@ -351,8 +351,8 @@ def _run_blog_task(monkeypatch, routes: dict[str, bytes]) -> str:
     monkeypatch.setattr(info_blogs, "datetime", Frozen)
     monkeypatch.setattr(pacing, "_sleep", lambda seconds: None)
     monkeypatch.setitem(ladder._SENDERS, policy.TIER_IMPERSONATE, (send, lambda: True))
-    state.set_due_at(BLOG.task, state._utcnow() - timedelta(minutes=1))
-    return info_tasks.blog_task(BLOG)()
+    state.set_due_at(blog.task, state._utcnow() - timedelta(minutes=1))
+    return info_tasks.blog_task(blog)()
 
 
 EMPTY_PAGE = b"<html><body><div id='app'></div><p>short</p></body></html>"      # 본문을 고를 수 없는 페이지(구조가 바뀐 모양)
@@ -486,6 +486,53 @@ def test_QA391_최근_글_가운데_하나라도_글_페이지에서_본문을_�
     _run_blog_task(monkeypatch, routes)
 
     assert store.source_state(BLOG.task)["status"] == "ok"
+
+
+def _wordless_item(n: int, *, days_ago: float) -> str:
+    """영상만 올린 글의 피드 항목 — 피드에는 영상이 실리지 않아 빈 문단과 워드프레스 꼬리 줄만 남습니다(글자 0)."""
+    return _item(n, days_ago=days_ago, content="", summary="<p>The post X appeared first on Example.</p>")
+
+
+def _video_page(n: int) -> bytes:
+    """영상만 올린 글의 글 페이지 — 본문 자리(.entry-content)는 그대로 있고 그 안에 영상 하나뿐입니다(글자 0)."""
+    return (f"<html><body><main class='site-main' role='main'><article><header class='entry-header'><h1>Post {n}</h1></header>"
+            "<div class='entry-content'><p><iframe src='https://video.example.com/embed/1'></iframe></p></div>"
+            "</article></main></body></html>").encode("utf-8")
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1160 — 글자가 없는 글을 '본문 자리를 못 찾음'으로 셈")
+@pytest.mark.parametrize("blog", [FULL_FEED_BLOG, BLOG], ids=["full_feed", "page_reliant"])
+def test_QA1160_영상만_올린_글이_이어져도_형식_바뀜이_아니다(store, example_host, monkeypatch, blog):
+    # Marginal Revolution(2026-12-25): 글 페이지의 본문 자리는 그대로인데, 영상만 올려 글자가 없는 글 세 편이 모여 '형식 바뀜'이 됐습니다.
+    # 앞의 저장본은 그때와 같은 모양입니다 — 글 페이지에서 본문을 받은 옛 행 하나와 짧은 글의 옛 행 둘(본문 자리 칸이 없던 때).
+    store.upsert_info_items([_page_tried(1, days_ago=6, status="full", old_meta=True),
+                             _page_tried(2, days_ago=5, status="partial", old_meta=True),
+                             _page_tried(3, days_ago=4, status="partial", old_meta=True)])
+    routes = {BLOG.feed: _feed(*[_wordless_item(n, days_ago=n * 0.1) for n in (4, 5, 6)])}
+    routes.update({f"https://blog.example.com/2026/11/post-{n}/?utm_source=rss": _video_page(n) for n in (4, 5, 6)})
+
+    # 한 글을 두 번까지 여니, 세 번째 실행은 저장된 글로만 판정합니다(이미 저장된 글이 풀리는지 — 배포 뒤 첫 실행과 같은 모양).
+    for _ in range(3):
+        _run_blog_task(monkeypatch, routes, blog)
+        assert store.source_state(BLOG.task)["status"] == "ok"
+
+    row = store.info_item(info_text.item_id("https://blog.example.com/2026/11/post-4/"))
+    assert row["body_status"] == "none" and row["body"] is None, "없는 본문을 지어내지 않습니다"
+    assert {k: row["meta"][k] for k in ("feedChars", "pageChars", "pageTries")} == {"feedChars": 0, "pageChars": 0, "pageTries": 2}
+
+
+def test_QA1160_영상만_올린_글이_사이에_끼어도_본문_자리가_바뀐_것은_잡는다(store, example_host, monkeypatch):
+    # 글자가 없는 글은 '자리가 그대로'라는 근거도 아닙니다 — 건너뛰고, 피드에 글이 있는 최근 세 편으로 판정합니다.
+    store.upsert_info_items([_page_tried(1, days_ago=6, status="full")])
+    routes = {BLOG.feed: _feed(_wordless_item(4, days_ago=0.1), _item(5, days_ago=0.2, content=None),
+                               _wordless_item(6, days_ago=0.3), _item(7, days_ago=0.4, content=None),
+                               _item(8, days_ago=0.5, content=None))}
+    routes.update({f"https://blog.example.com/2026/11/post-{n}/?utm_source=rss": _video_page(n) for n in (4, 6)})
+    routes.update({f"https://blog.example.com/2026/11/post-{n}/?utm_source=rss": EMPTY_PAGE for n in (5, 7, 8)})
+
+    _run_blog_task(monkeypatch, routes)
+
+    assert store.source_state(BLOG.task)["status"] == "format"
 
 
 # ==============================================================================
