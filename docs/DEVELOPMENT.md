@@ -570,7 +570,9 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
   호스트가 컨테이너의 사용자 네임스페이스를 막는 경우입니다.
 - 메모리: `docker stats --no-stream`으로 `browser`(상한 1g)와 `collector`를 함께 봅니다. 수집기·백엔드가 밀리면 끕니다.
 - 나가는 길 확인(ADR 0026 덧붙임 '브라우저의 나가는 길', QA-414): Chrome은 컨테이너 루프백의 필터 프록시로만 나갑니다. 배포가 주에 한 번(ISO 주가 바뀐 뒤 첫 배포 —
-  배포 끝 요약의 'Chrome 새로 받기 주기 값'이 바뀐 배포) Chrome 안정판을 새로 받으므로(QA-1004 — 그 밖의 배포는 빌드 캐시의 Chrome 그대로) 그 배포 뒤
+  배포 끝 요약의 'Chrome 새로 받기 주기 값'이 바뀐 배포) Chrome 안정판을 새로 받고(QA-1004), 그 앞의 층이 바뀐 배포에서도 주기 값과 상관없이 새로 받습니다 — 베이스 이미지,
+  드라이버의 Node(`node:24-slim`의 새 판 — ADR 0026 덧붙임 '브라우저 드라이버의 Node.js를 공식 이미지에서 가져옴'), `sidecar/pinned.txt`. 배포 로그의 browser 빌드에서
+  `patchright install` 줄이 `CACHED`가 아니면 새로 받은 것입니다. CI의 확인은 push 때 받은 판만 보고 배포는 확인을 돌리지 않으므로(`/health`는 브라우저를 띄우지 않음), 그런 배포 뒤
   서버에서 한 번 돌립니다 — 망이 없는 새 컨테이너에서 그 안의 루프백 서버만 쓰고(외부 요청 없음, 돌고 있는 `browser`를 건드리지 않음), 20초쯤 걸리며 메모리를 1g까지 씁니다:
   `cd ~/My_macro_dashboard_v2 && docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=collector/sidecar/seccomp.json --init --memory 1g --shm-size 256m my_macro_dashboard_v2-browser xvfb-run -a python -m sidecar.selfcheck`
   — 마지막 줄이 `결과: 통과`. 실패한 줄이 `5.`·`7.`·`8.`이면 Chrome이 WebRTC·이름 풀이 스위치를 바꾼 것입니다(`collector/sidecar/driver.py`의 `EGRESS_ARGS`).

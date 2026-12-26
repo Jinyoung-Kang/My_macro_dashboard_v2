@@ -26,7 +26,7 @@ RUN pip install --no-cache-dir -r pinned.txt \
     && rm "$(python -c 'import pathlib, patchright; print(pathlib.Path(patchright.__file__).parent / "driver" / "node")')"
 
 # Chrome 안정 채널과 의존 라이브러리 — 이 층을 만들 때의 안정판을 받습니다(보안 패치를 받으려고 판을 고정하지 않음).
-# 층 캐시가 있으면 다시 받지 않습니다(--pull은 FROM 이미지만 다시 봄). 그래서 CHROME_REFRESH 값이 바뀔 때만 이 층을 새로 만듭니다 —
+# 층 캐시가 있으면 다시 받지 않습니다(--pull은 FROM 이미지만 다시 봄). 그래서 앞의 층(베이스·Node·pip)이 바뀌거나 CHROME_REFRESH 값이 바뀔 때 이 층을 새로 만듭니다 —
 # 서버 배포(scripts/vultr/deploy.sh)가 ISO 주(예: 2026-W48)를 넘겨 주에 한 번 새로 받고, 값이 비면(로컬·CI) 캐시를 그대로 씁니다(QA-1004).
 # ARG는 아래 RUN이 참조해야 캐시 열쇠에 들어갑니다. 급히 올릴 때: docker compose build --build-arg CHROME_REFRESH=<새 값> browser
 ARG CHROME_REFRESH=

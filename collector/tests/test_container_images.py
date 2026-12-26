@@ -120,8 +120,9 @@ def test_브라우저_이미지의_드라이버는_공식_이미지의_Node로_�
     pip = next(i for i, line in enumerate(lines) if line.startswith("RUN pip install"))
     install = next(i for i, line in enumerate(lines) if "patchright install" in line)
     assert copy < env < pip < install, "Chrome을 설치하는 명령도 이 Node로 돎"
-    assert lines[pip].endswith("\\") and lines[pip + 1].strip().startswith("&& rm ") and '"driver" / "node"' in lines[pip + 1], "설치와 같은 층에서 지움"
-    assert "rm -f" not in lines[pip + 1], "꾸러미의 폴더 모양이 바뀌면 빌드에서 드러나야 함"
+    assert lines[pip].endswith("\\"), "설치와 같은 층에서 지움"
+    # 옵션(-f·-rf)도 뒤붙임(|| true)도 없이 — 꾸러미의 폴더 모양이 바뀌면 rm이 실패해 빌드에서 드러나야 함
+    assert re.fullmatch(r"""&& rm "\$\(python -c '[^']*"driver" / "node"\)'\)\"""", lines[pip + 1].strip()), lines[pip + 1]
     assert text.count("PLAYWRIGHT_NODEJS_PATH=") == 1
     for compose in ("docker-compose.yml", "compose.vultr.yml"):
         assert "PLAYWRIGHT_NODEJS_PATH" not in (ROOT / compose).read_text(encoding="utf-8"), f"{compose}: 이미지의 값을 덮어쓰지 않음"
