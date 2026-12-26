@@ -9,10 +9,14 @@ docker·timeout 뒤의 확인(sidecar.selfcheck)은 가짜로 바꿉니다(tests
 from __future__ import annotations
 
 import fcntl
+import os
 import re
 import shlex
 import shutil
+import signal
 import stat
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -44,10 +48,11 @@ def check(tmp_path):
             self.here, self.meminfo = here, meminfo
             self.record, self.output = here / "backups/.last-browser-check", here / "backups/.browser-check.log"
 
+        def env(self, **extra: str) -> dict[str, str]:
+            return {**tools._env((bin_dir, log), BROWSER_CHECK_MEMINFO=str(meminfo)), **extra}
+
         def run(self, *args: str, **extra: str):
-            env = tools._env((bin_dir, log), BROWSER_CHECK_MEMINFO=str(meminfo))
-            env.update(extra)
-            return tools._run_args(here / "scripts/vultr/browser-check.sh", list(args), here, env)
+            return tools._run_args(here / "scripts/vultr/browser-check.sh", list(args), here, self.env(**extra))
 
         def calls(self) -> list[str]:
             return [line.split(" | ")[0] for line in tools._calls((bin_dir, log))]
@@ -124,7 +129,7 @@ def test_이미_통과한_이미지는_다시_돌리지_않고_force나_새_이�
 
 
 def test_내용이_같은_이미지는_다시_만들어_ID가_바뀌어도_통과한_이미지로_본다(check):
-    """서버의 도커(containerd 이미지 저장소)는 캐시로만 다시 만들어도 새 ID를 줍니다 — ID로 견주면 배포마다 다시 돌고 유지보수 보고가 '기록 없음'이 됩니다."""
+    """서버의 도커(containerd 이미지 저장소)는 캐시로만 다시 만들어도 새 ID를 줍니다 — ID로 견주면 배포마다 다시 돕니다."""
     assert check.run(FAKE_BROWSER_IMAGE_CONTENT="layers").returncode == 0
     rebuilt = {"FAKE_BROWSER_IMAGE_ID": "sha256:fake2", "FAKE_BROWSER_IMAGE_CONTENT": "layers"}
     again = check.run(**rebuilt)
@@ -133,6 +138,38 @@ def test_내용이_같은_이미지는_다시_만들어_ID가_바뀌어도_통�
 
     assert check.run("--force", **rebuilt).returncode == 0
     assert " sha256:fake2 " in check.runs()[1], "띄우는 것은 지금 이미지"
+
+
+def test_띄우는_인자를_바꾸면_통과한_이미지라도_다시_확인한다(check):
+    """메모리 상한 등은 이미지 밖(이 스크립트와 compose.vultr.yml)에 있어, 이미지만 견주면 확인하지 않은 설정을 '이미 통과'라고 말합니다."""
+    assert check.run().returncode == 0
+    script = check.here / "scripts/vultr/browser-check.sh"
+    text = script.read_text(encoding="utf-8")
+    assert text.count("--memory 1g") == 1
+    script.write_text(text.replace("--memory 1g", "--memory 1200m"), encoding="utf-8")
+
+    assert check.run("--summary").stdout.startswith("경고: 지금 브라우저 이미지를 확인한 기록이 없습니다")
+    assert check.run().returncode == 0 and len(check.runs()) == 2
+
+
+def test_도는_중의_Ctrl_C는_바로_듣고_컨테이너를_지운다(check):
+    """터미널의 Ctrl-C는 앞에 있는 프로세스 묶음에 갑니다 — timeout이 확인을 다른 묶음으로 떼어 놓으면 상한(5분)까지 듣지 않습니다."""
+    env = check.env(FAKE_SELFCHECK_SLEEP="60")
+    # 뒤에서 도는 셸은 SIGINT를 무시한 채 물려줄 수 있어 기본 동작으로 되돌리고 띄웁니다.
+    running = subprocess.Popen(["bash", str(check.here / "scripts/vultr/browser-check.sh")], cwd=check.here, env=env, start_new_session=True,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+    try:
+        deadline = time.monotonic() + 20
+        while not check.runs() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert check.runs(), "확인용 컨테이너가 뜨지 않음"
+        os.killpg(running.pid, signal.SIGINT)
+        assert running.wait(timeout=20) == 130
+    finally:
+        if running.poll() is None:
+            os.killpg(running.pid, signal.SIGKILL)
+        running.communicate()
+    assert check.calls()[-1] == "rm -f my-macro-browser-check" and not check.record.exists(), "끝까지 돌지 않은 확인은 결과로 적지 않음"
 
 
 def test_멈춘_확인은_상한에서_끝내고_컨테이너를_지운다(check):
@@ -164,6 +201,16 @@ def test_실패_줄이_없어도_통과를_확인하지_못하면_실패로_본�
 
     assert result.returncode == 1 and why in result.stdout, result.stdout
     assert check.saved()[3] == "fail"
+
+
+def test_Chrome이_뜨지_못하면_뒤에_붙는_정리_기록이_아니라_까닭을_보여_준다(check):
+    out = ("✓ 0. 드라이버의 Node\\n샌드박스 켬\\n_errors.TargetClosedError: 브라우저가 닫힘\\n  - [pid=42][err] Failed to move to new namespace\\n"
+           "  - [pid=42] finished temporary directories cleanup\\n  - [pid=42] <gracefully close end>\\n")
+    result = check.run(FAKE_SELFCHECK_RC="1", FAKE_SELFCHECK_OUT=out)
+
+    assert result.returncode == 1 and "끝까지 돌지 못함(종료 코드 1)" in result.stdout
+    assert "TargetClosedError" in result.stdout and "Failed to move to new namespace" in result.stdout
+    assert "gracefully" not in result.stdout
 
 
 @pytest.mark.parametrize("locale", ["C", "C.UTF-8"])

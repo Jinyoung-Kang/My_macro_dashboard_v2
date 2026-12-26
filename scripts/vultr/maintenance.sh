@@ -251,6 +251,16 @@ containers_bad() {   # 동작하지 않거나 건강하지 않은 서비스(없�
     [ "${#bad[@]}" -eq 0 ] || printf '%s ' "${bad[@]}" | sed 's/ $//'
 }
 
+browser_result() {   # 3의 deploy.sh가 남긴 실제 Chrome 확인의 결과 한 줄(다시 돌리지 않음) — 통과가 아니면 '경고:'로 시작
+    local line
+    line="$(bash scripts/vultr/browser-check.sh --summary 2>/dev/null)" || line=""
+    case "$line" in
+        경고:*) printf '%s' "$line" ;;
+        '') printf '경고: 브라우저 이미지의 확인 결과를 읽지 못함' ;;
+        *) printf '✓ %s' "$line" ;;
+    esac
+}
+
 # ---------------------------------------------------------------- 6·7단계(재부팅 없이 이어서, 또는 재부팅 뒤)
 # $1 = 기준 시각(유닉스 초 — 재부팅이면 부팅 시각, 아니면 기동이 끝난 시각): ERROR 줄은 그 뒤 5분만 셉니다.
 final_checks_and_report() {
@@ -302,18 +312,11 @@ final_checks_and_report() {
     errors="$( (docker compose logs --no-color --since "$(date -u -d "@$since" +%Y-%m-%dT%H:%M:%SZ)" \
         --until "$(date -u -d "@$until_s" +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null || true) | grep -c -w 'ERROR' || true)"
 
-    # 3의 deploy.sh가 남긴 실제 Chrome 확인의 결과(다시 돌리지 않음).
-    browser_line="$(bash scripts/vultr/browser-check.sh --summary 2>/dev/null)" || browser_line=""
-    case "$browser_line" in
-        경고:*) ;;
-        '') browser_line="경고: 브라우저 이미지의 확인 결과를 읽지 못함" ;;
-        *) browser_line="✓ $browser_line" ;;
-    esac
+    browser_line="$(browser_result)"     # 줄은 3단계 뒤에 이미 실음 — 여기서는 제목과 할 일에만
 
     if [ "${#problems[@]}" -gt 0 ]; then
         step "✗ 6 확인: $(printf '%s; ' "${problems[@]}" | sed 's/; $//')"
         step "참고: 기동 뒤 5분의 ERROR 줄 ${errors:-0}개"
-        step "$browser_line"
         bash scripts/vultr/inventory.sh || true
         pending_after="$(join_names "$(upgradable_names | tr '\n' ' ')")"
         finish failed "6 확인에서 어긋남" \
@@ -323,7 +326,6 @@ final_checks_and_report() {
     fi
     step "✓ 6 확인: Tailscale·이름 조회·컨테이너 모두 건강·백엔드·스키마·재부팅 점검${recovered:+(복구 한 번 씀)}"
     step "참고: 기동 뒤 5분의 ERROR 줄 ${errors:-0}개"
-    step "$browser_line"
     if bash scripts/vultr/inventory.sh; then
         step "✓ 7 버전 목록 갱신(판은 /security 버전 목록)"
     else
@@ -532,6 +534,8 @@ DEPLOY_LOCK_HELD=1 OS_PKG_REFRESH="$refresh" bash scripts/vultr/deploy.sh --no-f
         "고친 뒤 다시 띄우기(코드를 받지 않음)${NL}bash scripts/vultr/deploy.sh --no-fetch"
 up_epoch="$(date +%s)"
 step "✓ 3 이미지: 다시 빌드·기동(main@$head_short 그대로, OS 패키지 층 $refresh)"
+# 여기서 실어야 4·5단계에서 멈춘 보고에도 남습니다 — 배포 출력은 로그 파일에만 있습니다.
+step "$(browser_result)"
 
 # ---------------------------------------------------------------- 4) Tailscale(따로 — 다른 것을 다 올린 뒤, 재부팅 앞)
 recovered=""

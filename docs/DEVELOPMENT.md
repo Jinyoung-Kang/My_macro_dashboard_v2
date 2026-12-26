@@ -582,7 +582,8 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
   되풀이해 실패할 때 그 줄이 `5.`·`7.`·`8.`이면 Chrome이 WebRTC·이름 풀이 스위치를 바꾼 것입니다(`collector/sidecar/driver.py`의 `EGRESS_ARGS`).
   `9.`가 실패하면 요청의 강제 상한(아래)이 그 Chrome 판에서 듣지 않는 것입니다 — 그 요청의 Chrome을 명령줄의 프록시 인자로 찾지 못했거나(`collector/sidecar/reap.py`),
   끝내도 드라이버의 호출이 돌아오지 않는 경우입니다. 그 판에서는 붙잡는 페이지 하나가 계층 2를 멈출 수 있습니다(고치기 전과 같은 상태) — 끄려면 위의 `BROWSER_FETCH_URL` 줄.
-  실패 줄이 없이 끝났으면 드라이버나 Chrome이 뜨지 않은 것입니다(새 Node·Chrome 판부터 의심). 서버 `.env`에 `BROWSER_SANDBOX=false`를 둔 경우에는 확인도 같은 설정으로 돕니다. 운영 중 막은 목적지는 `docker compose logs browser`의 `막은 목적지: 호스트` 줄입니다.
+  실패 줄이 없이 '끝까지 돌지 못함'이면 드라이버나 Chrome이 뜨지 않았거나 도중에 죽은 것이고(새 Node·Chrome 판부터 의심), 종료 코드 124·137이면 시간 상한이나 메모리로 끊긴 것입니다.
+  서버 `.env`에 `BROWSER_SANDBOX=false`를 둔 경우에는 확인도 같은 설정으로 돕니다(줄은 이 꼴 그대로 — 앞에 `export`나 빈칸을 붙이면 컨테이너는 읽고 이 확인은 읽지 못합니다). 운영 중 막은 목적지는 `docker compose logs browser`의 `막은 목적지: 호스트` 줄입니다.
 - Chrome을 급히 올릴 때(보안 공지가 Chrome을 '해당'으로 알렸는데 주가 바뀌기 전): 서버에서
   `cd ~/My_macro_dashboard_v2 && docker compose build --pull --build-arg CHROME_REFRESH=manual-$(date -u +%Y%m%d%H%M) browser && docker compose up -d --no-deps browser`
   (값은 지난 빌드와 다르기만 하면 됩니다 — Chrome 설치 층만 다시 만듦). 그 뒤 `bash scripts/vultr/browser-check.sh`로 새 이미지를 확인하고(이 길은 배포를 거치지 않아 저절로 돌지 않음), 올라간 판은 `bash scripts/vultr/inventory.sh` 뒤 화면 `/security`의
@@ -901,7 +902,7 @@ Livepatch(Ubuntu Pro 무료 개인 구독, 2026-11-12 연결 — ADR 0023 개정
    뒤라 몇 시간 ~ 며칠 늦을 수 있습니다. 배포판이 단계적으로 내보내는 중이라 미룬 판은 올리지 않습니다. 커널 올림이 실패하거나 지난 설치가 덜 끝나 있으면 이미지도 재부팅도 하지 않고 멈춥니다.
    그 밖의 보류는 올리지 않고 보고에 이름만 적습니다.
 3. `deploy.sh --no-fetch` — 코드를 받지 않고(날짜를 정해 배포하기로 한 main의 변경이 저절로 나가지 않게) 다시 빌드·기동, 이미지 안 OS 패키지 층은 `OS_PKG_REFRESH=<그날 날짜>`로 새로.
-   끝에 새 browser 이미지로 실제 Chrome을 띄워 봅니다(`browser-check.sh` — 위 '나가는 길 확인'). 실패해도 다음 단계로 갑니다.
+   끝에 새 browser 이미지로 실제 Chrome을 띄워 봅니다(`browser-check.sh` — 위 '나가는 길 확인'). 그 결과 한 줄이 보고에 실리고, 실패해도 다음 단계로 갑니다.
 4. Tailscale — 보류가 있으면 따로 올리고, 올릴 것이 없어도 넷을 봅니다: `tailscaled` 동작 · tailnet `Running` · `tailscale serve`의 `127.0.0.1:8201` 줄 · 이름 조회(`/etc/resolv.conf`가
    `100.100.100.100`이 아님). 어긋나면 위 '재부팅 뒤 확인'의 복구(`sudo bash scripts/vultr/tailscale-up.sh` + 앱 컨테이너 재시작)를 **한 번만** 하고 다시 보며, 그래도 어긋나면
    **재부팅하지 않고** 멈춥니다. 올림이 실패했으면 넷이 맞아도 재부팅하지 않고 멈춥니다. 로그아웃·재가입·키·방화벽으로는 고치지 않습니다.

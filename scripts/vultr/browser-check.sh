@@ -12,7 +12,7 @@
 #   · 결과를 backups/.last-browser-check에 한 줄(시각 · 이미지 내용 값 · 샌드박스 · 결과 · 까닭)로, 전체 출력은 backups/.browser-check.log(소유자만)로 남깁니다.
 #     화면에는 결과 한 줄과 실패한 줄만 — Chrome·Node의 판은 찍지 않습니다(ADR 0046 — 판은 화면 /security의 버전 목록).
 #   · 내용이 같은 이미지가 이미 통과했으면 다시 돌리지 않습니다. 이미지 ID가 아니라 층과 설정으로 견줍니다 — 서버의 도커는 바뀐 것이 없어도 빌드할
-#     때마다 새 ID를 줍니다(빌드 증명이 함께 묶임). 실패했거나 확인하지 못한 이미지는 다시 봅니다.
+#     때마다 새 ID를 줍니다(빌드 증명이 함께 묶임). 띄우는 인자(메모리·권한 등)를 바꿨거나, 실패했거나 확인하지 못한 이미지는 다시 봅니다.
 #   · 여유 메모리가 1 GB 미만이면 돌리지 않습니다(서버는 4 GB — 운영 컨테이너를 밀어내지 않게). 이때도 '확인하지 못함'으로 남깁니다.
 #
 # 사용(서버의 ubuntu 사용자 — 저장소 최상위로 옮겨 .env·backups/를 봄):
@@ -54,11 +54,15 @@ image_id() {
     docker image inspect --format '{{.Id}}' "$name" 2>/dev/null | head -n 1 || true
 }
 
-# 이미지 내용의 값 — 층(파일)과 설정(환경변수·사용자 등)의 sha256. 캐시로 다시 만든 이미지는 ID가 달라도 이 값이 같습니다.
+# 확인용 컨테이너를 띄우는 인자 — compose.vultr.yml의 browser 서비스와 같음(시험이 대조). 망만 일부러 없습니다.
+run_args=(--network none --cap-drop ALL --security-opt no-new-privileges:true
+    --security-opt "seccomp=$PWD/collector/sidecar/seccomp.json" --init --memory 1g --shm-size 256m)
+
+# 확인한 것의 값 — 이미지의 층(파일)·설정(환경변수·사용자 등)과 위 인자의 sha256. 캐시로 다시 만든 이미지는 ID가 달라도 이 값이 같습니다.
 image_content() {
     local json
     json="$(docker image inspect --format '{{json .RootFS.Layers}}{{json .Config}}' "$image" 2>/dev/null)" || json=""
-    [ -z "$json" ] || printf '%s' "$json" | sha256sum | cut -c1-64
+    [ -z "$json" ] || printf '%s\n' "$json" "${run_args[@]}" | sha256sum | cut -c1-64
 }
 
 # 이 이미지를 어떤 샌드박스 설정으로 띄우는가 — 브라우저 컨테이너와 같은 뜻(false만 끔, sidecar/driver.py).
@@ -137,9 +141,8 @@ echo "   브라우저 이미지를 실제 Chrome으로 확인하는 중(망 없�
 started="$(date +%s)"
 rc=0
 { (umask 077 && : > "$output") && chmod 600 "$output"; } 2>/dev/null || skip "출력 파일(backups/.browser-check.log)을 만들지 못함"
-timeout -k 10 "$run_seconds" docker run --rm --name "$ctr" --pull never --network none --cap-drop ALL \
-    --security-opt no-new-privileges:true --security-opt "seccomp=$PWD/collector/sidecar/seccomp.json" \
-    --init --memory 1g --shm-size 256m ${env_args[@]+"${env_args[@]}"} "$image" \
+# --foreground: 없으면 timeout이 따로 만든 프로세스 묶음 때문에 터미널의 Ctrl-C가 확인이 다 끝난 뒤에야 듣습니다.
+timeout --foreground -k 10 "$run_seconds" docker run --rm --name "$ctr" --pull never "${run_args[@]}" ${env_args[@]+"${env_args[@]}"} "$image" \
     xvfb-run -a --server-args="-screen 0 1366x768x24" python -m sidecar.selfcheck > "$output" 2>&1 < /dev/null || rc=$?
 took=$(($(date +%s) - started))
 
@@ -159,8 +162,10 @@ case "$rc" in
 esac
 save fail "$why"
 echo "경고: 브라우저 이미지의 실제 Chrome 확인 실패 — $why. 컨테이너는 새 이미지로 떠 있고 배포는 끝났지만, 브라우저(계층 2)를 쓰는 출처의 수집이 실패할 수 있습니다."
-# 실패한 줄(없으면 통과 줄을 뺀 끝 세 줄) — 확인 0번(드라이버의 Node)과 판 모양(점으로 이은 숫자 셋)이 든 줄은 ' — ' 뒤의 상세를 빼고, 그래도 남으면 줄째 뺍니다.
-{ if [ "$failed" -gt 0 ]; then grep '^✗ ' "$output" | head -n 8; else grep -v '^✓ ' "$output" | tail -n 3; fi; } |
+# 실패한 줄. 없으면(Chrome이 뜨지 못함 등) 까닭이 적힌 줄 — 드라이버의 예외는 뒤에 정리 기록이 길게 붙어 끝 줄만으로는 알 수 없습니다. 그것도 없으면 통과 줄을
+# 뺀 끝 세 줄. 확인 0번(드라이버의 Node)과 판 모양(점으로 이은 숫자 셋)이 든 줄은 ' — ' 뒤의 상세를 빼고, 그래도 남으면 줄째 뺍니다.
+causes() { awk '!/^✓ / && /Error|Exception|FATAL|Failed|exited/ { print; if (++n == 4) exit } END { exit n == 0 }' "$output"; }
+{ if [ "$failed" -gt 0 ]; then grep '^✗ ' "$output" | head -n 8; else causes || grep -v -e '^✓ ' -e '^[[:space:]]*$' "$output" | tail -n 3; fi; } |
     while IFS= read -r line; do
         if [[ "$line" == '✗ 0.'* || "$line" =~ $version_like ]]; then line="${line%% — *}"; fi
         [[ "$line" =~ $version_like ]] || printf '     %s\n' "${line:0:300}"

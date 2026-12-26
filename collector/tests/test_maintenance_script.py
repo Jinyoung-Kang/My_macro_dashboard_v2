@@ -418,10 +418,21 @@ def test_ADR0053_새_브라우저_이미지가_실제_Chrome_확인에_실패하
 
     [msg] = maint.messages()
     assert msg.startswith("[운영 서버] 주간 유지보수 ✓ 끝 — 경고: 브라우저 이미지\n\n단계\n")
-    assert "경고: 브라우저 이미지의 실제 Chrome 확인 실패 — 1건" in msg and "✓ 7 버전 목록 갱신" in msg
+    assert msg.count("경고: 브라우저 이미지의 실제 Chrome 확인 실패 — 1건") == 1 and "✓ 7 버전 목록 갱신" in msg
     todo = msg[msg.index("\n\n할 일\n1. "):]
     assert "browser-check.sh" in todo and '"브라우저 이미지 확인 실패 봐 줘"' in todo
     _no_versions_or_secrets(maint, result.stdout, result.stderr)
+
+
+@pytest.mark.parametrize("stop, where", [
+    ({"FAKE_APT_FAIL": "tailscale"}, "✗ 4 Tailscale: 올림 실패"),
+    ({"FAKE_KSTA": "3", "FAKE_REBOOT_RC": "1"}, "✗ 5 재부팅 명령 실패"),
+], ids=["Tailscale에서_멈춤", "재부팅에서_멈춤"])
+def test_ADR0053_뒤_단계에서_멈춰도_실제_Chrome_확인의_실패가_보고에_남는다(maint, stop, where):
+    maint.upgradable("tailscale")
+    assert maint.run(FAKE_SELFCHECK_FAIL="1", **stop).returncode == 1
+    [msg] = [m for m in maint.messages() if "주간 유지보수" in m]
+    assert where in msg and msg.count("경고: 브라우저 이미지의 실제 Chrome 확인 실패 — 1건") == 1, msg
 
 
 def test_ADR0053_올릴_것이_없어도_이미지는_다시_빌드하고_ERROR_줄을_센다(maint):
