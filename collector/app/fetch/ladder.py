@@ -8,7 +8,8 @@ app/fetch/ladder.py
   - 거부: 403·429, 차단 서비스의 챌린지 머리글·차단 페이지 표지, JSON을 기대했는데 HTML → 위 계층이 있으면 지연 뒤 한 번 올라가고,
     없으면 물러납니다(:func:`app.fetch.state.note_rejected` — 연속으로 쌓이면 포기). 물러날 때는 기억한 계층을 잊어, 닫힘이 풀린 다음
     시도가 아래 계층부터 다시 갑니다(ADR 0026 덧붙임 2026-12-10). 거부한 답에 ``Retry-After``가 있고 뽑은 물러남보다 길면 그만큼
-    (하루까지) 기다립니다 — 계층 2의 답에는 머리글이 실리지 않아 계층 1의 답에서만 읽습니다.
+    (하루까지) 기다립니다 — 두 계층의 답에서 읽어 긴 쪽을 씁니다. 거부 근거에는 최종 답의 응답 서버 이름과 Retry-After를 함께 적습니다
+    (누가 거부했는지의 단서 — ADR 0026 덧붙임 2026-12-27).
   - 사람 확인: 계층 2가 사람 입력을 요구받았다고 알려 줌 → 풀지 않고 길게 닫습니다.
   - 그 밖(404·5xx·시간 초과·전송 실패): 그 실행만 실패 — 출처의 거부가 아니라 물러나지 않습니다.
 
@@ -41,6 +42,9 @@ logger = logging.getLogger(__name__)
 
 _OK, _BLOCKED, _HUMAN, _OTHER = "ok", "blocked", "human", "other"
 _CHARSET = re.compile(r"charset=([\w-]+)", re.IGNORECASE)
+# 거부 근거에 적는 응답 서버 이름 — ``Server`` 머리글의 첫 낱말에서 이 글자만, 40자까지. 근거는 실행 기록·화면·텔레그램에 실리고 백엔드가 그 글의
+# 표지(한국어)를 읽으므로, 출처가 정하는 값이 표지나 구분점을 흉내 낼 수 없게 좁힙니다.
+_SERVER_NAME = re.compile(r"[A-Za-z0-9._/-]{1,40}", re.ASCII)
 
 # 따라가는 리다이렉트(QA-388). 목적지는 이 scheme이고 정책 표에 있는 호스트여야 합니다. 등록 출처의 주소는 모두 https입니다.
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
@@ -146,6 +150,20 @@ def judge(reply: Reply, expect: str) -> tuple[str, str | None]:
     return _OTHER, f"HTTP {reply.status}"
 
 
+def _where(tier: str, reply: Reply, asked_wait: float | None = None) -> str:
+    """
+    거부 근거의 괄호 — 거부한 계층, 응답 서버 이름, 출처가 바란 대기(``asked_wait`` — 아래 계층의 답에 있던 것까지 긴 쪽). 없는 것은 적지 않습니다.
+    """
+    parts = [f"계층 {tier}"]
+    server = _SERVER_NAME.match((reply.headers.get("server") or "").strip())
+    if server:
+        parts.append(f"응답 서버 {server.group(0)}")
+    if asked_wait:
+        over = asked_wait > policy.RETRY_AFTER_MAX_MINUTES * 60
+        parts.append("Retry-After 하루 넘음" if over else f"Retry-After {asked_wait:.0f}초")
+    return f"({', '.join(parts)})"
+
+
 @dataclass(frozen=True)
 class _Redirect:
     """계층 1이 돌려준 GET의 3xx — 따라갈지는 :func:`fetch`가 목적지를 보고 정합니다."""
@@ -213,7 +231,7 @@ def _fetch_hop(url: str, *, expect: str, method: str, headers, params, data) -> 
         raise FetchRejected(shut, sent=False)
 
     blocked_why: str | None = None
-    asked_wait: float | None = None      # 거부한 답의 Retry-After(초) 가운데 가장 긴 것 — 계층 2의 답에는 머리글이 없어 계층 1에서만 옵니다
+    asked_wait: float | None = None      # 거부한 답의 Retry-After(초) 가운데 가장 긴 것
     for attempt, tier in enumerate(_usable_tiers(rules, host)[:2]):       # 첫 계층 + 한 번 올라가기
         try:
             pacing.pace(host, rules.gap)
@@ -257,13 +275,13 @@ def _fetch_hop(url: str, *, expect: str, method: str, headers, params, data) -> 
         if verdict == _OTHER:
             raise FetchFailed(f"{host} {why}")
         if verdict == _HUMAN:
-            shut = state.note_human_check(host, f"{why}(계층 {tier})")
+            shut = state.note_human_check(host, f"{why}{_where(tier, reply)}")
             logger.warning("출처가 사람 확인을 요구: %s", shut.message())
             raise FetchRejected(shut)
-        blocked_why = f"{why}(계층 {tier})"
         wait = http.retry_after_seconds(reply.headers.get("retry-after"))
         if wait is not None:
             asked_wait = wait if asked_wait is None else max(asked_wait, wait)
+        blocked_why = f"{why}{_where(tier, reply, asked_wait)}"
 
     if blocked_why is None:
         raise FetchFailed(f"{host}에 쓸 수 있는 계층이 없음")

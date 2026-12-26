@@ -76,8 +76,8 @@ def _with_browser(monkeypatch, replies: list, budget: int = 50) -> list[str]:
     return calls
 
 
-def _browser_page(body: bytes = PAGE, status: int = 200, challenge: str | None = None) -> Reply:
-    return Reply(status=status, headers={"content-type": "text/html"}, body=body,
+def _browser_page(body: bytes = PAGE, status: int = 200, challenge: str | None = None, headers: dict | None = None) -> Reply:
+    return Reply(status=status, headers={"content-type": "text/html", **(headers or {})}, body=body,
                  final_url="http://127.0.0.1/page", challenge=challenge)
 
 
@@ -306,8 +306,59 @@ def test_올라간_계층도_거부하면_아래_계층이_알려_준_Retry_Afte
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == "HTTP 403(계층 browser)"
-    assert caught.value.closed.until - local.clock["t"] == timedelta(hours=3), "계층 2의 답에는 머리글이 없어 계층 1의 값을 씁니다"
+    assert caught.value.why == "HTTP 403(계층 browser, Retry-After 10800초)"
+    assert caught.value.closed.until - local.clock["t"] == timedelta(hours=3), "계층 2의 답에 없으면 계층 1의 값을 씁니다"
+
+
+def test_계층_2가_거부한_답의_Retry_After도_따른다(local, monkeypatch):
+    """ADR 0026 덧붙임 2026-12-27 — 전에는 계층 2의 답에 머리글이 없어 출처가 바란 대기보다 먼저 다시 두드렸습니다."""
+    local.server.routes["/page"] = [(403, {"Retry-After": "3700", **HTML}, b"<html>Forbidden</html>")]
+    _with_browser(monkeypatch, [_browser_page(body=b"<html>Too Many Requests</html>", status=429, headers={"retry-after": "14400"})])
+
+    with pytest.raises(ladder.FetchRejected) as caught:
+        ladder.fetch(f"{local.server.base}/page")
+
+    assert caught.value.why == "HTTP 429(계층 browser, Retry-After 14400초)"
+    assert caught.value.closed.until - local.clock["t"] == timedelta(hours=4), "두 계층의 답 가운데 긴 쪽"
+
+
+@pytest.mark.parametrize("name, noted", [
+    ("nginx", ", 응답 서버 nginx"),
+    ("cloudflare", ", 응답 서버 cloudflare"),
+    ("Apache/2.4.62 (Unix) OpenSSL/3.0", ", 응답 서버 Apache/2.4.62"),     # 첫 낱말만
+    ("x" * 90, ", 응답 서버 " + "x" * 40),                                 # 길이 상한
+    ("첫 거부 · 포기", ""),                                                # 사유 글의 표지(한국어)와 구분점을 흉내 낼 수 없음
+    ("https://evil.example/x", ", 응답 서버 https"),                       # 주소를 싣지 않음
+    ("  ", ""),
+])
+def test_거부_근거에_응답_서버_이름을_적는다(local, monkeypatch, name, noted):
+    local.server.routes["/page"] = [(403, HTML, b"<html>Forbidden</html>")]
+    _with_browser(monkeypatch, [_browser_page(body=b"<html>Forbidden</html>", status=403, headers={"server": name})])
+
+    with pytest.raises(ladder.FetchRejected) as caught:
+        ladder.fetch(f"{local.server.base}/page")
+
+    assert caught.value.why == f"HTTP 403(계층 browser{noted})"
+    assert local.store.fetch_host(HOST)["blocked_reason"].startswith(caught.value.why)
+
+
+def test_하루를_넘는_Retry_After는_수를_적지_않는다(local):
+    local.server.routes["/page"] = [(429, {"Retry-After": "9" * 30, "Server": "nginx/1.27", **JSON}, b"{}")]
+
+    with pytest.raises(ladder.FetchRejected) as caught:
+        ladder.fetch(f"{local.server.base}/page")
+
+    assert caught.value.why == "HTTP 429(계층 impersonate, 응답 서버 nginx/1.27, Retry-After 하루 넘음)"
+    assert caught.value.closed.until - local.clock["t"] == timedelta(hours=24)
+
+
+def test_통과한_답의_머리글은_판정을_바꾸지_않는다(local, monkeypatch):
+    """Retry-After나 응답 서버 이름이 붙은 200은 그대로 통과입니다."""
+    local.server.routes["/page"] = [(403, HTML, b"<html>Forbidden</html>")]
+    _with_browser(monkeypatch, [_browser_page(headers={"server": "cloudflare", "retry-after": "60"})])
+
+    assert ladder.fetch(f"{local.server.base}/page").tier == policy.TIER_BROWSER
+    assert state.closed(HOST) is None
 
 
 def test_통과하면_연속_거부가_0으로_돌아간다(local):

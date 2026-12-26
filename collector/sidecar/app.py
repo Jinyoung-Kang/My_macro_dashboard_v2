@@ -39,7 +39,9 @@ class DriverError(Exception):
 class Driver(Protocol):
     def fetch(self, url: str, *, wait_seconds: float, allowed: frozenset[str]) -> dict:
         """
-        ``url``을 브라우저로 열어 받습니다 → ``{status, finalUrl, contentType, body, challenge}``.
+        ``url``을 브라우저로 열어 받습니다 → ``{status, finalUrl, contentType, headers, body, challenge, pressed}``.
+
+        ``headers``는 최상위 응답의 머리글 가운데 응답 서버 이름과 Retry-After뿐입니다(없으면 빈 사전).
 
         ``challenge``는 None(검사를 만나지 않았거나 지나감)·"js"(입력 없는 검사가 시간 안에 끝나지 않음)·"human"(사람 입력을 요구받음).
         ``pressed``는 체크박스를 한 번 눌렀는지(ADR 0035 결정 5).

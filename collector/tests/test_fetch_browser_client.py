@@ -92,6 +92,39 @@ def _send(url: str = PAGE_URL, **kwargs):
 
 
 # ==============================================================================
+# 0. 출처의 응답 머리글(ADR 0026 덧붙임 2026-12-27)
+# ==============================================================================
+def test_응답_서버_이름과_Retry_After만_옮긴다(sidecar):
+    sidecar.driver.result = {**PAGE, "status": 403, "contentType": "text/html",
+                             "headers": {"server": "nginx", "retry-after": "3600", "cf-mitigated": "challenge", "set-cookie": "a=b",
+                                         "content-type": "application/json"}}
+
+    assert _send().headers == {"content-type": "text/html", "server": "nginx", "retry-after": "3600"}
+
+
+@pytest.mark.parametrize("headers", [None, [], "server: nginx", {}, {"server": 1, "retry-after": None}, {"server": ""}])
+def test_머리글_칸이_없거나_모양이_다르면_없는_것으로_본다(sidecar, headers):
+    """배포 중에는 옛 이미지의 컨테이너가 이 칸 없이 답할 수 있습니다."""
+    sidecar.driver.result = dict(PAGE) if headers is None else {**PAGE, "headers": headers}
+
+    assert _send().headers == {"content-type": PAGE["contentType"]}
+
+
+def test_머리글_값은_길이_상한까지만_옮긴다(sidecar):
+    sidecar.driver.result = {**PAGE, "headers": {"server": "n" * 5000}}
+
+    assert _send().headers["server"] == "n" * browser_client.PAGE_HEADER_CHARS
+
+
+def test_옮기는_머리글_목록은_컨테이너와_같고_챌린지_머리글은_없다():
+    from sidecar import driver
+
+    assert (browser_client.PAGE_HEADERS, browser_client.PAGE_HEADER_CHARS) == (driver.REPLY_HEADERS, driver.REPLY_HEADER_CHARS)
+    challenge = {name.lower() for name, _values in app_http._CHALLENGE_HEADERS}
+    assert challenge and challenge.isdisjoint(browser_client.PAGE_HEADERS), "판정(ladder.judge)이 읽는 머리글이라 지나간 페이지를 거부로 바꿀 수 있음"
+
+
+# ==============================================================================
 # 1. 켜짐
 # ==============================================================================
 @pytest.mark.parametrize("url, token, expected", [

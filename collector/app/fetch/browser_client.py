@@ -7,6 +7,8 @@ app/fetch/browser_client.py
   - 보내는 것은 주소와 기다릴 시간뿐입니다. 요청 문맥 머리글은 넘기지 않습니다 — 브라우저가 사람이 주소를 연 것처럼 스스로 보냅니다.
   - 컨테이너에 닿지 못했거나(연결 실패·비밀 불일치·허용 호스트 아님·바쁨) 브라우저가 페이지를 받지 못한 것은 출처의 거부가 아니라
     :class:`TransportError`입니다. 출처의 답(상태 코드·본문·검사 상태)은 그대로 :class:`Reply`로 돌려주고 판정은 ladder가 합니다.
+  - 출처의 응답 머리글은 :data:`PAGE_HEADERS`의 둘만 옮깁니다(거부의 단서와 출처가 바라는 대기 — ADR 0026 덧붙임 2026-12-27). 컨테이너가 그 칸을
+    보내지 않거나(배포 중의 옛 이미지) 모양이 다르면 없는 것으로 봅니다.
   - 안쪽 망의 호출이라 환경변수 프록시를 따르지 않습니다(``trust_env = False``).
   - 컨테이너는 한 번에 한 건만 받습니다(바쁘면 429 — 계층 올림 실패라 ladder가 아래 계층의 거부로 기록). polite 태스크는 차례로 돌지만 정보 검색의
     Finviz 작업자(ADR 0041 단계 5)는 그 차례 밖의 스레드라, 이 과정 안의 호출을 :data:`_flight` 잠금으로 줄 세웁니다. 기다리는 시간은 태스크의 남은
@@ -29,6 +31,11 @@ from .reply import Reply, TransportError
 ENV_URL = "BROWSER_FETCH_URL"
 ENV_TOKEN = "BROWSER_FETCH_TOKEN"
 TOKEN_HEADER = "X-Browser-Token"
+
+# 컨테이너의 답에서 옮기는 출처의 응답 머리글(소문자 이름)과 값의 길이 상한 — sidecar/driver.py의 REPLY_HEADERS와 같습니다(시험이 대조). 차단 서비스의
+# 챌린지 머리글을 더하지 않습니다: ladder.judge가 읽어, 지금 통과하는 페이지를 거부로 바꿀 수 있습니다.
+PAGE_HEADERS = ("server", "retry-after")
+PAGE_HEADER_CHARS = 200
 
 # 입력 없는 검사가 지나가기를 기다리는 시간(초)과, 그 요청 전체를 기다리는 (연결, 읽기) 초.
 WAIT_SECONDS = 25.0
@@ -127,7 +134,7 @@ def _send_one(url: str, params: dict[str, Any] | None) -> Reply:
         page = str(body.get("body") or "").encode("utf-8")
         reply = Reply(
             status=int(body["status"]),
-            headers={"content-type": str(body.get("contentType") or "")},
+            headers={**_page_headers(body.get("headers")), "content-type": str(body.get("contentType") or "")},
             body=page,
             final_url=str(body.get("finalUrl") or target),
             challenge=body.get("challenge") if body.get("challenge") in ("human", "js") else None,
@@ -138,6 +145,13 @@ def _send_one(url: str, params: dict[str, Any] | None) -> Reply:
     if len(page) > limit:
         raise TransportError(f"본문이 상한({impersonate._size(limit)})보다 큼 — 기대한 페이지가 아님")
     return reply
+
+
+def _page_headers(sent: Any) -> dict[str, str]:
+    """컨테이너가 보낸 출처의 응답 머리글 가운데 :data:`PAGE_HEADERS`만 — 칸이 없거나 글자가 아니면 뺍니다."""
+    if not isinstance(sent, dict):
+        return {}
+    return {name: sent[name][:PAGE_HEADER_CHARS] for name in PAGE_HEADERS if isinstance(sent.get(name), str) and sent[name]}
 
 
 def _read_capped(response, limit: int) -> bytes | None:

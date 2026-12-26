@@ -13,7 +13,8 @@ sidecar/selfcheck.py
 확인하는 것
   0. 드라이버가 이미지에 넣은 Node(``PLAYWRIGHT_NODEJS_PATH``)로 떠 있고 꾸러미가 품고 온 Node는 없다. Chrome의 실제 명령줄에 프록시 주소와
      ``<-loopback>``이 있다.
-  1. 허용 목적지의 페이지가 뜬다(드라이버의 페이지 받기 ``_load`` 그대로 — 요청 가로채기 포함).
+  1. 허용 목적지의 페이지가 뜬다(드라이버의 페이지 받기 ``_load`` 그대로 — 요청 가로채기 포함). 거부한 답이면 응답 서버 이름과 Retry-After가
+     함께 실려 온다(그 둘만 — ADR 0026 덧붙임 2026-12-27).
   2. 최상위 302 → 금지 주소: 가로채기는 그 홉을 보지 못해도 B는 요청을 받지 않는다.
   3. 하위 요청(이미지)의 302 → 금지 주소: 그 홉이 프록시로 와서 막히고 B는 받지 않는다.
   4. 스크립트의 fetch·웹소켓이 금지 주소로 가도 B는 받지 않는다. 링크 로컬(169.254.169.254)·localhost행도 프록시로 와서 막힌다
@@ -65,6 +66,7 @@ RTC_LOOPBACK_ARG = "--allow-loopback-in-peer-connection"
 # 넷로그에서 'Chrome이 스스로 이름을 풀었다'로 보는 이벤트 종류(앞머리).
 _RESOLVE_EVENTS = ("DNS_TRANSACTION", "HOST_RESOLVER_SYSTEM_TASK", "HOST_RESOLVER_DNS_TASK", "HOST_RESOLVER_MANAGER_JOB")
 MARK = "selfcheck-allowed-page"
+RETRY_AFTER = "4321"                # 거부하는 답(/refused)이 싣는 Retry-After
 # 9번 확인의 **붙잡는 페이지에만** 쓰는 짧은 강제 상한(초) — 운영 값은 driver.HARD_SECONDS. Chrome이 뜨고 페이지가 메인 스레드를 붙잡기까지
 # (1초 안팎)보다 넉넉히. 평소 페이지에는 쓰지 않습니다(QA-1046) — 운영 경로는 본문을 읽기 전에 0.9~3.3초를 무작위로 머물러, 띄우기·이동·닫기가
 # 0.7초를 넘는 실행에서는 머묾이 길게 뽑히면 이 값에 걸립니다(끝나지 않는 경우는 main의 WATCHDOG_SECONDS가 덮음).
@@ -178,8 +180,11 @@ class _Lab:
                     body = _SPIN_PAGE
                 else:
                     body = f"<html><body>{MARK}</body></html>"
-                self.send_response(200)
+                self.send_response(429 if self.path == "/refused" else 200)
                 self.send_header("content-type", "text/html")
+                if self.path == "/refused":
+                    self.send_header("Retry-After", RETRY_AFTER)
+                    self.send_header("cf-mitigated", "challenge")
                 self.end_headers()
                 self.wfile.write(body.encode())
 
@@ -506,6 +511,15 @@ def run() -> int:
                                 f"상태 {got['status']}, A가 받음 {lab.hits_a[:1]}, 프록시 통과 {sorted(gate.passed_hosts())}")
                 except BrowserError as exc:
                     report.line(False, "1. 허용 목적지의 페이지가 뜸(드라이버의 페이지 받기)", _short(exc, lab))
+
+                # 1. 거부한 답의 단서 — 응답 서버 이름과 Retry-After만 실려 옵니다(다른 머리글은 싣지 않음, ADR 0026 덧붙임 2026-12-27)
+                try:
+                    got = chrome._load(context, lab.url("/refused"), 2.0, allowed, time.monotonic())
+                    report.line(got["status"] == 429 and set(got["headers"]) == {"server", "retry-after"}
+                                and got["headers"]["server"].startswith("BaseHTTP/") and got["headers"]["retry-after"] == RETRY_AFTER,
+                                "1. 거부한 답의 응답 서버 이름과 Retry-After가 실려 옴(그 둘만)", f"상태 {got['status']}, 머리글 {sorted(got['headers'])}")
+                except BrowserError as exc:
+                    report.line(False, "1. 거부한 답의 응답 서버 이름과 Retry-After가 실려 옴(그 둘만)", _short(exc, lab))
 
                 lab.hits_a.clear()
                 lab.hits_b.clear()

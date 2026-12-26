@@ -14,6 +14,8 @@ sidecar/driver.py
     남은 시간 동안 다시 기다립니다. 그림·글자 퍼즐이 뜨거나 누른 뒤에도 막혀 있으면 풀지 않고 ``challenge``를 "human"으로 돌려줍니다.
     키보드 입력·풀이 서비스는 없습니다. 서버 .env의 ``BROWSER_PRESS_CHECKBOX=false``로 누르기를 끕니다.
   - 받은 응답이 JSON·XML(피드)이면 화면에 그린 것이 아니라 받은 본문 그대로 돌려줍니다.
+  - 응답 머리글은 ``REPLY_HEADERS``의 둘(응답 서버 이름·Retry-After)만 돌려줍니다 — 거부의 단서와 출처가 바라는 대기입니다(ADR 0026 덧붙임
+    2026-12-27). 차단 서비스의 챌린지 머리글은 싣지 않습니다: 수집기의 판정에 들어가 지나간 페이지를 거부로 바꿀 수 있습니다.
   - 크래시 보고·배경 통신·구성요소 갱신을 끕니다(CHROME_ARGS).
   - 요청 하나는 **강제 상한**(``HARD_SECONDS``) 안에 끝납니다(QA-416). 페이지가 메인 스레드를 붙잡으면(끝나지 않는 스크립트·동기 XHR·
     ``print()``) ``page.evaluate``·``page.content()``·마우스 호출이 돌아오지 않고 그 호출들에는 시간 상한이 없습니다(이미지에서 확인). 그래서
@@ -105,6 +107,9 @@ _CHECKBOX_FRAMES = (("challenges.cloudflare.com", 30), ("hcaptcha.com", 30), ("f
 # 누르면 안 되는 틀 — 그림·글자 퍼즐(이것이 뜨면 사람 입력이 필요한 것이고 풀지 않습니다).
 _PUZZLE_FRAMES = ("frame=challenge", "recaptcha/api2/bframe", "recaptcha/enterprise/bframe", "captcha-delivery.com")
 _BLOCK_STATUSES = (403, 429, 503)
+# 돌려주는 응답 머리글(소문자 이름)과 값의 길이 상한 — 수집기 쪽 목록(app/fetch/browser_client.PAGE_HEADERS)과 같아야 합니다(시험이 대조).
+REPLY_HEADERS = ("server", "retry-after")
+REPLY_HEADER_CHARS = 200
 
 
 class ChromeDriver:
@@ -157,7 +162,7 @@ class ChromeDriver:
     def _load(self, context, url: str, wait_seconds: float, allowed: frozenset[str], started: float) -> dict:
         page = context.pages[0] if context.pages else context.new_page()
         verdicts: dict[str, bool] = {}
-        last: dict[str, object] = {"status": 0, "contentType": "", "response": None}
+        last: dict[str, object] = {"status": 0, "contentType": "", "headers": {}, "response": None}
 
         def on_route(route, request) -> None:
             target = request.url
@@ -180,8 +185,10 @@ class ChromeDriver:
         def on_response(response) -> None:
             request = response.request
             if request.is_navigation_request() and request.frame == page.main_frame:
+                headers = response.headers              # 이름은 소문자로 옵니다
                 last["status"] = response.status
-                last["contentType"] = (response.headers.get("content-type") or "").lower()
+                last["contentType"] = (headers.get("content-type") or "").lower()
+                last["headers"] = {name: str(headers[name])[:REPLY_HEADER_CHARS] for name in REPLY_HEADERS if headers.get(name)}
                 last["response"] = response
 
         context.route("**/*", on_route)
@@ -222,6 +229,7 @@ class ChromeDriver:
             "status": int(last["status"] or 0),
             "finalUrl": page.url,
             "contentType": content_type,
+            "headers": last["headers"],
             "body": body,
             "challenge": challenge,
             "pressed": pressed,

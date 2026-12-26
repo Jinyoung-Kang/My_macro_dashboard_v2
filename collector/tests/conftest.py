@@ -169,6 +169,12 @@ def server(monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
+        def send_response(self, code, message=None):
+            # Server 머리글을 스스로 붙이지 않습니다 — 거부 근거에 응답 서버 이름이 실리므로(ADR 0026 덧붙임 2026-12-27) 답마다 정한 것만 보냅니다.
+            self.log_request(code)
+            self.send_response_only(code, message)
+            self.send_header("Date", self.date_time_string())
+
         def do_GET(self):  # noqa: N802 — http.server 규약
             path = self.path.split("?", 1)[0]
             hits.append(path)
