@@ -104,6 +104,14 @@ def test_Retry_After_머리글을_초로_읽는다(value, expected):
     assert app_http.retry_after_seconds(value) == expected
 
 
+@pytest.mark.xfail(strict=True, raises=(OverflowError, ValueError), reason="QA-1161")
+@pytest.mark.parametrize("digits", [309, 5000])
+def test_QA_1161_자릿수가_터무니없는_Retry_After도_읽는다(digits):
+    """309자리부터 float가, 4,300자리를 넘으면 int가 예외를 냈습니다 — 거부한 답을 처리하다 죽어 '거부됨'이 아니라 '실패'로 남고 닫히지 않았습니다."""
+    seconds = app_http.retry_after_seconds("9" * digits)
+    assert seconds is not None and 1e12 < seconds < float("inf")
+
+
 def test_Retry_After_HTTP_날짜는_지금부터의_초():
     from datetime import datetime, timedelta, timezone
     from email.utils import format_datetime
