@@ -10,6 +10,7 @@
 # 2026-11-27: trafilatura 2.4.0으로 손으로 올림(사용자 지시) — 그 판이 요구하는 courlan 1.5.0·charset-normalizer 3.5.3만 함께 올리고, 2.4.0부터 끌어오지
 #             않는 jusText·lxml_html_clean·babel·tld는 지움(새 가상환경에 설치해 대조). 다른 고정은 그대로. 세 판 모두 나온 지 2주가 안 됨
 #             (trafilatura 2.4.0·charset-normalizer 3.5.3은 2026-11-23, courlan 1.5.0은 2026-11-16 — 11-17의 '2주 안에 나온 판은 쓰지 않음'과 다르게 감).
+# 2026-12-26: psycopg·psycopg-binary 3.3.11만 손으로 올림(사용자 지시, 다른 고정은 그대로).
 annotated-doc==0.0.5
 annotated-types==0.8.0
 anyio==4.15.1
@@ -38,8 +39,8 @@ pandas==2.3.3
 peewee==4.5.3
 platformdirs==4.13.4
 protobuf==7.36.2
-psycopg==3.3.7
-psycopg-binary==3.3.7
+psycopg==3.3.11
+psycopg-binary==3.3.11
 psycopg-pool==3.3.3
 pycparser==3.11
 pydantic==2.14.1
