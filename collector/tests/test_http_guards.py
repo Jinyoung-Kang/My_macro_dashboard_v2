@@ -95,6 +95,8 @@ def test_429는_다시_보내지도_기다리지도_않고_호스트를_5분_닫
 @pytest.mark.parametrize("value, expected", [
     ("120", 120.0),
     (" 30 ", 30.0),
+    ("0", 0.0),
+    ("0" * 20 + "15", 15.0),                     # 앞의 0은 자릿수로 세지 않음(QA-1161)
     ("Thu, 01 Jan 2000 00:00:00 GMT", 0.0),      # 이미 지난 날짜 — 기다리지 않음
     ("곧", None),
     ("", None),
@@ -104,7 +106,6 @@ def test_Retry_After_머리글을_초로_읽는다(value, expected):
     assert app_http.retry_after_seconds(value) == expected
 
 
-@pytest.mark.xfail(strict=True, raises=(OverflowError, ValueError), reason="QA-1161")
 @pytest.mark.parametrize("digits", [309, 5000])
 def test_QA_1161_자릿수가_터무니없는_Retry_After도_읽는다(digits):
     """309자리부터 float가, 4,300자리를 넘으면 int가 예외를 냈습니다 — 거부한 답을 처리하다 죽어 '거부됨'이 아니라 '실패'로 남고 닫히지 않았습니다."""

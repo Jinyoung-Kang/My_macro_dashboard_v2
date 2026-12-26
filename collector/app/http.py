@@ -362,7 +362,7 @@ def retry_after_seconds(value) -> float | None:
     if not text:
         return None
     if text.isascii() and text.isdigit():
-        return float(int(text))
+        return float(text.lstrip("0")[:16] or 0)       # 열여섯 자리면 이미 삼백만 년 — 더 긴 숫자가 float·int의 한도를 넘지 않게(QA-1161)
     try:
         when = email.utils.parsedate_to_datetime(text)
     except (TypeError, ValueError, IndexError, OverflowError):
