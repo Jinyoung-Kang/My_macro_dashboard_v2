@@ -95,6 +95,13 @@ class SourceAlertJobTest {
                 1440, NOW.minus(Duration.ofDays(2))));
     }
 
+    /** 마지막 성공이 '오래 못 받음' 기한(하루)보다 오래된 차단. */
+    private void longBlocked(int streak, String reason) {
+        states.removeIf(s -> s.task().equals(BLOG));
+        states.add(new SourceState(BLOG, "blocked", streak, reason, NOW.minus(Duration.ofDays(4)), NOW.minus(Duration.ofMinutes(5)), 1440,
+                NOW.minus(Duration.ofDays(9))));
+    }
+
     @Test
     @DisplayName("끊기면 한 통, 같은 사건은 다시 보내지 않고, 다시 떠도(새 작업) 표의 기록으로 되풀이하지 않는다")
     void onceAcrossRestarts() {
@@ -400,17 +407,17 @@ class SourceAlertJobTest {
     @DisplayName("포기를 푼 뒤 다시 막히면 새로 센다 — 첫 거부는 조용히, 두 번째와 다시 포기할 때 한 통씩")
     void refusedAgainAfterRelease() {
         String gaveUp = "conversableeconomist.com HTTP 403(계층 browser) · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음)";
-        state(BLOG, "blocked", 5, gaveUp);
+        longBlocked(5, gaveUp);
         assertThat(job().run()).isEqualTo(1);
 
-        state(BLOG, "blocked", 6, FIRST);
-        assertThat(job().run()).isZero();
-        state(BLOG, "blocked", 7, SECOND);
+        longBlocked(6, FIRST);
+        assertThat(job().run()).as("포기했던 출처는 '오래 못 받음' 기한을 넘겨 있지만 첫 거부는 조용히").isZero();
+        longBlocked(7, SECOND);
         assertThat(job().run()).isEqualTo(1);
         assertThat(job().run()).isZero();
-        state(BLOG, "blocked", 8, SECOND.replace("연속 2회", "연속 3회"));
+        longBlocked(8, SECOND.replace("연속 2회", "연속 3회"));
         assertThat(job().run()).isZero();
-        state(BLOG, "blocked", 10, gaveUp);
+        longBlocked(10, gaveUp);
         assertThat(job().run()).isEqualTo(1);
         assertThat(job().run()).isZero();
         assertThat(sent).hasSize(3);
@@ -420,9 +427,9 @@ class SourceAlertJobTest {
     @Test
     @DisplayName("다른 태스크가 닫아 보내지 않은 실행도 닫힘의 단계대로 — 첫 거부면 미루고 포기면 바로")
     void unsentRunFollowsTheClosing() {
-        state(BLOG, "blocked", 1, FIRST + " · 다른 수집이 닫아 보내지 않음");
+        state(BLOG, "blocked", 1, FIRST + " · 이미 닫혀 있어 보내지 않음");
         assertThat(job().run()).isZero();
-        state(BLOG, "blocked", 2, "conversableeconomist.com HTTP 403 · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음) · 다른 수집이 닫아 보내지 않음");
+        state(BLOG, "blocked", 2, "conversableeconomist.com HTTP 403 · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음) · 이미 닫혀 있어 보내지 않음");
         assertThat(job().run()).isEqualTo(1);
     }
 

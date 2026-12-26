@@ -33,8 +33,9 @@ FALLBACK_PROFILE = "chrome"
 # 거부가 이어진 정도를 사유에 적는 글. 백엔드의 끊김 알림이 이 글을 읽습니다(SourceIncidents — 시험이 이 파일과 대조).
 FIRST_REJECTION = "첫 거부"          # 텔레그램을 미룸
 REPEATED_REJECTION = "이어진 거부"   # 미루지 않음 — 앞 실행도 거부로 끝난 태스크(:func:`repeated`)
-# 이 태스크는 거부당한 적 없이 남이 닫아 둔 호스트를 만남 — 다음에 거부당하면 그것이 첫 거부(tasks/polite.blocked_reason)
-NOT_SENT = "다른 수집이 닫아 보내지 않음"
+# 앞에 자기 거부가 없는데 닫힌 호스트를 만남(대개 같은 호스트를 쓰는 다른 태스크가 닫음) — 다음에 거부당하면 그것이 첫 거부(tasks/polite.blocked_reason)
+NOT_SENT = "이미 닫혀 있어 보내지 않음"
+GAVE_UP = f"연속 {policy.GIVE_UP_LEVEL}회 거부로 포기"
 
 
 @dataclass(frozen=True)
@@ -49,8 +50,7 @@ class Closed:
     def message(self) -> str:
         """실행 기록·화면에 뜨는 한 줄. 주소는 싣지 않고 호스트만 적습니다."""
         if self.given_up:
-            return (f"{self.host} {self.reason} · 연속 {policy.GIVE_UP_LEVEL}회 거부로 포기"
-                    "(운영자가 풀 때까지 다시 시도하지 않음)")
+            return f"{self.host} {self.reason} · {GAVE_UP}(운영자가 풀 때까지 다시 시도하지 않음)"
         return f"{self.host} {self.reason} · {kst.stamp(self.until)}까지 이 출처 호출을 멈춤"
 
 

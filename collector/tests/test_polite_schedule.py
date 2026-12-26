@@ -307,6 +307,23 @@ def test_연속_거부와_포기의_사유는_그대로다(store, clock):
     assert not any("이어진" in reason for reason in reasons)
 
 
+def test_포기를_풀어_준_뒤에는_첫_거부부터_다시_센다(store, clock):
+    """푸는 절차(DATA_SOURCES)는 호스트와 일정의 행만 지웁니다 — 남은 '포기' 판정을 앞의 거부로 이으면 푼 뒤 한 번의 거부에 텔레그램이 갑니다."""
+    def rejected():
+        raise ladder.FetchRejected(state.note_rejected(HOST, "HTTP 403(계층 impersonate)"))
+
+    reasons = [_run(clock, rejected, hours=48) for _ in range(5)]
+    assert state.GAVE_UP in reasons[-1]
+    still = _run(clock, lambda: (_ for _ in ()).throw(ladder.FetchRejected(state.closed(HOST), sent=False)), hours=24 * 8)
+    assert still == reasons[-1], "풀기 전의 확인은 사유를 바꾸지 않음"
+
+    with app_store.connection() as conn:
+        conn.execute("DELETE FROM fetch_hosts WHERE host = %s", (HOST,))
+    first = _run(clock, _passes_then_rejected)
+    assert state.FIRST_REJECTION in first and "이어진" not in first
+    assert "이어진 거부" in _run(clock, _passes_then_rejected)
+
+
 def test_앞_판정을_읽지_못하면_사유를_그대로_남긴다(store, clock, monkeypatch):
     def broken(name):
         raise RuntimeError("DB 없음")

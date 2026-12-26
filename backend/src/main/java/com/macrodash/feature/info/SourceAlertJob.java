@@ -34,7 +34,8 @@ import java.util.stream.Collectors;
  *       그 사건을 닫지 않습니다(아직 정상이 아님).</li>
  *   <li><b>더 무거운 차단이 되면 한 통 더</b>: 이미 알린 차단이 사람 확인·로그인 거절이나 포기로 바뀌면 다시 알립니다({@link #severity} — 같은
  *       단계는 되풀이하지 않습니다). 포기는 사람이 풀어야 다시 받는데 앞 글은 '할 일 없음'이었을 수 있습니다.</li>
- *   <li><b>포기를 푼 뒤는 새로 셈</b>: 포기로 알린 차단이 포기가 아닌 거부로 바뀌었으면 사람이 푼 것이므로 처음처럼 다시 알립니다.</li>
+ *   <li><b>포기를 푼 뒤는 새로 셈</b>: 포기로 알린 차단이 포기가 아닌 거부로 바뀌었으면 사람이 푼 것이므로 처음처럼 다시 알립니다 — 첫 거부는 '오래 못
+ *       받음' 기한을 넘겼어도 미룹니다(포기했던 출처는 늘 그 기한을 넘겨 있음).</li>
  *   <li><b>회복은 정상이 됐을 때만</b>(QA-404): 그 태스크에 지금 사건이 없고 마지막 판정이 정상일 때 한 통. 끊김의 종류만 바뀐 옛 기록은
  *       조용히 닫고, 아직 실패 중이면 열린 채 둡니다. 회복 글은 보낸 뒤에 기록해 보내지 못하면 다음 주기에 다시 보냅니다.</li>
  *   <li><b>자료 날짜가 멈춤</b>(ADR 0061): 모든 태스크의 저장본 날짜({@link ContentAgeService})로 알리고, 회복도 그 판정으로 가립니다.</li>
@@ -190,7 +191,7 @@ public class SourceAlertJob {
             int stage = severity(incident.kind(), incident.reason());
             int told = severity(known.kind(), known.reason());
             boolean released = told == GAVE_UP && stage < GAVE_UP;       // 포기는 운영자가 풀어야 사라집니다
-            if (stage <= told && !released) {
+            if (stage <= told && !released || released && says(incident, SourceIncidents.FIRST_REJECTION_MARK)) {
                 return 0;
             }
         }
