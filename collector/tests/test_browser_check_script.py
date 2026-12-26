@@ -9,6 +9,7 @@ docker·timeout 뒤의 확인(sidecar.selfcheck)은 가짜로 바꿉니다(tests
 from __future__ import annotations
 
 import fcntl
+import re
 import shlex
 import shutil
 import stat
@@ -65,7 +66,7 @@ def test_통과하면_한_줄로_알리고_이미지와_결과를_적는다(chec
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "✓ 브라우저 이미지의 실제 Chrome 확인 2개 통과(" in result.stdout and "경고" not in result.stdout
-    assert check.saved()[1:4] == ["sha256:fake1", "true", "pass"]
+    assert re.fullmatch(r"[0-9a-f]{64}", check.saved()[1]) and check.saved()[2:4] == ["true", "pass"]
     assert stat.S_IMODE(check.output.stat().st_mode) == 0o600
     assert "24.0.0-fake" in check.output.read_text(encoding="utf-8"), "전체 출력은 파일에만"
     assert "24.0.0-fake" not in result.stdout + result.stderr, "판은 배포·유지보수 출력에 찍지 않습니다(ADR 0046)"
@@ -122,6 +123,26 @@ def test_이미_통과한_이미지는_다시_돌리지_않고_force나_새_이�
     assert check.run(FAKE_BROWSER_IMAGE_ID="sha256:fake2").returncode == 0 and len(check.runs()) == 3
 
 
+def test_내용이_같은_이미지는_다시_만들어_ID가_바뀌어도_통과한_이미지로_본다(check):
+    """서버의 도커(containerd 이미지 저장소)는 캐시로만 다시 만들어도 새 ID를 줍니다 — ID로 견주면 배포마다 다시 돌고 유지보수 보고가 '기록 없음'이 됩니다."""
+    assert check.run(FAKE_BROWSER_IMAGE_CONTENT="layers").returncode == 0
+    rebuilt = {"FAKE_BROWSER_IMAGE_ID": "sha256:fake2", "FAKE_BROWSER_IMAGE_CONTENT": "layers"}
+    again = check.run(**rebuilt)
+    assert "이미 통과한 이미지입니다" in again.stdout and len(check.runs()) == 1
+    assert check.run("--summary", **rebuilt).stdout.startswith("브라우저 이미지의 실제 Chrome 확인 통과(")
+
+    assert check.run("--force", **rebuilt).returncode == 0
+    assert " sha256:fake2 " in check.runs()[1], "띄우는 것은 지금 이미지"
+
+
+def test_멈춘_확인은_상한에서_끝내고_컨테이너를_지운다(check):
+    result = check.run(BROWSER_CHECK_SECONDS="1", FAKE_SELFCHECK_SLEEP="30", FAKE_SELFCHECK_OUT="✓ 1. 페이지가 뜸")
+
+    assert result.returncode == 1 and "1초 안에 끝나지 않았거나 강제로 끝남(종료 코드 124)" in result.stdout, result.stdout
+    calls = check.calls()
+    assert [c.startswith(RUN) for c in calls].index(True) < len(calls) - 1 and calls[-1] == "rm -f my-macro-browser-check", "끝난 뒤에도 지움"
+
+
 def test_실패하면_1로_끝나고_실패한_줄을_보여_주며_다음에_다시_확인한다(check):
     result = check.run(FAKE_SELFCHECK_RC="1", FAKE_SELFCHECK_OUT=FAILED)
 
@@ -145,10 +166,16 @@ def test_실패_줄이_없어도_통과를_확인하지_못하면_실패로_본�
     assert check.saved()[3] == "fail"
 
 
-def test_드라이버의_판이_적힌_줄이_실패해도_판은_찍지_않는다(check):
-    result = check.run(FAKE_SELFCHECK_RC="1", FAKE_SELFCHECK_OUT="✗ 0. 드라이버가 공식 이미지의 Node로 돎 — /usr/bin/node 9.9.9-fake\\n결과: 실패 1건")
-    assert result.returncode == 1 and "✗ 0. 드라이버가 공식 이미지의 Node로 돎" in result.stdout
-    assert "9.9.9-fake" not in result.stdout + result.stderr
+@pytest.mark.parametrize("locale", ["C", "C.UTF-8"])
+@pytest.mark.parametrize("out, shown", [
+    ("✗ 0. 드라이버가 공식 이미지의 Node로 돎 — /usr/bin/node 9.9.9-fake\\n결과: 실패 1건", "✗ 0. 드라이버가 공식 이미지의 Node로 돎"),
+    ("patchright 9.9.9 · 샌드박스 켬\\n✓ 0. 드라이버의 Node — Node 9.9.9-fake\\n  Mozilla/5.0 Chrome/9.9.9.9\\nException: Connection closed\\nNode.js v9.9.9", "Exception: Connection closed"),
+], ids=["판이_적힌_줄이_실패", "판을_찍은_뒤_끊김"])
+def test_실패해도_판은_찍지_않는다(check, locale, out, shown):
+    result = check.run(FAKE_SELFCHECK_RC="1", FAKE_SELFCHECK_OUT=out, LC_ALL=locale, LANG=locale)
+    assert result.returncode == 1 and f"     {shown}\n" in result.stdout, result.stdout
+    assert "9.9.9" not in result.stdout + result.stderr
+    assert "9.9.9" in check.output.read_text(encoding="utf-8")
 
 
 def _low_memory(check):

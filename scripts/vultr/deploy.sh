@@ -41,7 +41,7 @@
 #      정리가 실패해도 배포 결과는 그대로이고 '경고:' 한 줄만 찍습니다(QA-1034). 끝 요약에 디스크·inode 사용률(scripts/vultr/disk-check.sh — 80% 이상이면 '경고:',
 #      같은 판정을 make status·cron 알림이 씀)과 마지막 S3 백업(backups/.last-s3-ok — 36시간 넘었거나 없으면 경고, QA-199 —
 #      판정은 make status와 같이 쓰는 scripts/vultr/backup-age.sh)과 마지막 백업 복원 확인(scripts/vultr/restore-check.sh --summary — 9일 넘었거나 없으면 경고)과 재부팅 필요·Livepatch 상태(scripts/vultr/reboot-check.sh — 같은 판정을 make status·cron이 씀)
-#      그리고 새 browser 이미지로 실제 Chrome을 띄워 보는 확인(scripts/vultr/browser-check.sh — 망 없는 컨테이너, 30초 안팎, 이미 통과한 이미지면 건너뜀).
+#      그리고 새 browser 이미지로 실제 Chrome을 띄워 보는 확인(scripts/vultr/browser-check.sh — 망 없는 컨테이너, 30초 안팎, 내용이 같은 이미지가 이미 통과했으면 건너뜀).
 #      실패하거나 확인하지 못하면 '경고:' 줄을 찍고 배포 결과는 그대로입니다(이미 새 이미지로 떠 있고, 브라우저를 쓰는 수집만 걸림 — ADR 0026 덧붙임 2026-12-27).
 # 어느 단계든 실패하면 0이 아닌 값으로 끝납니다.
 # =============================================================================

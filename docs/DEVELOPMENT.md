@@ -574,7 +574,7 @@ bash ~/My_macro_dashboard_v2/scripts/vultr/deploy.sh
   드라이버의 Node(`node:24-slim`의 새 판 — ADR 0026 덧붙임 '브라우저 드라이버의 Node.js를 공식 이미지에서 가져옴'), `sidecar/pinned.txt`. 배포 로그의 browser 빌드에서
   `patchright install` 줄이 `CACHED`가 아니면 새로 받은 것입니다. CI의 확인은 push 때 받은 판만 보고 `/health`는 브라우저를 띄우지 않으므로, 배포가 끝에 새 이미지로 실제 Chrome을 띄워
   봅니다(`scripts/vultr/browser-check.sh` — 주간 유지보수의 빌드도 같은 길). 망이 없는 새 컨테이너에서 그 안의 루프백 서버만 쓰고(외부 요청 없음, 돌고 있는 `browser`를 건드리지 않음), 20~30초 걸리며
-  메모리를 1g까지 씁니다. 이미 통과한 이미지면 건너뛰고, 여유 메모리가 1GB 미만이면 돌리지 않습니다. 배포 출력에서 볼 줄:
+  메모리를 1g까지 씁니다. 내용이 같은 이미지가 이미 통과했으면 건너뛰고, 여유 메모리가 1GB 미만이면 돌리지 않습니다. 배포 출력에서 볼 줄:
   - `✓ 브라우저 이미지의 실제 Chrome 확인 …개 통과` — 할 일 없음.
   - `경고: 브라우저 이미지의 실제 Chrome 확인 실패` — 배포는 끝났고 화면·모의 매매는 그대로지만 계층 2를 쓰는 출처의 수집이 실패할 수 있습니다. 실패한 줄이 함께 나오고 전체 출력은 `backups/.browser-check.log`(소유자만).
     한 번 더 돌려 봅니다: `cd ~/My_macro_dashboard_v2 && bash scripts/vultr/browser-check.sh`(지금 이미지의 마지막 결과만 보려면 `--summary`, 통과한 이미지를 다시 보려면 `--force`).

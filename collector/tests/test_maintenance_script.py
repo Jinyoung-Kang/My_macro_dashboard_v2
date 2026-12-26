@@ -52,6 +52,7 @@ case " $* " in
         exit 0 ;;
     *" compose config --images browser "*) echo my_macro_dashboard_v2-browser; exit 0 ;;
     *" image inspect --format {{.Id}} my_macro_dashboard_v2-browser "*) echo sha256:fake1; exit 0 ;;
+    *" image inspect --format {{json .RootFS.Layers}}{{json .Config}} sha256:fake1 "*) echo "[layers]{config}"; exit 0 ;;
     *" run --rm --name my-macro-browser-check "*)
         if [ -n "${FAKE_SELFCHECK_FAIL:-}" ]; then printf '%s\n' '✗ 5. UDP가 나가지 않음 — Chrome 9.9.9-0fake2' '결과: 실패 1건'; exit 1; fi
         printf '%s\n' '✓ 0. 드라이버의 Node — Node 9.9.9-0fake2' '결과: 통과'; exit 0 ;;
