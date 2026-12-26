@@ -518,7 +518,7 @@ _TREE = {
     7: (1, ["/bin/sh", "/usr/bin/xvfb-run", "-a", "uvicorn"]),
     17: (7, ["Xvfb", ":99"]),
     20: (7, ["/usr/local/bin/python", "/usr/local/bin/uvicorn", "sidecar.app:create_app"]),
-    25: (20, ["/usr/local/lib/python3.11/site-packages/patchright/driver/node", "cli.js", "run-driver"]),
+    25: (20, ["/usr/local/bin/node", "cli.js", "run-driver"]),
     38: (25, ["/opt/google/chrome/chrome", "--disable-quic", SWITCH, "--user-data-dir=/profile", "about:blank"]),
     40: (1, ["/opt/google/chrome/chrome_crashpad_handler", "--monitor-self"]),
     48: (38, ["/opt/google/chrome/chrome", "--type=zygote", "--no-zygote-sandbox"]),

@@ -104,3 +104,24 @@ def test_ADR0053_수집기_OS_패키지_층은_pip_층_뒤에_있어_의존성�
         assert pip < arg, name
     sidecar = (ROOT / "collector/sidecar/Dockerfile").read_text(encoding="utf-8")
     assert sidecar.index("patchright install") < sidecar.index("ARG OS_PKG_REFRESH"), "이 값만 바뀔 때 Chrome을 다시 받지 않음"
+
+
+def test_브라우저_이미지의_드라이버는_공식_이미지의_Node로_뜨고_꾸러미의_Node는_남지_않는다():
+    """드라이버 꾸러미가 품고 온 Node는 그 꾸러미의 새 판이 나올 때만 바뀝니다. 공식 이미지의 움직이는 태그에서 가져와 배포의 --pull로 올립니다."""
+    text = (ROOT / "collector/sidecar/Dockerfile").read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    source = re.fullmatch(r"FROM node:(\d+)-slim AS node", lines[0])
+    assert source, "계열만 적은 움직이는 태그 — 판이나 digest를 고정하면 --pull이 새 판을 받지 않음"
+    frontend = set(re.findall(r"(?m)^FROM node:(\S+)-alpine\b", (ROOT / "frontend/Dockerfile").read_text(encoding="utf-8")))
+    assert frontend == {source.group(1)}, "화면 이미지와 같은 계열"
+
+    copy = lines.index("COPY --from=node /usr/local/bin/node /usr/local/bin/node")
+    env = lines.index("ENV PLAYWRIGHT_NODEJS_PATH=/usr/local/bin/node")
+    pip = next(i for i, line in enumerate(lines) if line.startswith("RUN pip install"))
+    install = next(i for i, line in enumerate(lines) if "patchright install" in line)
+    assert copy < env < pip < install, "Chrome을 설치하는 명령도 이 Node로 돎"
+    assert lines[pip].endswith("\\") and lines[pip + 1].strip().startswith("&& rm ") and '"driver" / "node"' in lines[pip + 1], "설치와 같은 층에서 지움"
+    assert "rm -f" not in lines[pip + 1], "꾸러미의 폴더 모양이 바뀌면 빌드에서 드러나야 함"
+    assert text.count("PLAYWRIGHT_NODEJS_PATH=") == 1
+    for compose in ("docker-compose.yml", "compose.vultr.yml"):
+        assert "PLAYWRIGHT_NODEJS_PATH" not in (ROOT / compose).read_text(encoding="utf-8"), f"{compose}: 이미지의 값을 덮어쓰지 않음"

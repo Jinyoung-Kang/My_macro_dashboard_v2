@@ -11,7 +11,8 @@ sidecar/selfcheck.py
 모든 요청을 프록시로 보내는가 — 을 여기서 봅니다. 망이 없는 컨테이너(``docker run --network none``)에서도 돕니다.
 
 확인하는 것
-  0. Chrome의 실제 명령줄에 프록시 주소와 ``<-loopback>``이 있다.
+  0. 드라이버가 이미지에 넣은 Node(``PLAYWRIGHT_NODEJS_PATH``)로 떠 있고 꾸러미가 품고 온 Node는 없다. Chrome의 실제 명령줄에 프록시 주소와
+     ``<-loopback>``이 있다.
   1. 허용 목적지의 페이지가 뜬다(드라이버의 페이지 받기 ``_load`` 그대로 — 요청 가로채기 포함).
   2. 최상위 302 → 금지 주소: 가로채기는 그 홉을 보지 못해도 B는 요청을 받지 않는다.
   3. 하위 요청(이미지)의 302 → 금지 주소: 그 홉이 프록시로 와서 막히고 B는 받지 않는다.
@@ -41,6 +42,7 @@ import json
 import logging
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -258,6 +260,22 @@ def _chrome_flags(profile_dir: str) -> list[str]:
     return []
 
 
+def _driver_node() -> tuple[str, str]:
+    """이 확인이 띄운 드라이버 프로세스의 (실행 파일, 'Node 판 · OpenSSL 판'). 환경변수가 아니라 떠 있는 프로세스에서 읽습니다. 못 찾으면 빈 값 둘."""
+    for path in glob.glob("/proc/[0-9]*/cmdline"):
+        try:
+            with open(path, "rb") as handle:
+                if b"run-driver" not in handle.read().split(b"\0"):
+                    continue
+            executable = os.readlink(os.path.join(os.path.dirname(path), "exe"))
+            told = subprocess.run([executable, "-p", "`Node ${process.versions.node} · OpenSSL ${process.versions.openssl}`"],
+                                  capture_output=True, text=True, timeout=20, check=True)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        return executable, told.stdout.strip()
+    return "", ""
+
+
 def _page_result(page, url: str, timeout_ms: int = 40_000) -> dict:
     """페이지를 열고 그 스크립트가 DOM에 적어 둔 결과를 읽습니다(드라이버의 평가는 페이지 스크립트의 변수를 보지 못하는 세계에서 돕니다)."""
     page.goto(url, wait_until="load", timeout=30_000)
@@ -412,6 +430,7 @@ def _check_request_cap(lab: _Lab, report: _Report, only_lab: dict) -> None:
 
 
 def run() -> int:
+    import patchright
     from patchright.sync_api import Error as BrowserError
     from patchright.sync_api import sync_playwright
 
@@ -433,6 +452,11 @@ def run() -> int:
             try:
                 page = context.pages[0] if context.pages else context.new_page()
                 print(f"  {page.evaluate('navigator.userAgent')}", flush=True)
+
+                node, told = _driver_node()
+                bundled = os.path.join(os.path.dirname(patchright.__file__), "driver", "node")
+                report.line(bool(told) and node == os.environ.get("PLAYWRIGHT_NODEJS_PATH") and not os.path.exists(bundled),
+                            "0. 드라이버가 이미지에 넣은 Node로 떠 있고 꾸러미의 Node는 없음", f"{node or '드라이버를 찾지 못함'} {told}".strip())
 
                 flags = _chrome_flags(profile)
                 report.line(f"--proxy-server={gate.url}" in flags and f"--proxy-bypass-list={driver.PROXY_BYPASS}" in flags
