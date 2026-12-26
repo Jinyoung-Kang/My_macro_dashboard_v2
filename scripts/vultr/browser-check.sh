@@ -141,8 +141,9 @@ echo "   브라우저 이미지를 실제 Chrome으로 확인하는 중(망 없�
 started="$(date +%s)"
 rc=0
 { (umask 077 && : > "$output") && chmod 600 "$output"; } 2>/dev/null || skip "출력 파일(backups/.browser-check.log)을 만들지 못함"
-# --foreground: 없으면 timeout이 따로 만든 프로세스 묶음 때문에 터미널의 Ctrl-C가 확인이 다 끝난 뒤에야 듣습니다.
-timeout --foreground -k 10 "$run_seconds" docker run --rm --name "$ctr" --pull never "${run_args[@]}" ${env_args[@]+"${env_args[@]}"} "$image" \
+# --foreground: 없으면 timeout이 따로 만든 프로세스 묶음 때문에 터미널의 Ctrl-C가 확인이 다 끝난 뒤에야 듣습니다. 이미지 안 확인은 신호를 받고도 바로 끝나지 않아
+# 3초 뒤 강제로 끊습니다(남길 것이 없는 컨테이너 — cleanup이 지움).
+timeout --foreground -k 3 "$run_seconds" docker run --rm --name "$ctr" --pull never "${run_args[@]}" ${env_args[@]+"${env_args[@]}"} "$image" \
     xvfb-run -a --server-args="-screen 0 1366x768x24" python -m sidecar.selfcheck > "$output" 2>&1 < /dev/null || rc=$?
 took=$(($(date +%s) - started))
 
