@@ -500,7 +500,6 @@ def _video_page(n: int) -> bytes:
             "</article></main></body></html>").encode("utf-8")
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1160 — 글자가 없는 글을 '본문 자리를 못 찾음'으로 셈")
 @pytest.mark.parametrize("blog", [FULL_FEED_BLOG, BLOG], ids=["full_feed", "page_reliant"])
 def test_QA1160_영상만_올린_글이_이어져도_형식_바뀜이_아니다(store, example_host, monkeypatch, blog):
     # Marginal Revolution(2026-12-25): 글 페이지의 본문 자리는 그대로인데, 영상만 올려 글자가 없는 글 세 편이 모여 '형식 바뀜'이 됐습니다.
@@ -533,6 +532,18 @@ def test_QA1160_영상만_올린_글이_사이에_끼어도_본문_자리가_바
     _run_blog_task(monkeypatch, routes)
 
     assert store.source_state(BLOG.task)["status"] == "format"
+
+
+@pytest.mark.parametrize("feed,page,outcome", [
+    (0, 0, None),             # 영상·그림만 올린 글
+    (0, 40, None),            # 피드가 비어 견줄 것이 없음 — 글 페이지의 40자가 본문 자리의 글인지 알 수 없습니다
+    (13, 0, "missed"),
+    (100, 49, "missed"),
+    (100, 50, "short"),
+    (None, None, None),       # 두 칸이 없던 옛 행
+])
+def test_QA1160_본문_자리는_피드_글과_견줄_수_있을_때만_판정한다(feed, page, outcome):
+    assert info_blogs._page_outcome({"body_status": "partial", "feed_chars": feed, "page_chars": page}) == outcome
 
 
 # ==============================================================================

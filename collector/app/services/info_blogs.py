@@ -47,7 +47,8 @@ FEED_BODY_MIN_CHARS = info_text.MIN_BODY_CHARS
 # 글 페이지의 본문 자리가 바뀌었는지 볼 때(QA-391) — 글 페이지를 받은 최근 글 이만큼이 모두 본문 자리를 못 찾았고, 그보다 앞의 글(이 범위
 # 안)에는 글 페이지에서 본문을 받은 것이 있으면 '형식 바뀜'으로 봅니다. '본문 자리를 못 찾음'은 글 페이지의 본문 자리에서 얻은 글이 피드 글의
 # PAGE_MISSED_RATIO에도 못 미칠 때입니다(빈 글 포함). 자리에서 피드 글만큼은 얻었으면 400자에 못 미쳐도 짧은 글일 뿐 자리는 그대로입니다
-# (QA-391 후속 — 피드에 본문을 싣는 Marginal Revolution의 한두 문장짜리 글이 이어져 '형식 바뀜'이 됐던 거짓 경고, 2026-11-17).
+# (QA-391 후속 — 피드에 본문을 싣는 Marginal Revolution의 한두 문장짜리 글이 이어져 '형식 바뀜'이 됐던 거짓 경고, 2026-11-17). 피드에 글자가
+# 없는 글은 견줄 것이 없어 세지 않습니다(QA-1160 — 같은 블로그의 영상만 올린 글 세 편이 모여 '형식 바뀜'이 됐던 거짓 경고, 2026-12-25).
 PAGE_ISSUE_RECENT = 3
 PAGE_ISSUE_LOOKBACK = 12
 PAGE_MISSED_RATIO = 0.5
@@ -215,21 +216,23 @@ class Collected:
 def _page_outcome(row: dict) -> str | None:
     """
     글 페이지를 받은 글 하나의 결과 — 'full'(본문을 받음) · 'short'(본문 자리에서 피드 글만큼은 얻음 — 짧은 글) · 'missed'(본문 자리를
-    못 찾음) · None(본문 자리의 글자 수를 남기지 않던 옛 행 — 짧은 글인지 못 찾은 것인지 몰라 세지 않음).
+    못 찾음) · None(세지 않음). 자리를 찾았는지는 피드 글과 견주어 정하므로 견줄 수 없는 글은 세지 않습니다 — 본문 자리의 글자 수를 남기지
+    않던 옛 행과, 피드에 글자가 없는 글(영상이나 그림만 올린 글 — QA-1160)입니다.
     """
     if row["body_status"] == "full":
         return "full"
     page, feed = row["page_chars"], row["feed_chars"]
-    if page is None:
+    if page is None or not feed:
         return None
-    return "missed" if page == 0 or page < PAGE_MISSED_RATIO * (feed or 0) else "short"
+    return "missed" if page < PAGE_MISSED_RATIO * feed else "short"
 
 
 def _page_issue(blog: Blog) -> str | None:
     """
     글 페이지에서 본문을 받던 블로그인데 최근에 글 페이지를 **받은** 글이 모두 본문 자리를 못 찾았으면 그 사유(QA-391) — 페이지 구조가 바뀌어
     추출이 빈 글이 되는 경우입니다. 글 페이지를 받지 못한 글(404·5xx)은 추출해 볼 페이지가 없었으므로 세지 않습니다('받지 못함'이지
-    '형식 바뀜'이 아님). 짧은 글은 자리가 그대로라는 근거로 셉니다(QA-391 후속). 저장된 글만 봅니다(외부 호출 없음).
+    '형식 바뀜'이 아님). 짧은 글은 자리가 그대로라는 근거로 셉니다(QA-391 후속). 피드에 글자가 없는 글은 어느 쪽 근거로도 세지 않습니다
+    (QA-1160). 저장된 글만 봅니다(외부 호출 없음).
     """
     outcomes = [o for o in map(_page_outcome, store.info_page_outcomes(blog.key, PAGE_ISSUE_LOOKBACK)) if o is not None]
     recent, earlier = outcomes[:PAGE_ISSUE_RECENT], outcomes[PAGE_ISSUE_RECENT:]
