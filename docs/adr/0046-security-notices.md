@@ -314,3 +314,10 @@
 - 아는 판 표시는 `Enterprise` 하나입니다. 다른 괄호(`(FIPS)`·`(platform-hotfix)`·`(예정)`·괄호 안의 버전)는 그대로 해석 실패(`PARSE_FAILED`)입니다 — 새 판 표시는 뜻을 확인하고 이름으로 하나씩 더합니다.
 - 지키는 방법(시험): `VersionRangeTest`의 `realFixedEnterpriseEdition`·`fixedEnterpriseEditionShapes`·`fixedOtherParenthesesStillFail`, `NoticeJudgeTest`의 `fixedWithEnterpriseEditionIsRead`·
   `enterpriseEditionVersionIsNotTheBar`·`enterpriseOnlyFixIsNeverPatched`·`editionRowsStillAffectedInsideRange`.
+
+## 덧붙임 — 라이브러리가 품고 온 사본은 보지 못함(2026-12-26)
+
+- 버전 목록(`scripts/vultr/inventory.sh`)은 OS 패키지와 의존성의 이름·판을 적습니다. 의존성 꾸러미가 안에 넣고 온 실행 파일이나 라이브러리(예: `psycopg-binary`의 OpenSSL)는 그 꾸러미의 판으로만 보입니다.
+  브라우저 컨테이너는 Chrome과 OS 패키지만 적으므로, 드라이버를 돌리는 Node.js도 목록에 없습니다. 그래서 화면이 '패치됨'이나 '해당 없음'이어도 이런 사본은 옛 판일 수 있습니다.
+- 2026-12-26에 손으로 찾은 둘은 올렸습니다([ADR 0053](0053-weekly-server-maintenance.md)의 같은 날 기록). 목록과 판정이 사본까지 보게 하는 것은 하지 않았습니다 — 하려면 `inventory.sh`가 모으는 것과
+  `ProductAliases`의 구역을 함께 고쳐야 합니다.
