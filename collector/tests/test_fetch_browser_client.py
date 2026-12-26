@@ -422,7 +422,7 @@ def test_QA388_브라우저가_정책_표_밖의_주소에서_끝나면_그_답�
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{both_tiers.server.base}/calendar")
 
-    assert caught.value.why == "HTTP 403(계층 impersonate)", "올라간 계층에서 받지 못했으니 아래 계층의 거부가 최종입니다"
+    assert caught.value.why == "HTTP 403(계층 impersonate) · 첫 거부", "올라간 계층에서 받지 못했으니 아래 계층의 거부가 최종입니다"
     assert state.last_good_tier("127.0.0.1") is None
 
 
@@ -444,7 +444,7 @@ def test_브라우저_컨테이너가_거절하면_계층_1의_거부로_닫는�
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{both_tiers.server.base}/calendar")
 
-    assert caught.value.why == "HTTP 403(계층 impersonate)"
+    assert caught.value.why == "HTTP 403(계층 impersonate) · 첫 거부"
 
 
 def test_계층_2가_꺼져_있으면_계층_1의_거부가_최종(both_tiers, monkeypatch):
@@ -453,7 +453,7 @@ def test_계층_2가_꺼져_있으면_계층_1의_거부가_최종(both_tiers, m
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{both_tiers.server.base}/calendar")
 
-    assert caught.value.why == "HTTP 403(계층 impersonate)" and both_tiers.sidecar.sent == []
+    assert caught.value.why == "HTTP 403(계층 impersonate) · 첫 거부" and both_tiers.sidecar.sent == []
 
 
 # ==============================================================================

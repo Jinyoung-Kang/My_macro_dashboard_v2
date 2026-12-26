@@ -86,7 +86,7 @@ export function OverviewSection() {
         <Card
           title="끊긴 출처"
           count={data ? `${data.incidents.length.toLocaleString("ko-KR")}곳` : undefined}
-          subtitle="차단·형식 바뀜·연속 실패·오래 못 받음 — 텔레그램으로도 한 통씩 갑니다."
+          subtitle="차단·형식 바뀜·연속 실패·오래 못 받음 — 텔레그램으로도 한 통씩 갑니다(첫 거부는 화면에만)."
         >
           {data && data.incidents.length === 0 && <p className="text-sm text-text-2">지금 끊긴 출처가 없습니다.</p>}
           {data && data.incidents.length > 0 && (

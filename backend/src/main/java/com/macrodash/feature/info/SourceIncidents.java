@@ -15,7 +15,8 @@ import java.util.stream.Collectors;
  * 수집 출처 끊김 판정(ADR 0035 결정 6) — 순수 계산입니다(저장소를 모름). 입력은 polite 태스크마다의 마지막 판정, 출력은 지금 끊긴 출처.
  *
  * <ul>
- *   <li>차단(blocked) — 출처가 거부해 그 출처만 잠시 멈춤(물러남·사람 확인·포기). 바로 알립니다.</li>
+ *   <li>차단(blocked) — 출처가 거부해 그 출처만 잠시 멈춤(물러남·사람 확인·포기). 화면에는 바로 보입니다. 텔레그램은 첫 거부면 미룹니다
+ *       ({@link #firstRejection}, ADR 0035 덧붙임 2026-12-27).</li>
  *   <li>형식 바뀜(format) — 연속 {@value #FORMAT_STREAK}회. 한 번은 출처의 일시적인 빈 응답일 수 있습니다.</li>
  *   <li>받지 못함(failed) — 404·5xx·전송 실패가 연속 {@value #FAILED_STREAK}회.</li>
  *   <li>오래 못 받음(stale) — 마지막 성공(없으면 처음 기록)이 그 출처 간격 상한의 세 배({@code stale_after_minutes})보다 오래됨.</li>
@@ -28,6 +29,9 @@ public final class SourceIncidents {
 
     static final int FORMAT_STREAK = 2;
     static final int FAILED_STREAK = 3;
+
+    /** 그 호스트가 처음 거부했을 때 수집기가 사유에 붙이는 글(collector/app/fetch/state.py note_rejected — 시험이 그 파일과 대조합니다). */
+    static final String FIRST_REJECTION_MARK = "첫 거부";
 
     private SourceIncidents() {
     }
@@ -81,15 +85,12 @@ public final class SourceIncidents {
                 kind = "format";
             } else if ("failed".equals(state.status()) && state.streak() >= FAILED_STREAK) {
                 kind = "failed";
-            } else {
-                Instant base = state.lastOkAt() != null ? state.lastOkAt() : state.createdAt();
-                if (base != null && Duration.between(base, now).toMinutes() > state.staleAfterMinutes()) {
-                    kind = "stale";
-                    since = base;
-                    reason = state.lastOkAt() == null
-                            ? "아직 한 번도 받지 못함"
-                            : "마지막 성공 뒤 " + Duration.between(base, now).toHours() + "시간 — 간격 상한의 세 배를 넘음";
-                }
+            } else if (overdue(state, now)) {
+                kind = "stale";
+                since = staleBase(state);
+                reason = state.lastOkAt() == null
+                        ? "아직 한 번도 받지 못함"
+                        : "마지막 성공 뒤 " + Duration.between(since, now).toHours() + "시간 — 간격 상한의 세 배를 넘음";
             }
             if (kind != null) {
                 out.add(new Incident(state.task() + "|" + kind, state.task(), InfoSources.label(state.task()), kind,
@@ -98,6 +99,27 @@ public final class SourceIncidents {
             }
         }
         return out;
+    }
+
+    /**
+     * 텔레그램을 미룰 첫 거부인가 — 물러난 뒤 다음 수집에서 스스로 풀리는 일이 대부분이라, 두 번 잇달아 거부될 때 알립니다(ADR 0035 덧붙임 2026-12-27).
+     *
+     * <p>사유에 {@value #FIRST_REJECTION_MARK} 표지가 있을 때만입니다. 사람 확인·KRX 로그인 거절·포기·두 번째 거부에는 표지가 없고, 표지를 모르는
+     * 사유도 미루지 않습니다. 첫 거부라도 이미 '오래 못 받음' 기준을 넘겼으면 미루지 않습니다 — 다음 수집이 돌지 않아도 이 기한에는 알립니다.
+     */
+    static boolean firstRejection(SourceState state, Instant now) {
+        return "blocked".equals(state.status()) && state.reason() != null && state.reason().contains(FIRST_REJECTION_MARK)
+                && !overdue(state, now);
+    }
+
+    /** 마지막 성공(없으면 처음 기록)이 그 출처의 기한보다 오래됐는가. 기준 시각을 모르면 아닙니다. */
+    private static boolean overdue(SourceState state, Instant now) {
+        Instant base = staleBase(state);
+        return base != null && Duration.between(base, now).toMinutes() > state.staleAfterMinutes();
+    }
+
+    private static Instant staleBase(SourceState state) {
+        return state.lastOkAt() != null ? state.lastOkAt() : state.createdAt();
     }
 
     /**

@@ -32,7 +32,7 @@ export function StatusSection() {
   return (
     <Card
       title="출처 상태"
-      subtitle="수집기 실행 기록과 차단 통과 계층의 판정을 함께 봅니다. 차단은 바로, 형식 바뀜은 연속 2회, 받지 못함은 연속 3회부터 끊김으로 알립니다."
+      subtitle="수집기 실행 기록과 차단 통과 계층의 판정을 함께 봅니다. 차단은 바로, 형식 바뀜은 연속 2회, 받지 못함은 연속 3회부터 끊김으로 봅니다. 텔레그램은 첫 거부를 빼고 보냅니다."
       source={data ? `상태 확인 ${data.checkedAt}` : undefined}
     >
       {loading && !data && <Loading />}

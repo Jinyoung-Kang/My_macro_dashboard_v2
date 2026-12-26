@@ -294,6 +294,110 @@ class SourceAlertJobTest {
         org.mockito.Mockito.verify(info, org.mockito.Mockito.never()).rejections(anyString(), any());
     }
 
+    // ------------------------------------------------------------------ 첫 거부는 화면에만(ADR 0035 덧붙임 2026-12-27)
+
+    private static final String BLOG = "info_blog_conversableeconomist";
+    private static final String FIRST = "conversableeconomist.com HTTP 403(계층 browser, 응답 서버 nginx) · 첫 거부 · 2026-11-11 19:40 KST까지 이 출처 호출을 멈춤";
+    private static final String SECOND = "conversableeconomist.com HTTP 403(계층 browser, 응답 서버 nginx) · 연속 2회 거부 · 2026-11-12 01:40 KST까지 이 출처 호출을 멈춤";
+
+    @Test
+    @DisplayName("첫 거부는 텔레그램도 기록도 없고(화면에는 사건으로 보임), 다음 수집에서 풀리면 회복 글도 없다")
+    void firstRejectionIsQuiet() {
+        state(BLOG, "blocked", 1, FIRST);
+        assertThat(job().run()).isZero();
+        assertThat(table).isEmpty();
+        assertThat(SourceIncidents.build(states, NOW)).extracting(SourceIncidents.Incident::kind).containsExactly("blocked");
+
+        state(BLOG, "ok", 1, null);
+        assertThat(job().run()).isZero();
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    @DisplayName("두 번 잇달아 거부되면 한 통, 풀리면 회복 한 통 — 닫힌 동안의 실행이 여러 번 적혀도 첫 거부면 보내지 않는다")
+    void secondRejectionIsTold() {
+        state(BLOG, "blocked", 4, FIRST);          // 같은 호스트가 닫혀 있어 보내지 않은 실행도 streak에는 셉니다
+        assertThat(job().run()).isZero();
+
+        state(BLOG, "blocked", 5, SECOND);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(job().run()).isZero();
+        assertThat(sent.get(0)).contains("수집 끊김", "연속 2회 거부", "응답 서버 nginx");
+        assertThat(MarkdownV2Check.problems(sent.get(0))).as(sent.get(0)).isEmpty();
+
+        state(BLOG, "ok", 1, null);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent.get(1)).contains("수집 회복", "차단됨");
+    }
+
+    @Test
+    @DisplayName("사람 확인·KRX 로그인 거절·포기·표지를 모르는 사유는 첫 번째에 바로 알린다")
+    void needsAPersonIsToldAtOnce() {
+        state("info_blog_klement", "blocked", 1, "klementoninvesting.substack.com 사람 확인 요구(계층 browser, 응답 서버 cloudflare) · 2026-11-12 09:00 KST까지 이 출처 호출을 멈춤");
+        state("info_krx_daily", "blocked", 1, "data.krx.co.kr KRX 로그인 거절(CD010) · 2026-11-12 09:00 KST까지 이 출처 호출을 멈춤");
+        state("econ_calendar_tradingview", "blocked", 1,
+                "economic-calendar.tradingview.com HTTP 403(계층 browser) · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음)");
+        state("info_blog_wolfstreet", "blocked", 1, null);
+
+        assertThat(job().run()).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("이미 알린 끊김 뒤의 첫 거부는 새로 알리지 않고 그 사건도 닫지 않는다 — 정상이 되면 회복 한 통")
+    void firstRejectionKeepsAnOpenIncident() {
+        state(BLOG, "failed", 3, "conversableeconomist.com HTTP 503");
+        assertThat(job().run()).isEqualTo(1);
+
+        state(BLOG, "blocked", 1, FIRST);
+        assertThat(job().run()).isZero();
+        assertThat(table.keySet()).containsExactly(BLOG + "|failed");
+
+        state(BLOG, "ok", 1, null);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent).hasSize(2);
+        assertThat(sent.get(1)).contains("수집 회복", "받지 못함");
+        assertThat(table).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이미 알린 끊김이 첫 거부를 거쳐 두 번째 거부가 되면 새 종류로 한 통, 옛 기록은 조용히 닫는다")
+    void openIncidentTurnsIntoBlockedOnTheSecond() {
+        state(BLOG, "failed", 3, "conversableeconomist.com HTTP 503");
+        job().run();
+        state(BLOG, "blocked", 1, FIRST);
+        job().run();
+        state(BLOG, "blocked", 2, SECOND);
+
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent).hasSize(2).noneSatisfy(text -> assertThat(text).contains("수집 회복"));
+        assertThat(table.keySet()).containsExactly(BLOG + "|blocked");
+    }
+
+    @Test
+    @DisplayName("첫 거부라도 '오래 못 받음' 기한을 넘겼으면 미루지 않는다 — 다음 수집이 돌지 않아도 이 기한에는 알린다")
+    void firstRejectionIsNotHeldPastTheStaleLimit() {
+        states.add(new SourceState(BLOG, "blocked", 1, FIRST, NOW.minus(Duration.ofMinutes(1440)), NOW, 1440, NOW.minus(Duration.ofDays(9))));
+        assertThat(job().run()).as("기한과 같으면 아직").isZero();
+
+        states.clear();
+        states.add(new SourceState(BLOG, "blocked", 1, FIRST, NOW.minus(Duration.ofMinutes(1441)), NOW, 1440, NOW.minus(Duration.ofDays(9))));
+        assertThat(job().run()).isEqualTo(1);
+
+        states.clear();
+        table.clear();
+        states.add(new SourceState(BLOG, "blocked", 1, FIRST, null, NOW, 1440, NOW.minus(Duration.ofMinutes(1441))));
+        assertThat(job().run()).as("한 번도 받지 못한 출처는 처음 기록부터").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("첫 거부 표지는 수집기 글과 같고, 두 번째 거부·포기의 글에는 없다")
+    void firstRejectionMarkMatchesCollector() throws IOException {
+        Path state = Path.of("../collector/app/fetch/state.py");
+        assumeTrue(Files.exists(state), "collector/app/fetch/state.py를 찾을 수 없습니다");
+        assertThat(Files.readString(state)).contains("{'" + SourceIncidents.FIRST_REJECTION_MARK + "' if level == 1 else");
+        assertThat(SECOND).doesNotContain(SourceIncidents.FIRST_REJECTION_MARK);
+    }
+
     // ------------------------------------------------------------------ 자료 날짜가 멈춤(ADR 0061)
 
     /** 자료 날짜의 판정을 정합니다 — 멈춤이면 그 태스크의 사건도 함께. */

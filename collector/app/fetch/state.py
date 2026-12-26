@@ -75,6 +75,11 @@ def note_rejected(host: str, why: str, *, retry_after: float | None = None) -> C
     위 계층으로 한 번 올라간 출처가 그 계층에서 막혔을 때, 그 뒤로 아래 계층을 영영 써 보지 않는 것을 막습니다. 거부 직후에 다른 계층으로
     곧바로 다시 보내지는 않습니다(닫힌 동안은 어느 계층으로도 나가지 않음).
 
+    남기는 사유에는 몇 번째 거부인지를 붙입니다("… · 첫 거부", "… · 연속 2회 거부"). 백엔드의 끊김 알림(SourceIncidents.FIRST_REJECTION_MARK — 시험이
+    이 파일과 대조)이 이 글로 첫 거부를 가려 텔레그램을 보내지 않습니다(ADR 0035 덧붙임 2026-12-27). 저장하는 글에 붙여야, 같은 호스트가 닫혀
+    있어 보내지 않은 다른 태스크도 같은 글을 남깁니다. 실행마다의 연속 수(fetch_source_state.streak)가 아니라 호스트의 연속 거부로 셉니다 —
+    그쪽은 닫혀서 보내지 않은 실행도 하나로 세고, 태스크가 도는 간격에 따라 뜻이 달라집니다.
+
     :param why: 거부 근거 한 줄("HTTP 403", "Cloudflare 챌린지") — 주소·응답 본문은 싣지 않습니다
     :param retry_after: 출처가 ``Retry-After``로 알려 준 대기(초). 뽑은 물러남보다 길면 그만큼 기다립니다(``policy.RETRY_AFTER_MAX_MINUTES``까지).
         물러남을 줄이지는 않습니다
@@ -89,8 +94,9 @@ def note_rejected(host: str, why: str, *, retry_after: float | None = None) -> C
     if retry_after is not None and retry_after > 0:
         minutes = max(minutes, min(retry_after / 60.0, policy.RETRY_AFTER_MAX_MINUTES))
     until = _utcnow() + timedelta(minutes=minutes)
-    store.save_fetch_host(host, fail_level=level, blocked_until=until, blocked_reason=why, last_good_tier=None)
-    return Closed(host, why, until, False)
+    reason = f"{why} · {'첫 거부' if level == 1 else f'연속 {level}회 거부'}"
+    store.save_fetch_host(host, fail_level=level, blocked_until=until, blocked_reason=reason, last_good_tier=None)
+    return Closed(host, reason, until, False)
 
 
 def note_human_check(host: str, why: str) -> Closed:
@@ -98,6 +104,7 @@ def note_human_check(host: str, why: str) -> Closed:
     사람 확인을 만남 — 풀지 않고 길게 닫습니다. 연속 거부는 올리지 않습니다(포기로 가는 셈이 아님).
 
     사람이 고쳐야 풀리는 다른 닫힘도 이 규칙을 씁니다 — KRX가 로그인을 거절했을 때(tasks/info._krx_login, QA-390).
+    사유에 거부 횟수를 붙이지 않습니다 — 첫 번째에도 바로 알려야 하는 닫힘입니다.
     """
     low, high = policy.HUMAN_CHECK_MINUTES
     until = _utcnow() + timedelta(minutes=_rng.uniform(low, high))

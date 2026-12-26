@@ -472,7 +472,7 @@ describe("정보 수집 화면", () => {
     expect(screen.getByText("모든 출처의 마지막 실행·판정·다음 실행을 한 표에서 봅니다.").className).toContain("break-keep");
     const details = screen.getByText("자세히").closest("details") as HTMLDetailsElement;
     expect(details.open).toBe(false);
-    expect(within(details).getByText("끊긴 출처는 텔레그램과 화면 위 안내로도 알립니다.")).toBeTruthy();
+    expect(within(details).getByText("끊긴 출처는 화면 위 안내와 텔레그램으로도 알립니다(첫 거부는 화면에만).")).toBeTruthy();
     expect(within(details).getByText(/차단 통과 수집\(블로그·waedge·네이버·KRX·TradingView 캘린더\)은 운영 서버에서만/)).toBeTruthy();
     await screen.findByRole("region", { name: /^출처 상태 / });
   });

@@ -30,7 +30,7 @@ const TITLES: Record<InfoTab, { title: string; description: string; more?: strin
   status: {
     title: "출처 상태",
     description: "모든 출처의 마지막 실행·판정·다음 실행을 한 표에서 봅니다.",
-    more: "끊긴 출처는 텔레그램과 화면 위 안내로도 알립니다.",
+    more: "끊긴 출처는 화면 위 안내와 텔레그램으로도 알립니다(첫 거부는 화면에만).",
   },
   mechanism: {
     title: "정보(메커니즘)",

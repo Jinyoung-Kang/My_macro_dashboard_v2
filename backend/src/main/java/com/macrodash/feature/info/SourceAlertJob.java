@@ -23,11 +23,15 @@ import java.util.stream.Collectors;
 
 /**
  * 수집 출처 끊김 알림(ADR 0035 결정 7, ADR 0026 결정 4·5의 닫힘 알림을 넓힘) — 차단 통과 수집 계층(polite)의 출처가 끊기면 운영 봇으로 텔레그램 한 통,
- * 풀리면 한 통을 보냅니다. 화면의 안내 띠는 같은 판정({@link SourceIncidents})을 {@code GET /api/info/sources}로 읽습니다.
+ * 풀리면 한 통을 보냅니다. 화면의 안내 띠는 같은 판정({@link SourceIncidents})을 {@code GET /api/info/sources}로 읽습니다 — 첫 거부만 화면에는
+ * 바로 보이고 여기서는 미룹니다.
  *
  * <ul>
  *   <li><b>한 사건에 한 통</b>: 사건(태스크 + 종류)마다 처음 볼 때 한 번. 보낸 것·못 보낸 것은 표 {@code source_alerts}에 있어 배포로 다시 떠도
  *       같은 사건을 다시 알리지 않고, 보내지 못한 것은 다음 주기에 다시 보냅니다.</li>
+ *   <li><b>첫 거부는 미룸</b>(ADR 0035 덧붙임 2026-12-27): 그 호스트가 두 번 잇달아 거부하면 알립니다({@link SourceIncidents#firstRejection}). 기록도
+ *       남기지 않으므로 다음 수집에서 풀리면 회복 글도 없습니다. 사람 확인·로그인 거절·포기는 첫 번째에 바로 알립니다. 이미 알린 사건 뒤의 첫 거부는
+ *       그 사건을 닫지 않습니다(아직 정상이 아님).</li>
  *   <li><b>회복은 정상이 됐을 때만</b>(QA-404): 그 태스크에 지금 사건이 없고 마지막 판정이 정상일 때 한 통. 끊김의 종류만 바뀐 옛 기록은
  *       조용히 닫고, 아직 실패 중이면 열린 채 둡니다. 회복 글은 보낸 뒤에 기록해 보내지 못하면 다음 주기에 다시 보냅니다.</li>
  *   <li><b>자료 날짜가 멈춤</b>(ADR 0061): 모든 태스크의 저장본 날짜({@link ContentAgeService})로 알리고, 회복도 그 판정으로 가립니다.</li>
@@ -86,7 +90,10 @@ public class SourceAlertJob {
         }
         Instant now = clock.instant();
         List<SourceState> states = info.states();
-        List<SourceIncidents.Incident> incidents = SourceIncidents.build(states, now);
+        Set<String> held = states.stream().filter(state -> SourceIncidents.firstRejection(state, now))
+                .map(SourceState::task).collect(Collectors.toSet());
+        List<SourceIncidents.Incident> incidents = SourceIncidents.build(states, now).stream()
+                .filter(incident -> !held.contains(incident.task())).toList();
         Set<String> broken = incidents.stream().map(SourceIncidents.Incident::task).collect(Collectors.toSet());
         Map<Boolean, Map<String, SourceAlertStore.Open>> open = alerts.open().stream()
                 .collect(Collectors.partitioningBy(row -> SourceIncidents.AGED.equals(row.kind()),

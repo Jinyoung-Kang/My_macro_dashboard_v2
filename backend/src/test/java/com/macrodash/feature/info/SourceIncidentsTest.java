@@ -10,7 +10,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 끊김 판정(ADR 0035 결정 6) — 차단은 바로, 형식 바뀜 2회, 받지 못함 3회, 오래 못 받음은 간격 상한의 세 배. 출처 하나에 사건 하나. */
+/** 끊김 판정(ADR 0035 결정 6) — 차단은 바로(텔레그램은 첫 거부를 미룸), 형식 바뀜 2회, 받지 못함 3회, 오래 못 받음은 간격 상한의 세 배. 출처 하나에 사건 하나. */
 class SourceIncidentsTest {
 
     private static final Instant NOW = Instant.parse("2026-11-11T09:00:00Z");

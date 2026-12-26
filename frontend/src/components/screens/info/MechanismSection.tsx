@@ -51,7 +51,7 @@ function FlowCard({ data }: { data: MechanismResponse }) {
     ["1. 정기 실행", "수집기가 태스크마다 정해진 속도(5분·1시간·12시간, 장중 조건부)로 출처를 부릅니다. 차단 통과 수집은 따로 1분 남짓마다 깨어 '다음 실행 시각'이 지난 출처 하나씩만 돌립니다."],
     ["2. 받기", "공식 API는 키로 바로, 비공식 공개 경로는 보통 요청으로, 막는 출처는 브라우저처럼 보이는 요청(계층 1) → 실제 브라우저(계층 2, 운영 서버만) 순으로 시도합니다."],
     ["3. 저장", "받은 것은 저장본(snapshot)·관측치·글 표에 씁니다. 실패하면 직전 저장본을 버리지 않고 '이전 값'으로 이어받습니다."],
-    ["4. 판정·알림", "출처마다 정상·차단·형식 바뀜·받지 못함을 기록하고, 끊기면 텔레그램(운영 봇)과 화면 위 안내 띠로 알립니다. 차단되면 그 출처는 잠시 멈춥니다."],
+    ["4. 판정·알림", "출처마다 정상·차단·형식 바뀜·받지 못함을 기록하고, 끊기면 화면 위 안내 띠와 텔레그램(운영 봇)으로 알립니다. 차단되면 그 출처는 잠시 멈춥니다."],
     ["5. 활용", "화면(매크로·레이더·KRX·모의매매)과 Claude 모의매매 패킷이 저장본만 읽습니다 — 화면을 열어도 수집이 일어나지 않습니다."],
   ];
   return (
@@ -112,7 +112,8 @@ function PoliteCard({ c, alerts }: { c: Collector; alerts: MechanismResponse["al
         </Row>
         <Row label="오래됨 표시">정한 간격의 {formatNumber(c.staleFactor, 0)}배가 지나도 새로 받지 못하면</Row>
         <Row label="끊김 알림(텔레그램 + 화면 띠)">
-          차단은 바로, 형식 바뀜 연속 {formatNumber(alerts.formatStreak, 0)}회, 받지 못함 연속 {formatNumber(alerts.failedStreak, 0)}회 · {formatNumber(alerts.intervalMinutes, 0)}분마다 확인 · 다시 정상이 되면 풀림 알림
+          거부는 두 번 잇달아(첫 거부는 화면에만), 사람 확인·로그인 거절·포기는 바로, 형식 바뀜 연속 {formatNumber(alerts.formatStreak, 0)}회, 받지 못함 연속 {formatNumber(alerts.failedStreak, 0)}회 ·{" "}
+          {formatNumber(alerts.intervalMinutes, 0)}분마다 확인 · 다시 정상이 되면 풀림 알림
         </Row>
       </dl>
     </Card>

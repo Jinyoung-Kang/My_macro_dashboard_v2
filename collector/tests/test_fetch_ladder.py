@@ -116,8 +116,8 @@ def test_거부는_403과_429와_차단_페이지_표지(local, answer, why):
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == f"{why}(계층 impersonate)"
-    assert str(caught.value).startswith(f"거부됨 — {HOST} {why}(계층 impersonate) · ")
+    assert caught.value.why == f"{why}(계층 impersonate) · 첫 거부"
+    assert str(caught.value).startswith(f"거부됨 — {HOST} {why}(계층 impersonate) · 첫 거부 · ")
     assert "/page" not in str(caught.value), "주소(쿼리의 값)는 사유에 싣지 않습니다"
 
 
@@ -193,7 +193,7 @@ def test_위_계층도_거부하면_물러나고_닫힌_동안은_나가지_않�
         ladder.fetch(f"{local.server.base}/page")
 
     shut = caught.value.closed
-    assert shut.reason == "JS 검사를 지나가지 못함(계층 browser)" and shut.given_up is False
+    assert shut.reason == "JS 검사를 지나가지 못함(계층 browser) · 첫 거부" and shut.given_up is False
     assert timedelta(minutes=30) <= shut.until - local.clock["t"] <= timedelta(minutes=60)
     assert local.store.fetch_host(HOST)["fail_level"] == 1
 
@@ -211,7 +211,7 @@ def test_올라간_계층에_닿지_못하면_아래_계층의_거부가_최종(
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == "HTTP 403(계층 impersonate)"
+    assert caught.value.why == "HTTP 403(계층 impersonate) · 첫 거부"
 
 
 def test_쓸_수_없는_계층은_건너뛴다(local, monkeypatch):
@@ -227,22 +227,26 @@ def test_쓸_수_없는_계층은_건너뛴다(local, monkeypatch):
 
 def test_물러남은_거부가_쌓일수록_길어지고_다섯_번이면_포기(local):
     local.server.routes["/page"] = [(403, HTML, b"<html>Forbidden</html>")]
-    spans = []
+    spans, reasons = [], []
     for _ in range(4):
         with pytest.raises(ladder.FetchRejected) as caught:
             ladder.fetch(f"{local.server.base}/page")
         spans.append(caught.value.closed.until - local.clock["t"])
+        reasons.append(caught.value.why)
+        assert state.closed(HOST).reason == caught.value.why, "닫혀 있어 보내지 않은 태스크도 같은 사유를 남깁니다"
         local.clock["t"] = caught.value.closed.until + timedelta(seconds=1)       # 기한이 지나 다시 열림
 
     assert timedelta(minutes=30) <= spans[0] <= timedelta(minutes=60)
     assert timedelta(hours=3) <= spans[1] <= timedelta(hours=6)
     assert all(timedelta(hours=12) <= span <= timedelta(hours=24) for span in spans[2:])
+    assert reasons == [f"HTTP 403(계층 impersonate) · {nth}" for nth in ("첫 거부", "연속 2회 거부", "연속 3회 거부", "연속 4회 거부")], (
+        "백엔드의 끊김 알림이 '첫 거부'를 읽어 텔레그램을 미룹니다(ADR 0035 덧붙임 2026-12-27)")
 
     with pytest.raises(ladder.FetchRejected) as fifth:
         ladder.fetch(f"{local.server.base}/page")
 
     assert fifth.value.closed.given_up is True and fifth.value.closed.until is None
-    assert "연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음)" in str(fifth.value)
+    assert str(fifth.value) == f"거부됨 — {HOST} HTTP 403(계층 impersonate) · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음)"
     assert len(local.server.hits) == 5
 
     local.clock["t"] += timedelta(days=30)
@@ -260,7 +264,7 @@ def test_모든_계층에서_거부되면_기억한_계층을_잊고_다음_시�
     with pytest.raises(ladder.FetchRejected) as caught:                    # 기억한 계층 2에서 거부 — 물러남
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == "HTTP 403(계층 browser)"
+    assert caught.value.why == "HTTP 403(계층 browser) · 첫 거부"
     assert local.server.hits == ["/page"] and len(calls) == 2, "거부 직후에 아래 계층으로 곧바로 다시 보내지 않습니다"
     assert state.last_good_tier(HOST) is None
 
@@ -306,7 +310,7 @@ def test_올라간_계층도_거부하면_아래_계층이_알려_준_Retry_Afte
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == "HTTP 403(계층 browser, Retry-After 10800초)"
+    assert caught.value.why == "HTTP 403(계층 browser, Retry-After 10800초) · 첫 거부"
     assert caught.value.closed.until - local.clock["t"] == timedelta(hours=3), "계층 2의 답에 없으면 계층 1의 값을 씁니다"
 
 
@@ -318,7 +322,7 @@ def test_계층_2가_거부한_답의_Retry_After도_따른다(local, monkeypatc
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == "HTTP 429(계층 browser, Retry-After 14400초)"
+    assert caught.value.why == "HTTP 429(계층 browser, Retry-After 14400초) · 첫 거부"
     assert caught.value.closed.until - local.clock["t"] == timedelta(hours=4), "두 계층의 답 가운데 긴 쪽"
 
 
@@ -338,7 +342,7 @@ def test_거부_근거에_응답_서버_이름을_적는다(local, monkeypatch, 
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == f"HTTP 403(계층 browser{noted})"
+    assert caught.value.why == f"HTTP 403(계층 browser{noted}) · 첫 거부"
     assert local.store.fetch_host(HOST)["blocked_reason"].startswith(caught.value.why)
 
 
@@ -348,7 +352,7 @@ def test_하루를_넘는_Retry_After는_수를_적지_않는다(local):
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == "HTTP 429(계층 impersonate, 응답 서버 nginx/1.27, Retry-After 하루 넘음)"
+    assert caught.value.why == "HTTP 429(계층 impersonate, 응답 서버 nginx/1.27, Retry-After 하루 넘음) · 첫 거부"
     assert caught.value.closed.until - local.clock["t"] == timedelta(hours=24)
 
 
@@ -371,6 +375,11 @@ def test_통과하면_연속_거부가_0으로_돌아간다(local):
 
     row = local.store.fetch_host(HOST)
     assert (row["fail_level"], row["blocked_until"], row["blocked_reason"]) == (0, None, None)
+
+    local.server.routes["/page"] = [(403, HTML, b"<html>Forbidden</html>")]
+    with pytest.raises(ladder.FetchRejected) as again:
+        ladder.fetch(f"{local.server.base}/page")
+    assert again.value.why.endswith(" · 첫 거부"), "통과한 뒤의 거부는 다시 첫 거부입니다"
 
 
 # ==============================================================================
@@ -725,7 +734,7 @@ def test_QA388_계층_2가_정책_표_밖의_주소에서_받은_답은_통과�
     with pytest.raises(ladder.FetchRejected) as caught:
         ladder.fetch(f"{local.server.base}/page")
 
-    assert caught.value.why == "HTTP 403(계층 impersonate)", "올라간 계층에서 받지 못했으니 아래 계층의 거부가 최종입니다"
+    assert caught.value.why == "HTTP 403(계층 impersonate) · 첫 거부", "올라간 계층에서 받지 못했으니 아래 계층의 거부가 최종입니다"
     assert len(calls) == 1
     assert state.last_good_tier(HOST) is None, "표 밖에서 받은 답으로 그 계층을 '통과'로 기억하지 않습니다"
 
