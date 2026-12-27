@@ -108,7 +108,7 @@ function PoliteCard({ c, alerts }: { c: Collector; alerts: MechanismResponse["al
         <Row label="막히면 물러남">{backoff || EMPTY}</Row>
         <Row label="사람 확인 화면에 걸리면">{minutesRange(c.humanCheckMinutes[0], c.humanCheckMinutes[1])} 쉼(체크박스만 누르고, 넘어가지 못하면 물러남)</Row>
         <Row label="포기">
-          물러남 {formatNumber(c.giveUpLevel, 0)}단계에 이르면 그 호스트를 멈추고 운영자가 풀 때까지 다시 묻지 않음({formatNumber(c.giveUpRecheckDays, 0)}일마다 실행 기록만 남김)
+          물러남 {formatNumber(c.giveUpLevel, 0)}단계에 이르면 그 호스트를 멈추고 운영자가 풀 때까지 다시 묻지 않음
         </Row>
         <Row label="오래됨 표시">정한 간격의 {formatNumber(c.staleFactor, 0)}배가 지나도 새로 받지 못하면</Row>
         <Row label="끊김 알림(텔레그램 + 화면 띠)">

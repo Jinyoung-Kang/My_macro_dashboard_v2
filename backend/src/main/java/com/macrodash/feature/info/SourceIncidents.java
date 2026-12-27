@@ -84,12 +84,13 @@ public final class SourceIncidents {
         return "blocked".equals(kind) && reason != null && reason.contains(GIVE_UP_MARK);
     }
 
-    /** 사건의 종류 글 — 포기는 '잠시 멈춤'이 아니고, 관심 대상 수집이면 멈춘 것은 Finviz뿐이라고 적습니다. 화면의 안내에는 사유가 없어 이 글이 전부입니다. */
+    /** 사건의 종류 글 — 포기는 '잠시 멈춤'이 아니고, 관심 대상 수집이면 멈춘 것은 Finviz뿐이라고 적습니다(화면의 안내에는 사유가 없음).
+     *  출처 상태 표의 줄을 바꾸지 않는 칸에 들어가므로 '차단됨 — 그 출처만 잠시 멈춤'보다 길게 쓰지 않습니다. */
     static String kindLabel(String task, String kind, String reason) {
         if (!gaveUp(kind, reason)) {
             return kindLabel(kind);
         }
-        return WATCH_TASK.equals(task) ? "Finviz만 포기 — 운영자가 풀 때까지 멈춤, 뉴스·공시는 계속" : "포기 — 운영자가 풀 때까지 멈춤";
+        return WATCH_TASK.equals(task) ? "Finviz만 포기 — 풀 때까지 멈춤" : "포기 — 운영자가 풀 때까지 멈춤";
     }
 
     public static List<Incident> build(List<SourceState> states, Instant now) {

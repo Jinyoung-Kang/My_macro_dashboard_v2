@@ -100,7 +100,7 @@ class SourceIncidentsTest {
                 blocked("info_blog_klement", 2, ok, "klementoninvesting.substack.com HTTP 403(계층 browser) · 이어진 거부")), NOW);
 
         assertThat(incidents).extracting(SourceIncidents.Incident::kindLabel).containsExactly(
-                "Finviz만 포기 — 운영자가 풀 때까지 멈춤, 뉴스·공시는 계속", "포기 — 운영자가 풀 때까지 멈춤", "차단됨 — 그 출처만 잠시 멈춤");
+                "Finviz만 포기 — 풀 때까지 멈춤", "포기 — 운영자가 풀 때까지 멈춤", "차단됨 — 그 출처만 잠시 멈춤");
         assertThat(incidents).extracting(SourceIncidents.Incident::since).containsExactly(ok, ok, NOW.minus(Duration.ofMinutes(10)));
         assertThat(incidents).extracting(SourceIncidents.Incident::kind).containsOnly("blocked");
     }
