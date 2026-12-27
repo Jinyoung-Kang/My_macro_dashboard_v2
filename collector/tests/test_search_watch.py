@@ -34,7 +34,8 @@ import pytest
 import requests
 
 from app import catalog, tasks
-from app.fetch import ladder, policy, state
+from app.fetch import ladder, pacing, policy, state
+from app.fetch.reply import Reply
 from app.services import search, search_entities, search_filings, search_finviz
 from app.services import search_rules as rules
 from app.services import search_sources as sources
@@ -44,7 +45,7 @@ from app.tasks import search_watch as task
 from app.tasks.base import EmptyResult
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
-_real_bing, _real_google = sources.bing, sources.google
+_real_bing, _real_google, _real_fetch = sources.bing, sources.google, ladder.fetch
 # 보이는 이름은 한국어(짧아도 이름이면 검색어에 씀), 별칭에 영문 이름·티커·짧은 별칭(검색어에 넣지 않음).
 ENTITY = {"key": "us:SCHP", "kind": "company", "name": "합성칩",
           "aliases": ["SynthChip", "SynthChip Corporation", "합성칩", "SCHP", "SC"], "ids": {"ticker": "SCHP", "market": "us"}}
@@ -1069,3 +1070,113 @@ def test_Finviz가_닫혀_있으면_watch_예산도_요청도_쓰지_않고_건�
     assert world.finviz_urls == [] and "finviz.com" not in _budgets(store)
     assert "Finviz 건너뜀(finviz.com HTTP 403(계층 impersonate)" in detail and "바깥 요청 4건" in detail
     assert store.source_state(task.TASK_NAME)["status"] == "ok"
+
+
+# ------------------------------------------------------------------ Finviz를 포기했을 때(QA-1162)
+class Refusing:
+    """
+    두 계층 모두 403을 주는 Finviz — 계층(ladder)은 진짜이고 보내는 자리만 바꿉니다. 물러남·포기의 시계(state)는 손으로 돌립니다.
+
+    호스트 행을 손으로 넣지 않습니다 — 판정이 읽는 것은 계층이 실제로 남기는 행이어야 합니다.
+    """
+
+    def __init__(self, store, monkeypatch):
+        self.store = store
+        self.now = datetime.now(timezone.utc)
+        self.sent = 0
+        monkeypatch.setattr(ladder, "fetch", _real_fetch)
+        monkeypatch.setattr(state, "_utcnow", lambda: self.now)
+        monkeypatch.setattr(pacing, "_sleep", lambda seconds: None)
+        for tier in (policy.TIER_IMPERSONATE, policy.TIER_BROWSER):
+            monkeypatch.setitem(ladder._SENDERS, tier, (self.send, lambda: True))
+
+    def send(self, method, url, **kwargs):
+        self.sent += 1
+        return Reply(status=403, headers={"content-type": "text/html"}, body=b"<html>denied</html>", final_url=url)
+
+    def wake(self, *, later: timedelta = timedelta(days=2), due: bool = True) -> str:
+        """물러남이 끝난 뒤의 깨기 한 번 — ``due``가 거짓이면 때가 된 대상이 없습니다."""
+        self.now += later
+        search_finviz.reset()
+        flex.set_due(task.TASK_NAME, task.schedule_item("us:SCHP"), NOW + timedelta(hours=-1 if due else 3))
+        self.store.set_fetch_due_at(task.TASK_NAME, self.now - timedelta(minutes=1))
+        return task.task_search_watch()
+
+    def give_up(self) -> str:
+        for _ in range(policy.GIVE_UP_LEVEL - 1):
+            self.wake()
+            assert self.store.source_state(task.TASK_NAME)["status"] == "ok", "포기 전의 거부는 그 대상의 Finviz만 건너뜀"
+        detail = self.wake()
+        assert self.store.fetch_host("finviz.com")["given_up"] is True
+        return detail
+
+    def verdict(self) -> tuple[str, str]:
+        row = self.store.source_state(task.TASK_NAME)
+        return row["status"], row["reason"] or ""
+
+
+@pytest.fixture()
+def refusing(store, world, monkeypatch):
+    _watch(store, _user(store, "a@example.org"), ENTITY)
+    return Refusing(store, monkeypatch)
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1162")
+def test_Finviz를_포기하면_차단됨으로_남기고_다른_출처는_계속_받는다(store, refusing):
+    detail = refusing.give_up()
+    status, reason = refusing.verdict()
+    assert status == "blocked" and reason.startswith("finviz.com HTTP 403(") and state.GAVE_UP in reason
+    assert state.FIRST_REJECTION not in reason, "백엔드가 텔레그램을 미루지 않음"
+    assert detail.startswith("관심 대상 1/1곳 처리"), "성공한 실행 — '거부됨'이 아님(30일 거부 이력에 세지 않음)"
+    assert "SynthChip opens new fab" in _items(store), "다른 출처는 그대로"
+    assert state.due_at(task.TASK_NAME) - refusing.now <= timedelta(minutes=task.CADENCE.high_minutes), \
+        "태스크 전체를 한 주 뒤로 미루지 않음(뉴스·공시도 이 태스크가 받음)"
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1162")
+def test_포기한_동안에는_Finviz를_묻지_않은_깨기도_차단됨을_지우지_않는다(store, refusing):
+    """묻지 않은 깨기가 '정상'으로 지우면 끊김과 회복이 번갈아 갑니다 — 깨기 대부분은 때가 된 미국 종목이 없습니다."""
+    refusing.give_up()
+    sent = refusing.sent
+    assert "때가 된 관심 대상 없음" in refusing.wake(later=timedelta(minutes=30), due=False)
+    assert refusing.verdict()[0] == "blocked"
+    refusing.wake(later=timedelta(hours=5))
+    assert refusing.verdict()[0] == "blocked" and refusing.sent == sent, "포기한 동안에는 보내지 않음"
+    with store.connection() as conn:
+        conn.execute("DELETE FROM search_watches")
+    assert "관심 대상 없음" in refusing.wake(later=timedelta(minutes=30))
+    assert refusing.verdict()[0] == "blocked"
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1162")
+def test_운영자가_포기를_풀면_다음_깨기가_정상으로_돌린다(store, refusing):
+    refusing.give_up()
+    assert refusing.verdict()[0] == "blocked"
+    with store.connection() as conn:
+        conn.execute("DELETE FROM fetch_hosts WHERE host = 'finviz.com'")
+    refusing.wake(later=timedelta(minutes=30), due=False)
+    assert refusing.verdict() == ("ok", "")
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1162")
+def test_즉석_검색이_포기까지_간_것도_다음_깨기가_지우지_않는다(store, refusing):
+    for _ in range(policy.GIVE_UP_LEVEL):
+        refusing.now += timedelta(days=2)
+        search_finviz.reset()
+        assert search_finviz.request("SCHP").status == "pending" and search_finviz.wait_idle(5)
+    assert store.fetch_host("finviz.com")["given_up"] is True
+    assert refusing.verdict()[0] == "blocked", "즉석 검색이 당한 거부는 전부터 적음"
+    refusing.wake(later=timedelta(minutes=30), due=False)
+    status, reason = refusing.verdict()
+    assert status == "blocked" and state.GAVE_UP in reason, "'정상'으로 지우면 포기한 채로 회복 글이 감"
+
+
+@pytest.mark.xfail(strict=True, reason="QA-1162")
+def test_포기한_동안_다른_출처의_실패는_사유에_함께_적는다(store, world, refusing):
+    refusing.give_up()
+    world.google_results["en"] = sources.Fetched(error="news.google.com HTTP 503")
+    detail = refusing.wake()
+    status, reason = refusing.verdict()
+    assert status == "blocked", "'받지 못함'이 이기면 화면의 사건이 깜빡임(차단 > 받지 못함)"
+    assert reason.index(state.GAVE_UP) < reason.index("google_en news.google.com HTTP 503"), "사유는 300자에서 잘려 포기가 앞"
+    assert "일부 받지 못함(google_en news.google.com HTTP 503)" in detail
