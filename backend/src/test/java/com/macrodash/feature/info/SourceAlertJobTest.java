@@ -424,6 +424,47 @@ class SourceAlertJobTest {
         assertThat(sent.get(2)).contains("수집 포기 풀어 줘");
     }
 
+    /** 관심 대상 수집이 Finviz를 포기한 동안 깨기마다 남기는 사유(collector tests/test_search_watch.py가 같은 모양을 고정). */
+    private static final String FINVIZ_GAVE_UP = "finviz.com HTTP 403(계층 browser, 응답 서버 cloudflare) · 연속 5회 거부로 포기"
+            + "(운영자가 풀 때까지 다시 시도하지 않음) · 뉴스·공시는 계속 수집";
+
+    @Test
+    @DisplayName("QA-1162: 관심 대상 수집의 Finviz 포기는 한 통 — 글은 Finviz만 멈췄다고 하고, 풀리면 통과를 확인하는 방법을 적는다")
+    void watchGiveUpNamesFinviz() {
+        state("search_watch", "blocked", 1, FINVIZ_GAVE_UP);
+        assertThat(job().run()).isEqualTo(1);
+        state("search_watch", "blocked", 2, FINVIZ_GAVE_UP + " · 함께 받지 못함: google_en news.google.com HTTP 503");
+        assertThat(job().run()).as("다음 깨기의 같은 판정").isZero();
+        assertThat(sent.get(0)).contains("관심 대상 수집", "Finviz를 포기했습니다", "뉴스·공시는 계속 받습니다", "\"Finviz 수집 포기 풀어 줘\"")
+                .doesNotContain("이 출처를 포기", "할 일 없음");
+        assertThat(MarkdownV2Check.problems(sent.get(0))).as(sent.get(0)).isEmpty();
+
+        state("search_watch", "ok", 1, null);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(sent.get(1)).contains("수집 회복", "실제로 받는지는 정보 검색에서").doesNotContain("할 일 없음");
+        assertThat(MarkdownV2Check.problems(sent.get(1))).as(sent.get(1)).isEmpty();
+        assertThat(table).isEmpty();
+    }
+
+    @Test
+    @DisplayName("QA-1162: 즉석 검색이 당한 거부를 알린 뒤 포기하면 한 통 더 — 포기가 아닌 거부의 회복 글은 전과 같다")
+    void watchRejectionThenGiveUp() {
+        String rejected = "finviz.com HTTP 403(계층 browser) · 2026-11-11 19:40 KST까지 이 출처 호출을 멈춤";
+        state("search_watch", "blocked", 1, rejected);
+        assertThat(job().run()).isEqualTo(1);
+        state("search_watch", "blocked", 2, FINVIZ_GAVE_UP);
+        assertThat(job().run()).isEqualTo(1);
+        assertThat(job().run()).isZero();
+        assertThat(sent.get(1)).contains("Finviz를 포기했습니다");
+
+        table.clear();
+        state("search_watch", "blocked", 1, rejected);
+        job().run();
+        state("search_watch", "ok", 1, null);
+        job().run();
+        assertThat(sent.get(3)).contains("수집 회복", "할 일 없음").doesNotContain("포기");
+    }
+
     @Test
     @DisplayName("다른 태스크가 닫아 보내지 않은 실행도 닫힘의 단계대로 — 첫 거부면 미루고 포기면 바로")
     void unsentRunFollowsTheClosing() {

@@ -38,7 +38,7 @@ polite 그룹(비주기 — 운영 서버에서만) — 정보 검색의 관심 
   4. Finviz(단계 5 — 계약 §8-7, services/search_finviz): 미국 상장 회사(티커)면 종목 화면 한 쪽의 뉴스 표. 즉석 검색과 같은 잠금(finviz.com에
      동시에 두 건이 나가지 않음)·같은 30분 캐시(캐시가 있으면 요청·예산 없음)를 거치고, 예산은 finviz.com 100(용도 watch)·간격은 2와 같음 —
      계층(차단 통과 수집)의 같은 호스트 간격과 계층 예산 250도 그 위에 걸림. 거부(닫힘·포기)는 그 대상의 Finviz만 건너뜀(호스트 닫힘은 계층이
-     표 fetch_hosts에 기록 — 이미 닫혀 있으면 예산을 쓰기 전에 건너뜀, 다른 출처는 계속, 실행 기록에 'Finviz 건너뜀'). 태스크의 남은 시간이
+     표 fetch_hosts에 기록 — 이미 닫혀 있으면 예산을 쓰기 전에 건너뜀, 다른 출처는 계속, 실행 기록에 'Finviz 건너뜀', 포기는 아래 판정). 태스크의 남은 시간이
      계층 한 번 올림에 모자라면(search_finviz.WATCH_MIN_TIME_LEFT) 묻지 않음. 받지 못함·형식 바뀜·종목 화면이 아닌 곳으로 옮겨짐은 '받지 못함'.
   5. 넣기 전 규칙: 2년 자르기·중국어 제목·'.cn'·매체 제외(처음 값 + 사용자가 더한 search_media_excludes), 같은 글 가리기(출처 우선순위: 저장본 >
      Finviz > Bing > 구글 > SEC 회사별 목록 > EDGAR 전문 검색 > DART — 정보 검색과 같이 Finviz는 Yahoo 바로 뒤). 저장하는 글 id(:func:`stored_id`)는 원문 주소면 ``info_text.item_id``, 경유 주소(구글)면 그 기사 경로(``/rss/articles/<id>``,
@@ -65,6 +65,8 @@ polite 그룹(비주기 — 운영 서버에서만) — 정보 검색의 관심 
   - Finviz를 건너뛴 대상(거부·닫힘·직전 실패·즉석 검색의 요청을 기다리다 넘김·남은 시간·계층 예산)은 판정과 무관합니다 — 실행 기록에
     'Finviz 건너뜀'만. Finviz 즉석 검색이 새로 거부당하면 search_finviz가 이 태스크의 판정을 'blocked'로 남겨 끊김 알림에 걸리고, 이 태스크의
     다음 성공이 지웁니다(이미 닫혀 보내지 않은 즉석 검색은 다시 걸지 않음).
+  - finviz.com을 포기했으면(연속 거부 5회 — 운영자가 풀 때까지) 깨기마다 'blocked'입니다(QA-1162 — :func:`_work`). 다른 출처는 계속 받고, 그동안
+    그쪽의 '받지 못함'은 사유에만 적힙니다.
   - 설정이 없어 보내지 않은 공시 질의(SEC_USER_AGENT·DART_API_KEY)도 출처의 끊김이 아닙니다 — 실행 기록에 '설정이 없어 보내지 않음'만 적고
     판정은 보낸 요청으로 합니다(실행마다 같은 '받지 못함'이 쌓이지 않게 — DART 키가 있는지는 수집기 ``/status``의 ``keys``에도 보임).
   - 검색어·경로는 로그와 실행 기록에 남기지 않습니다(호스트·상태 코드만 — 단계 2의 사유 글).
@@ -80,6 +82,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 from .. import kst, store
+from ..fetch import state
 from ..services import info_text, search_filings, search_finviz
 from ..services import search_rules as rules
 from ..services import search_sources as sources
@@ -176,6 +179,27 @@ def task_search_watch() -> str:
 # 본문
 # ==============================================================================
 def _work() -> str | polite.Partial:
+    """
+    한 번 깨기(:func:`_collect_due`) — 끝에서 Finviz를 포기했는지 보고, 포기했으면 판정을 '차단됨'으로 바꿉니다(QA-1162).
+
+    포기는 이번에 Finviz를 물었는지가 아니라 호스트 표에서 읽습니다. 물은 깨기만 '차단됨'으로 적으면 때가 된 미국 종목이 없는 다음 깨기가 '정상'으로
+    지워 끊김과 회복 글이 번갈아 갑니다. 운영자가 호스트 행을 지우면 다음 깨기부터 원래 판정으로 돌아갑니다. 기한이 있는 닫힘은 스스로 풀리므로
+    판정을 바꾸지 않습니다.
+    """
+    result = _collect_due()
+    shut = state.closed(FINVIZ_HOST)
+    if shut is None or not shut.given_up:
+        return result
+    reason = f"{shut.message()} · 뉴스·공시는 계속 수집"
+    if not isinstance(result, polite.Partial):
+        return polite.Partial(result, reason, kind=polite.PARTIAL_BLOCKED)
+    if result.kind == polite.PARTIAL_FAILED:
+        reason += f" · 함께 받지 못함: {result.issue}"       # 이 판정에 가려지므로 사유에라도(표가 300자에서 자름 — 포기가 앞)
+    return polite.Partial(result.noted(), reason, kind=polite.PARTIAL_BLOCKED)
+
+
+def _collect_due() -> str | polite.Partial:
+    """때가 된 관심 대상을 처리합니다 → 실행 기록 한 줄(일부가 온전하지 않으면 Partial)."""
     now = _now()
     started = _clock()
     excludes = search_store.user_excludes()
@@ -238,11 +262,11 @@ def _work() -> str | polite.Partial:
 def _last_verdict_ok() -> bool:
     """이 태스크의 직전 판정이 '정상'(또는 아직 없음)인가. 읽지 못하면 False(덮어쓰지 않는 쪽)."""
     try:
-        state = store.source_state(TASK_NAME)
+        row = store.source_state(TASK_NAME)
     except Exception as exc:  # noqa: BLE001
         logger.info("관심 대상 수집: 직전 판정을 읽지 못함(%s)", type(exc).__name__)
         return False
-    return state is None or state.get("status") == "ok"
+    return row is None or row.get("status") == "ok"
 
 
 def _collect(target: dict, now: datetime, excludes: rules.Excludes, pace: dict) -> dict:

@@ -55,6 +55,12 @@ PARTIAL_FAILED = "failed"       # 일부를 받지 못함(404·5xx·빈 답 — 
 # 일부를 보내지 않음(하루 예산·태스크 시간) — 출처의 성공도 실패도 아니라 출처 상태에 남기지 않습니다(전부 보내지 못한 실행과 같은 기준).
 # 'ok'로 적으면 이어지던 '받지 못함' 셈이 1로 돌아가고 마지막 성공 시각이 갱신돼 끊김 알림이 한 바퀴 늦어집니다(QA-391).
 PARTIAL_UNSENT = "unsent"
+# 여러 출처를 받는 태스크가 그 가운데 하나를 포기함(운영자가 풀 때까지 그 출처만 빠짐 — tasks/search_watch의 Finviz, QA-1162). 실행은 성공이고 다른
+# 출처는 계속 받습니다. FetchRejected로 올리면 태스크 전체가 한 주 뒤로 밀리고 실행 기록에 '거부됨'이 남습니다.
+PARTIAL_BLOCKED = "blocked"
+
+PARTIAL_LABELS = {PARTIAL_FORMAT: "일부 형식 다름", PARTIAL_FAILED: "일부 받지 못함", PARTIAL_UNSENT: "일부 보내지 않음",
+                  PARTIAL_BLOCKED: "일부 포기"}
 
 
 @dataclass(frozen=True)
@@ -64,7 +70,7 @@ class Partial:
 
     여러 부분을 한 번에 받는 출처(네이버 6건·KRX 20건)에서 한 부분만 형식이 바뀌거나(``PARTIAL_FORMAT``) 받지 못해도(``PARTIAL_FAILED`` —
     QA-391) 알 수 있게. 받은 부분은 저장하고, 마지막 성공 시각은 전부 받은 실행에서만 갱신됩니다(같은 판정이 이어지면 백엔드가 알림).
-    예산·시간이 모자라 일부를 보내지 않았을 뿐이면 ``PARTIAL_UNSENT`` — 출처 상태를 건드리지 않습니다.
+    예산·시간이 모자라 일부를 보내지 않았을 뿐이면 ``PARTIAL_UNSENT`` — 출처 상태를 건드리지 않습니다. 한 출처를 포기했으면 ``PARTIAL_BLOCKED``.
     """
 
     detail: str
@@ -72,8 +78,12 @@ class Partial:
     kind: str = PARTIAL_FORMAT
 
     def __post_init__(self) -> None:
-        if self.kind not in (PARTIAL_FORMAT, PARTIAL_FAILED, PARTIAL_UNSENT):
+        if self.kind not in PARTIAL_LABELS:
             raise ValueError(f"모르는 Partial 종류: {self.kind}")
+
+    def noted(self) -> str:
+        """실행 기록에 남길 한 줄 — ``detail`` 뒤에 종류와 사유."""
+        return f"{self.detail} · {PARTIAL_LABELS[self.kind]}({self.issue[:160]})"
 
 
 class ShapeChanged(EmptyResult):
@@ -195,10 +205,8 @@ def scheduled(name: str, cadence: CadenceLike, work: Callable[[], "str | Partial
         raise
     when = _reschedule(name, cadence)
     if isinstance(detail, Partial):
-        if detail.kind == PARTIAL_UNSENT:       # 보내지 않았을 뿐 — 출처 상태는 그대로(위 FetchSkipped 가지와 같음)
-            return f"{detail.detail} · 일부 보내지 않음({detail.issue[:160]}) · 다음 {kst.stamp(when)}"
-        _note(name, cadence, detail.kind, detail.issue)
-        label = "일부 형식 다름" if detail.kind == PARTIAL_FORMAT else "일부 받지 못함"
-        return f"{detail.detail} · {label}({detail.issue[:160]}) · 다음 {kst.stamp(when)}"
+        if detail.kind != PARTIAL_UNSENT:       # 보내지 않았을 뿐이면 출처 상태는 그대로(위 FetchSkipped 가지와 같음)
+            _note(name, cadence, detail.kind, detail.issue)
+        return f"{detail.noted()} · 다음 {kst.stamp(when)}"
     _note(name, cadence, "ok", None)
     return f"{detail} · 다음 {kst.stamp(when)}"

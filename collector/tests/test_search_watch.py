@@ -21,7 +21,8 @@ tests/test_search_watch.py
      DART 고유번호가 있으면 첫 쪽(opendart.fss.or.kr 600) — 넣는 줄은 kind 'filing', id는 접수번호·DART 주소. 탭마다 맞는 종류만 읽고(뉴스 탭은
      뉴스·헤드라인·속보, 공시 탭은 공시), 날짜만 아는 공시 줄은 timeBasis 'date'로 되살림.
   9. 단계 5(계약 §8-7): 미국 상장 회사면 Finviz 종목 화면 한 쪽(즉석 검색과 같은 잠금·같은 30분 캐시 — 캐시가 있으면 요청 없음), 예산
-     finviz.com 100(용도 watch). 거부는 그 대상의 Finviz만 건너뛰고(판정은 다른 출처로), 받지 못함·형식 바뀜은 '받지 못함'.
+     finviz.com 100(용도 watch). 거부는 그 대상의 Finviz만 건너뛰고(판정은 다른 출처로), 받지 못함·형식 바뀜은 '받지 못함'. 거부가 쌓여 finviz.com을
+     포기하면 풀릴 때까지 깨기마다 '차단됨'(QA-1162) — 다른 출처는 계속.
 
 외부 네트워크를 쓰지 않습니다 — 구글·Bing 함수와 Finviz의 계층(ladder.fetch)을 합성 결과로 바꿔 끼웁니다. PostgreSQL이 필요합니다.
 """
@@ -1065,7 +1066,8 @@ def test_Finviz_watch_예산이_없으면_보내지_않는다(store, world):
 def test_Finviz가_닫혀_있으면_watch_예산도_요청도_쓰지_않고_건너뛴다(store, world):
     """호스트가 닫힌 동안(계층의 표 fetch_hosts)은 예산을 쓰기 전에 건너뜀 — 대상마다 예산 한 건씩 버리지 않음(단계 5 검토)."""
     _watch(store, _user(store, "a@example.org"), ENTITY)
-    store.save_fetch_host("finviz.com", fail_level=5, given_up=True, blocked_reason="HTTP 403(계층 impersonate)")
+    store.save_fetch_host("finviz.com", fail_level=1, blocked_until=datetime.now(timezone.utc) + timedelta(minutes=40),
+                          blocked_reason="HTTP 403(계층 impersonate)")
     detail = task.task_search_watch()
     assert world.finviz_urls == [] and "finviz.com" not in _budgets(store)
     assert "Finviz 건너뜀(finviz.com HTTP 403(계층 impersonate)" in detail and "바깥 요청 4건" in detail
@@ -1121,11 +1123,11 @@ def refusing(store, world, monkeypatch):
     return Refusing(store, monkeypatch)
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1162")
 def test_Finviz를_포기하면_차단됨으로_남기고_다른_출처는_계속_받는다(store, refusing):
     detail = refusing.give_up()
     status, reason = refusing.verdict()
     assert status == "blocked" and reason.startswith("finviz.com HTTP 403(") and state.GAVE_UP in reason
+    assert reason.endswith(" · 뉴스·공시는 계속 수집"), "태스크 전체가 멈춘 것으로 읽히지 않게"
     assert state.FIRST_REJECTION not in reason, "백엔드가 텔레그램을 미루지 않음"
     assert detail.startswith("관심 대상 1/1곳 처리"), "성공한 실행 — '거부됨'이 아님(30일 거부 이력에 세지 않음)"
     assert "SynthChip opens new fab" in _items(store), "다른 출처는 그대로"
@@ -1133,7 +1135,6 @@ def test_Finviz를_포기하면_차단됨으로_남기고_다른_출처는_계�
         "태스크 전체를 한 주 뒤로 미루지 않음(뉴스·공시도 이 태스크가 받음)"
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1162")
 def test_포기한_동안에는_Finviz를_묻지_않은_깨기도_차단됨을_지우지_않는다(store, refusing):
     """묻지 않은 깨기가 '정상'으로 지우면 끊김과 회복이 번갈아 갑니다 — 깨기 대부분은 때가 된 미국 종목이 없습니다."""
     refusing.give_up()
@@ -1148,7 +1149,6 @@ def test_포기한_동안에는_Finviz를_묻지_않은_깨기도_차단됨을_�
     assert refusing.verdict()[0] == "blocked"
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1162")
 def test_운영자가_포기를_풀면_다음_깨기가_정상으로_돌린다(store, refusing):
     refusing.give_up()
     assert refusing.verdict()[0] == "blocked"
@@ -1158,7 +1158,6 @@ def test_운영자가_포기를_풀면_다음_깨기가_정상으로_돌린다(s
     assert refusing.verdict() == ("ok", "")
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1162")
 def test_즉석_검색이_포기까지_간_것도_다음_깨기가_지우지_않는다(store, refusing):
     for _ in range(policy.GIVE_UP_LEVEL):
         refusing.now += timedelta(days=2)
@@ -1171,7 +1170,6 @@ def test_즉석_검색이_포기까지_간_것도_다음_깨기가_지우지_않
     assert status == "blocked" and state.GAVE_UP in reason, "'정상'으로 지우면 포기한 채로 회복 글이 감"
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1162")
 def test_포기한_동안_다른_출처의_실패는_사유에_함께_적는다(store, world, refusing):
     refusing.give_up()
     world.google_results["en"] = sources.Fetched(error="news.google.com HTTP 503")
