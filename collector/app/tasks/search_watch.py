@@ -172,7 +172,7 @@ def watch_entity(target: dict) -> dict:
 
 def task_search_watch() -> str:
     """관심 대상 정기 수집 — 운영 서버에서만(polite), 한 번에 때가 된 대상 6개까지."""
-    return polite.scheduled(TASK_NAME, CADENCE, _work)
+    return polite.scheduled(TASK_NAME, CADENCE, _work, given_up=_finviz_given_up)
 
 
 # ==============================================================================
@@ -183,19 +183,24 @@ def _work() -> str | polite.Partial:
     한 번 깨기(:func:`_collect_due`) — 끝에서 Finviz를 포기했는지 보고, 포기했으면 판정을 '차단됨'으로 바꿉니다(QA-1162).
 
     포기는 이번에 Finviz를 물었는지가 아니라 호스트 표에서 읽습니다. 물은 깨기만 '차단됨'으로 적으면 때가 된 미국 종목이 없는 다음 깨기가 '정상'으로
-    지워 끊김과 회복 글이 번갈아 갑니다. 운영자가 호스트 행을 지우면 다음 깨기부터 원래 판정으로 돌아갑니다. 기한이 있는 닫힘은 스스로 풀리므로
-    판정을 바꾸지 않습니다.
+    지워 끊김과 회복 글이 번갈아 갑니다. 운영자가 호스트 행을 지우면 다음 깨기부터 원래 판정으로 돌아갑니다(예산·시간으로 보내지 못한 깨기는
+    판정을 건드리지 않으므로 그다음). 기한이 있는 닫힘은 스스로 풀리므로 판정을 바꾸지 않습니다.
     """
     result = _collect_due()
-    shut = state.closed(FINVIZ_HOST)
-    if shut is None or not shut.given_up:
+    reason = _finviz_given_up()
+    if reason is None:
         return result
-    reason = f"{shut.message()} · 뉴스·공시는 계속 수집"
     if not isinstance(result, polite.Partial):
         return polite.Partial(result, reason, kind=polite.PARTIAL_BLOCKED)
     if result.kind == polite.PARTIAL_FAILED:
         reason += f" · 함께 받지 못함: {result.issue}"       # 이 판정에 가려지므로 사유에라도(표가 300자에서 자름 — 포기가 앞)
     return polite.Partial(result.noted(), reason, kind=polite.PARTIAL_BLOCKED)
+
+
+def _finviz_given_up() -> str | None:
+    """Finviz를 포기했으면 출처 상태에 남길 사유, 아니면 None."""
+    shut = state.closed(FINVIZ_HOST)
+    return f"{shut.message()} · 뉴스·공시는 계속 수집" if shut is not None and shut.given_up else None
 
 
 def _collect_due() -> str | polite.Partial:

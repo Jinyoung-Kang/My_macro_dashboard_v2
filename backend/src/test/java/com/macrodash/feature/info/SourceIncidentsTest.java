@@ -84,4 +84,24 @@ class SourceIncidentsTest {
         assertThat(SourceIncidents.build(List.of(state("info_blog_wolfstreet", "blocked", 1, NOW.minus(Duration.ofHours(2)))), NOW))
                 .extracting(SourceIncidents.Incident::key).containsExactly("info_blog_wolfstreet|blocked");
     }
+
+    // ------------------------------------------------------------------ QA-1162
+    private static SourceState blocked(String task, int streak, Instant lastOk, String reason) {
+        return new SourceState(task, "blocked", streak, reason, lastOk, NOW.minus(Duration.ofMinutes(10)), 1440, NOW.minus(Duration.ofDays(9)));
+    }
+
+    @Test
+    @DisplayName("QA-1162: 포기는 '잠시 멈춤'이 아니다 — 관심 대상 수집이면 Finviz만 멈췄다고 적고, 끊긴 시각은 다시 적힌 실행이 아니라 마지막 성공")
+    void gaveUp() {
+        Instant ok = NOW.minus(Duration.ofDays(3));
+        List<SourceIncidents.Incident> incidents = SourceIncidents.build(List.of(
+                blocked("search_watch", 144, ok, "finviz.com HTTP 403(계층 browser) · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음)"),
+                blocked("info_blog_wolfstreet", 5, ok, "wolfstreet.com HTTP 403(계층 browser) · 연속 5회 거부로 포기(운영자가 풀 때까지 다시 시도하지 않음)"),
+                blocked("info_blog_klement", 2, ok, "klementoninvesting.substack.com HTTP 403(계층 browser) · 이어진 거부")), NOW);
+
+        assertThat(incidents).extracting(SourceIncidents.Incident::kindLabel).containsExactly(
+                "Finviz만 포기 — 운영자가 풀 때까지 멈춤, 뉴스·공시는 계속", "포기 — 운영자가 풀 때까지 멈춤", "차단됨 — 그 출처만 잠시 멈춤");
+        assertThat(incidents).extracting(SourceIncidents.Incident::since).containsExactly(ok, ok, NOW.minus(Duration.ofMinutes(10)));
+        assertThat(incidents).extracting(SourceIncidents.Incident::kind).containsOnly("blocked");
+    }
 }

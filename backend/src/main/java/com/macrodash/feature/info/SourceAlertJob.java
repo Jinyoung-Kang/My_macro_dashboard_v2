@@ -49,14 +49,10 @@ import java.util.stream.Collectors;
 @Service
 public class SourceAlertJob {
 
-    /** 수집기가 포기로 닫을 때 사유 줄에 적는 글(collector/app/fetch/state.py Closed.message — 시험이 그 파일과 대조합니다). */
-    static final String GIVE_UP_MARK = "포기";
     /** 사람이 보아야 하는 닫힘의 사유 글 — 사람 확인(collector/app/fetch/ladder.py judge), KRX 로그인 거절(tasks/info.py). 시험이 그 파일들과 대조합니다. */
     static final String HUMAN_CHECK_MARK = "사람 확인 요구";
     static final String LOGIN_MARK = "로그인 거절";
     static final List<String> PERSON_MARKS = List.of(HUMAN_CHECK_MARK, LOGIN_MARK);
-    /** 여러 출처를 함께 받는 태스크 — '포기'는 그 가운데 Finviz 하나이고 뉴스·공시는 계속 받습니다(QA-1162, collector tasks/search_watch). */
-    static final String WATCH_TASK = "search_watch";
     /** {@link #severity}의 가장 높은 단계. */
     private static final int GAVE_UP = 2;
 
@@ -211,7 +207,7 @@ public class SourceAlertJob {
         if (!"blocked".equals(kind) || reason == null) {
             return 0;
         }
-        return reason.contains(GIVE_UP_MARK) ? GAVE_UP : PERSON_MARKS.stream().anyMatch(reason::contains) ? 1 : 0;
+        return reason.contains(SourceIncidents.GIVE_UP_MARK) ? GAVE_UP : PERSON_MARKS.stream().anyMatch(reason::contains) ? 1 : 0;
     }
 
     /** 풀린 사건을 알리고 닫습니다. @return 보냈으면 1 */
@@ -264,8 +260,8 @@ public class SourceAlertJob {
         }
         boolean aged = SourceIncidents.AGED.equals(incident.kind());
         String next = switch (incident.kind()) {
-            case "blocked" -> says(incident, GIVE_UP_MARK)
-                    ? WATCH_TASK.equals(incident.task())
+            case "blocked" -> says(incident, SourceIncidents.GIVE_UP_MARK)
+                    ? SourceIncidents.WATCH_TASK.equals(incident.task())
                     ? "서버 IP가 계속 막혀 Finviz를 포기했습니다 — 운영자가 풀 때까지 다시 시도하지 않습니다. 뉴스·공시는 계속 받습니다."
                     : "서버 IP가 계속 막혀 이 출처를 포기했습니다 — 운영자가 풀 때까지 다시 시도하지 않습니다."
                     : says(incident, LOGIN_MARK)
@@ -306,8 +302,8 @@ public class SourceAlertJob {
     static String action(SourceIncidents.Incident incident, int rejections) {
         String label = incident.label();
         return switch (incident.kind()) {
-            case "blocked" -> says(incident, GIVE_UP_MARK)
-                    ? "Claude Code에 \"" + (WATCH_TASK.equals(incident.task()) ? "Finviz" : label) + " 수집 포기 풀어 줘\"라고 하면 됩니다(절차: docs/DATA_SOURCES.md '닫힘·포기를 푸는 방법'). 막힌 원인이 그대로면 다시 막힐 수 있습니다."
+            case "blocked" -> says(incident, SourceIncidents.GIVE_UP_MARK)
+                    ? "Claude Code에 \"" + (SourceIncidents.WATCH_TASK.equals(incident.task()) ? "Finviz" : label) + " 수집 포기 풀어 줘\"라고 하면 됩니다(절차: docs/DATA_SOURCES.md '닫힘·포기를 푸는 방법'). 막힌 원인이 그대로면 다시 막힐 수 있습니다."
                     : says(incident, LOGIN_MARK)
                     ? "사유에 적힌 것을 고칩니다(비밀번호 변경이면 출처에서 바꾼 뒤 서버 .env). 적힌 것이 없으면 Claude Code에 \"" + label + " 수집 차단 확인해 줘\"."
                     : says(incident, HUMAN_CHECK_MARK)
@@ -325,9 +321,9 @@ public class SourceAlertJob {
     /** 회복 알림 글. */
     static String upText(SourceAlertStore.Open gone, Instant now) {
         // 관심 대상 수집은 Finviz를 묻지 않은 깨기에도 정상으로 돌아옵니다 — 포기를 풀었다는 뜻이지 Finviz가 통과했다는 뜻이 아닙니다.
-        boolean unproven = WATCH_TASK.equals(gone.task()) && severity(gone.kind(), gone.reason()) == GAVE_UP;
+        boolean unproven = SourceIncidents.WATCH_TASK.equals(gone.task()) && severity(gone.kind(), gone.reason()) == GAVE_UP;
         return PaperTelegram.message(PaperTelegram.title("수집 회복", InfoSources.label(gone.task())),
-                PaperTelegram.field("끊겼던 종류", SourceIncidents.kindLabel(gone.kind())) + "\n"
+                PaperTelegram.field("끊겼던 종류", SourceIncidents.kindLabel(gone.task(), gone.kind(), gone.reason())) + "\n"
                         + PaperTelegram.field("기간", Kst.stamp(gone.openedAt()) + " ~ " + Kst.stamp(now)),
                 PaperTelegram.section("할 일", PaperTelegram.sentences(unproven
                         ? "포기를 풀어 Finviz를 다시 묻습니다. 실제로 받는지는 정보 검색에서 미국 종목의 뉴스를 열면 보입니다."

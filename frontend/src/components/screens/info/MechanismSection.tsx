@@ -108,7 +108,7 @@ function PoliteCard({ c, alerts }: { c: Collector; alerts: MechanismResponse["al
         <Row label="막히면 물러남">{backoff || EMPTY}</Row>
         <Row label="사람 확인 화면에 걸리면">{minutesRange(c.humanCheckMinutes[0], c.humanCheckMinutes[1])} 쉼(체크박스만 누르고, 넘어가지 못하면 물러남)</Row>
         <Row label="포기">
-          물러남 {formatNumber(c.giveUpLevel, 0)}단계를 넘으면 그 호스트를 멈추고 {formatNumber(c.giveUpRecheckDays, 0)}일마다 한 번만 다시 봄
+          물러남 {formatNumber(c.giveUpLevel, 0)}단계에 이르면 그 호스트를 멈추고 운영자가 풀 때까지 다시 묻지 않음({formatNumber(c.giveUpRecheckDays, 0)}일마다 실행 기록만 남김)
         </Row>
         <Row label="오래됨 표시">정한 간격의 {formatNumber(c.staleFactor, 0)}배가 지나도 새로 받지 못하면</Row>
         <Row label="끊김 알림(텔레그램 + 화면 띠)">
@@ -152,7 +152,7 @@ function HostsCard({ c, data }: { c: Collector; data: MechanismResponse }) {
             cell: (row) => {
               const s = row.state;
               if (!s) return <StatusText tone="neutral">기록 없음</StatusText>;
-              if (s.givenUp) return <StatusText tone="danger">포기 — 가끔 다시 봄</StatusText>;
+              if (s.givenUp) return <StatusText tone="danger">포기 — 운영자가 풀 때까지 멈춤</StatusText>;
               if (s.blockedUntil) return <StatusText tone="warn">{`쉬는 중 ~${s.blockedUntil}`}</StatusText>;
               return <StatusText tone="ok">{s.failLevel > 0 ? `열림(물러남 ${s.failLevel}단계 기억)` : "열림"}</StatusText>;
             },

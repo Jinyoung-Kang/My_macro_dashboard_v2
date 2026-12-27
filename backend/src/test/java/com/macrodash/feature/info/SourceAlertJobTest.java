@@ -157,8 +157,8 @@ class SourceAlertJobTest {
 
         job().run();
 
-        assertThat(sent.get(0)).contains("TradingView 경제 캘린더", "포기했습니다", "*할 일*", "TradingView 경제 캘린더 수집 포기 풀어 줘")
-                .doesNotContain("할 일 없음");
+        assertThat(sent.get(0)).contains("TradingView 경제 캘린더", "이 출처를 포기했습니다", "*할 일*", "TradingView 경제 캘린더 수집 포기 풀어 줘")
+                .doesNotContain("할 일 없음", "잠시 멈춤", "Finviz");
     }
 
     // ------------------------------------------------------------------ QA-404
@@ -260,7 +260,7 @@ class SourceAlertJobTest {
     void giveUpMarkMatchesCollector() throws IOException {
         Path state = Path.of("../collector/app/fetch/state.py");
         assumeTrue(Files.exists(state), "collector/app/fetch/state.py를 찾을 수 없습니다");
-        assertThat(Files.readString(state)).contains("회 거부로 " + SourceAlertJob.GIVE_UP_MARK);
+        assertThat(Files.readString(state)).contains("회 거부로 " + SourceIncidents.GIVE_UP_MARK);
     }
 
     @Test
@@ -378,7 +378,7 @@ class SourceAlertJobTest {
 
         state(BLOG, "ok", 1, null);
         assertThat(job().run()).isEqualTo(1);
-        assertThat(sent.get(3)).contains("수집 회복");
+        assertThat(sent.get(3)).contains("수집 회복", "할 일 없음").doesNotContain("Finviz", "잠시 멈춤");
         assertThat(table).isEmpty();
     }
 
@@ -436,7 +436,7 @@ class SourceAlertJobTest {
         state("search_watch", "blocked", 2, FINVIZ_GAVE_UP + " · 함께 받지 못함: google_en news.google.com HTTP 503");
         assertThat(job().run()).as("다음 깨기의 같은 판정").isZero();
         assertThat(sent.get(0)).contains("관심 대상 수집", "Finviz를 포기했습니다", "뉴스·공시는 계속 받습니다", "\"Finviz 수집 포기 풀어 줘\"")
-                .doesNotContain("이 출처를 포기", "할 일 없음");
+                .doesNotContain("이 출처를 포기", "할 일 없음", "잠시 멈춤");
         assertThat(MarkdownV2Check.problems(sent.get(0))).as(sent.get(0)).isEmpty();
 
         state("search_watch", "ok", 1, null);
@@ -463,6 +463,12 @@ class SourceAlertJobTest {
         state("search_watch", "ok", 1, null);
         job().run();
         assertThat(sent.get(3)).contains("수집 회복", "할 일 없음").doesNotContain("포기");
+
+        state("search_watch", "blocked", 1, "finviz.com 사람 확인 요구(계층 browser) · 2026-11-12 09:00 KST까지 이 출처 호출을 멈춤");
+        job().run();
+        state("search_watch", "ok", 1, null);
+        job().run();
+        assertThat(sent.get(5)).as("사람 확인은 스스로 풀림").contains("수집 회복", "할 일 없음").doesNotContain("포기");
     }
 
     @Test

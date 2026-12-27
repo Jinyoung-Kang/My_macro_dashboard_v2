@@ -116,6 +116,10 @@ describe("출처 표의 상태 글", () => {
     expect(catalogStatusText({ ...row, streak: 1 })).toBe("받지 못함");
     expect(catalogStatusText({ ...row, politeStatus: "ok", streak: 5 })).toBe("정상");
     expect(catalogStatusText({ ...row, politeStatus: null, lastStatus: null, streak: null })).toBe("기록 없음");
+    // 포기한 채로도 실행마다 판정을 다시 적어 횟수가 커집니다 — 거부 횟수로 읽히지 않게 꼬리를 붙이지 않습니다(QA-1162).
+    const gaveUp = { ...row, politeStatus: "blocked", streak: 144, incident: { ...incident("a", "A"), kindLabel: "포기 — 운영자가 풀 때까지 멈춤" } };
+    expect(catalogStatusText(gaveUp)).toBe("포기 — 운영자가 풀 때까지 멈춤");
+    expect(catalogStatusText({ ...gaveUp, incident: incident("a", "A") })).toBe("차단됨 — 그 출처만 잠시 멈춤 (연속 144회)");
   });
 });
 

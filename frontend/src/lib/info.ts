@@ -275,10 +275,11 @@ export function catalogStatus(source: Pick<CatalogSource, "access" | "incident" 
 
 /**
  * 출처 표·검사 칸의 상태 글 — 상태 글({@link catalogStatus})에, 차단 통과 수집 출처가 정상이 아닌 판정을 두 번 넘게 이어 받았으면 '(연속 n회)'.
- * 예전 출처 카드가 상태 줄에 붙이던 꼬리와 같은 조건입니다.
+ * 예전 출처 카드가 상태 줄에 붙이던 꼬리와 같은 조건입니다. 포기한 출처에는 붙이지 않습니다 — 판정을 다시 적은 횟수라, 사유의 '연속 5회 거부' 옆에서 거부 횟수로 읽힙니다.
  */
 export function catalogStatusText(source: Pick<CatalogSource, "access" | "incident" | "politeStatus" | "lastStatus" | "streak">): string {
-  const streak = source.streak && source.streak > 1 && source.politeStatus !== "ok" ? ` (연속 ${source.streak}회)` : "";
+  const gaveUp = source.incident?.kindLabel.includes("포기") ?? false;
+  const streak = source.streak && source.streak > 1 && source.politeStatus !== "ok" && !gaveUp ? ` (연속 ${source.streak}회)` : "";
   return `${catalogStatus(source)}${streak}`;
 }
 

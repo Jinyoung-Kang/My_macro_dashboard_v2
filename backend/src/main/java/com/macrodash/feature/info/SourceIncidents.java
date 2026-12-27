@@ -33,6 +33,12 @@ public final class SourceIncidents {
     /** 처음 거부당했을 때 수집기가 사유에 붙이는 글(collector/app/fetch/state.py FIRST_REJECTION — 시험이 그 파일과 대조합니다). */
     static final String FIRST_REJECTION_MARK = "첫 거부";
 
+    /** 연속 거부로 포기한 출처의 사유에 드는 글(collector/app/fetch/state.py GAVE_UP — 시험이 그 파일과 대조합니다). */
+    static final String GIVE_UP_MARK = "포기";
+
+    /** 뉴스·공시·Finviz를 함께 받는 태스크 — 막혀 포기하는 것은 그 가운데 Finviz뿐입니다(QA-1162). */
+    static final String WATCH_TASK = "search_watch";
+
     private SourceIncidents() {
     }
 
@@ -73,6 +79,19 @@ public final class SourceIncidents {
         };
     }
 
+    /** 운영자가 풀 때까지 멈춘 차단인가 — 물러남·사람 확인과 달리 기다려도 풀리지 않습니다. */
+    static boolean gaveUp(String kind, String reason) {
+        return "blocked".equals(kind) && reason != null && reason.contains(GIVE_UP_MARK);
+    }
+
+    /** 사건의 종류 글 — 포기는 '잠시 멈춤'이 아니고, 관심 대상 수집이면 멈춘 것은 Finviz뿐이라고 적습니다. 화면의 안내에는 사유가 없어 이 글이 전부입니다. */
+    static String kindLabel(String task, String kind, String reason) {
+        if (!gaveUp(kind, reason)) {
+            return kindLabel(kind);
+        }
+        return WATCH_TASK.equals(task) ? "Finviz만 포기 — 운영자가 풀 때까지 멈춤, 뉴스·공시는 계속" : "포기 — 운영자가 풀 때까지 멈춤";
+    }
+
     public static List<Incident> build(List<SourceState> states, Instant now) {
         List<Incident> out = new ArrayList<>();
         for (SourceState state : states) {
@@ -81,6 +100,9 @@ public final class SourceIncidents {
             Instant since = state.lastRunAt();
             if ("blocked".equals(state.status())) {
                 kind = "blocked";
+                if (gaveUp(kind, reason)) {
+                    since = staleBase(state);       // 포기한 채로도 실행마다 다시 적혀, 마지막 실행은 끊긴 시각이 아닙니다
+                }
             } else if ("format".equals(state.status()) && state.streak() >= FORMAT_STREAK) {
                 kind = "format";
             } else if ("failed".equals(state.status()) && state.streak() >= FAILED_STREAK) {
@@ -94,7 +116,7 @@ public final class SourceIncidents {
             }
             if (kind != null) {
                 out.add(new Incident(state.task() + "|" + kind, state.task(), InfoSources.label(state.task()), kind,
-                        kindLabel(kind), reason, since,
+                        kindLabel(state.task(), kind, reason), reason, since,
                         state.lastOkAt() == null ? EPISODE_NEVER : state.lastOkAt().toString()));
             }
         }

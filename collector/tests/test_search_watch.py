@@ -1130,6 +1130,7 @@ def test_Finviz를_포기하면_차단됨으로_남기고_다른_출처는_계�
     assert reason.endswith(" · 뉴스·공시는 계속 수집"), "태스크 전체가 멈춘 것으로 읽히지 않게"
     assert state.FIRST_REJECTION not in reason, "백엔드가 텔레그램을 미루지 않음"
     assert detail.startswith("관심 대상 1/1곳 처리"), "성공한 실행 — '거부됨'이 아님(30일 거부 이력에 세지 않음)"
+    assert "일부 포기(finviz.com HTTP 403(" in detail, "수집 차단 점검표가 실행 기록에서 찾으라고 하는 글"
     assert "SynthChip opens new fab" in _items(store), "다른 출처는 그대로"
     assert state.due_at(task.TASK_NAME) - refusing.now <= timedelta(minutes=task.CADENCE.high_minutes), \
         "태스크 전체를 한 주 뒤로 미루지 않음(뉴스·공시도 이 태스크가 받음)"
@@ -1178,3 +1179,38 @@ def test_포기한_동안_다른_출처의_실패는_사유에_함께_적는다(
     assert status == "blocked", "'받지 못함'이 이기면 화면의 사건이 깜빡임(차단 > 받지 못함)"
     assert reason.index(state.GAVE_UP) < reason.index("google_en news.google.com HTTP 503"), "사유는 300자에서 잘려 포기가 앞"
     assert "일부 받지 못함(google_en news.google.com HTTP 503)" in detail
+
+
+@pytest.mark.parametrize("broken, due", [("take_search_budget", True), ("fetch_host", False)])       # 본문에서, 끝에서 포기를 읽다가
+def test_포기한_동안_깨기가_예외로_끝나도_차단됨이_남는다(store, monkeypatch, refusing, broken, due):
+    """포기한 동안에는 마지막 성공이 멈춰 있어, '받지 못함' 한 번이 '오래 못 받음' 한 통과 두 번째 포기 알림을 부릅니다."""
+    refusing.give_up()
+    real, failures = getattr(store, broken), []
+
+    def once(*args, **kwargs):
+        if not failures:
+            failures.append(1)
+            raise TimeoutError("couldn't get a connection after 5.00 sec")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(store, broken, once)
+    with pytest.raises(TimeoutError):       # 실행 기록에는 실패로 남아야 합니다
+        refusing.wake(later=timedelta(hours=5), due=due)
+    status, reason = refusing.verdict()
+    assert status == "blocked" and state.GAVE_UP in reason and "이번 실행은 실패: " in reason
+
+
+def test_포기가_아니면_예외로_끝난_깨기는_받지_못함(store, monkeypatch, refusing):
+    """운영자가 풀었는데도 포기로 남으면, 뉴스·공시까지 멈춘 것을 아무도 모릅니다."""
+    refusing.give_up()
+    with store.connection() as conn:
+        conn.execute("DELETE FROM fetch_hosts WHERE host = 'finviz.com'")
+
+    def broken(*args, **kwargs):
+        raise TimeoutError("couldn't get a connection after 5.00 sec")
+
+    monkeypatch.setattr(store, "search_watch_targets", broken)
+    with pytest.raises(TimeoutError):
+        refusing.wake(later=timedelta(minutes=30))
+    status, reason = refusing.verdict()
+    assert status == "failed" and "포기" not in reason
