@@ -1200,6 +1200,35 @@ def test_포기한_동안_깨기가_예외로_끝나도_차단됨이_남는다(s
     assert status == "blocked" and state.GAVE_UP in reason and "이번 실행은 실패: " in reason
 
 
+def test_포기한_동안에도_깨기가_잇달아_예외로_끝나면_두_번째부터_받지_못함(store, monkeypatch, refusing):
+    """횟수를 묶지 않으면 뉴스·공시까지 멈췄는데도 'Finviz만 포기, 뉴스·공시는 계속'으로 남아 아무도 모릅니다."""
+    refusing.give_up()
+    real, broken = store.search_watch_targets, []
+
+    def targets(*args, **kwargs):
+        if broken:
+            raise TimeoutError("couldn't get a connection after 5.00 sec")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(store, "search_watch_targets", targets)
+
+    def wake(*, fails: bool) -> tuple[str, int]:
+        broken[:] = [1] if fails else []
+        if fails:
+            with pytest.raises(TimeoutError):
+                refusing.wake(later=timedelta(minutes=30))
+        else:
+            refusing.wake(later=timedelta(minutes=30))
+        row = store.source_state(task.TASK_NAME)
+        return row["status"], row["streak"]
+
+    assert wake(fails=True)[0] == "blocked"
+    assert wake(fails=False)[0] == "blocked"
+    assert wake(fails=True)[0] == "blocked", "사이에 끝까지 돈 깨기가 있으면 다시 한 번은 넘김"
+    assert [wake(fails=True) for _ in range(3)] == [("failed", 1), ("failed", 2), ("failed", 3)], "백엔드가 '오래 못 받음'·'받지 못함'으로 알림"
+    assert wake(fails=False)[0] == "blocked"
+
+
 def test_포기가_아니면_예외로_끝난_깨기는_받지_못함(store, monkeypatch, refusing):
     """운영자가 풀었는데도 포기로 남으면, 뉴스·공시까지 멈춘 것을 아무도 모릅니다."""
     refusing.give_up()

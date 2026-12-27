@@ -133,11 +133,18 @@ def blocked_reason(name: str, closed: state.Closed, *, sent: bool) -> str:
     return message if refused_before else f"{message} · {state.NOT_SENT}"
 
 
+# 포기한 동안 예외로 끝난 실행의 사유에 붙는 글 — 다음 실행도 실패하면 이것을 보고 더 넘기지 않습니다.
+_RUN_FAILED = "이번 실행은 실패"
+
+
 def _held(name: str, given_up: Callable[[], "str | None"] | None) -> str | None:
-    """예외로 끝난 실행에 남길 포기 사유 — 포기가 아니거나 읽지 못하면 None(그러면 '받지 못함')."""
+    """예외로 끝난 실행에 남길 포기 사유 — 포기가 아니거나, 앞 실행도 실패했거나, 읽지 못하면 None(그러면 '받지 못함')."""
     if given_up is None:
         return None
     try:
+        row = store.source_state(name)
+        if row is not None and (row["status"] == "failed" or _RUN_FAILED in (row["reason"] or "")):
+            return None
         return given_up()
     except Exception as exc:  # noqa: BLE001
         logger.warning("포기 여부를 읽지 못함(%s): %s", name, exc)
@@ -179,8 +186,9 @@ def scheduled(name: str, cadence: CadenceLike, work: Callable[[], "str | Partial
     태스크 본문 ``work``를 일정 안에서 돌립니다 → detail(끝에 다음 실행 시각).
 
     :param cadence: 간격 구간, 또는 그때그때 구간을 고르는 함수(네이버처럼 장중과 장 밖의 간격이 다른 출처)
-    :param given_up: 여러 출처를 받는 태스크가 그 가운데 하나를 포기했으면 그 사유(아니면 None). ``work``가 예외로 끝난 실행도 포기한 동안에는
-        '차단됨'으로 남깁니다 — 그동안 마지막 성공이 멈춰 있어, '받지 못함' 한 번이 '오래 못 받음'과 두 번째 포기 알림을 부릅니다(QA-1162)
+    :param given_up: 여러 출처를 받는 태스크가 그 가운데 하나를 포기했으면 그 사유(아니면 None). 포기한 동안에는 ``work``가 예외로 끝난 실행 한 번을
+        '차단됨'으로 넘깁니다 — 마지막 성공이 멈춰 있어, '받지 못함' 한 번이 '오래 못 받음'과 두 번째 포기 알림을 부릅니다(QA-1162). 잇달아
+        실패하면 두 번째부터 '받지 못함'입니다 — 나머지 출처까지 멈춘 것이라 알려야 합니다
     :raises EmptyResult: 운영 서버가 아님·때가 아님, 또는 ``work``가 보내지 못함(하루 예산·시간 예산 — ladder.FetchSkipped)·받지 못함
         (ladder.FetchFailed)·모양이 다름(:class:`ShapeChanged`)
     :raises ladder.FetchRejected: 출처가 거부했거나 닫혀 있음(실행 기록에 '거부됨')
@@ -216,7 +224,7 @@ def scheduled(name: str, cadence: CadenceLike, work: Callable[[], "str | Partial
         if held is None:
             _note(name, cadence, "failed", http.brief_error(exc))
         else:
-            _note(name, cadence, PARTIAL_BLOCKED, f"{held} · 이번 실행은 실패: {http.brief_error(exc)}")
+            _note(name, cadence, PARTIAL_BLOCKED, f"{held} · {_RUN_FAILED}: {http.brief_error(exc)}")
         raise
     except BaseException:
         _reschedule(name, cadence)
