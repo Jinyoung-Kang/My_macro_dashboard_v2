@@ -33,7 +33,7 @@ public final class ForwardReturns {
      * 기준일로부터 N주 뒤 수익률(%).
      *
      * @param prices 일별 가격 (대용 ETF 종가)
-     * @param from   진입일 — 이 날 이후 첫 거래일 종가에서 출발 (COT는 공시 다음 날)
+     * @param from   진입일 — 이 날 이후 첫 거래일 종가에서 출발 (COT는 {@link CotExtremes#entryDate})
      * @param weeks  몇 주 뒤를 볼지
      * @return 수익률(%). 아직 N주가 지나지 않은 최근 신호는 null입니다 —
      *         없는 미래를 0으로 채우지 않습니다

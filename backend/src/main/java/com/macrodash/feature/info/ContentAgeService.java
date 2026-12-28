@@ -75,7 +75,7 @@ public class ContentAgeService {
         out.add(fred("STLFSI4", ContentAge.Rule.olderThanDays(16)));
         out.add(fred("CPF3M", ContentAge.Rule.olderThanDays(75)));
         // rows는 발표 주기가 다른 세 시계열을 앞 값으로 채워 끝 날짜가 늘 새것입니다. 채우기 전 날짜로 보고, 주간 두 시계열 가운데 더 묵은 쪽이 이 저장본의 날짜입니다.
-        // 수요일 값은 평소 8~9일 뒤에 다음 값으로 바뀌지만, 연휴로 목요일 발표가 다음 월요일로 밀린 해(2020·2026년 12월)에는 12일이 걸렸습니다(QA-1163). 하루 늦게
+        // 수요일 값은 평소 8~9일 뒤에 다음 값으로 바뀌지만, 연휴로 목요일 발표가 다음 월요일로 밀린 해(2020·2025·2026년 12월)에는 12일이 걸렸습니다(QA-1163). 하루 늦게
         // 받는 것까지 두고도 거른 발표를 그다음 발표(15일째) 전에 알립니다.
         out.add(new Entry(Datasets.SNAP_FED_LIQUIDITY, "fed_liquidity", Market.US, ContentAge.Rule.olderThanDays(13), reader -> {
             LocalDate assets = text(Datasets.SNAP_FED_LIQUIDITY, "{componentDates,WALCL}").apply(reader);
