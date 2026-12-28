@@ -10,12 +10,14 @@ import com.macrodash.feature.paper.PaperTelegram;
 import com.macrodash.read.StoreReader;
 import com.macrodash.store.Datasets;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -140,6 +142,28 @@ class ContentAgeServiceTest {
         collected.put(Datasets.SNAP_FED_LIQUIDITY, NOW.plusSeconds(1));
         assertThat(service.ages(NOW).get(Datasets.SNAP_FED_LIQUIDITY).state()).isEqualTo(State.UNKNOWN);
         assertThat(service.check(NOW).tasks()).containsEntry("fed_liquidity", State.UNKNOWN);
+    }
+
+    @Test
+    @Disabled("QA-1163 재현 — 기한 11일이 연휴 뒤로 밀린 발표를 멈춘 것으로 본다")
+    @DisplayName("QA-1163: 연준이 목요일 발표를 연휴 뒤 월요일로 미룬 주는 정상이고, 발표를 거른 주는 다음 발표 전에 알린다")
+    void netLiquidityWaitsForAHolidayRelease() {
+        // 12-24(목) 연방정부 휴무와 12-25(금) 성탄절로 12-16(수) 값 다음의 H.4.1이 12-28(월) 16:30(뉴욕)으로 밀렸습니다. 2020년에도 12-28(월)이었습니다.
+        assertThat(netLiquidity("2026-12-16", "2026-12-28T14:04:30+09:00")).as("거짓 알림이 난 시각").isEqualTo(State.OK);
+        assertThat(netLiquidity("2026-12-16", "2026-12-28T16:29:00-05:00")).as("발표 직전").isEqualTo(State.OK);
+        assertThat(netLiquidity("2020-12-16", "2020-12-28T16:29:00-05:00")).as("2020년의 발표 직전").isEqualTo(State.OK);
+
+        // 평소 주: 12-02(수) 값 다음의 발표는 12-10(목). 거르면 그다음 발표 12-17(목) 전에 멈춘 것이 됩니다.
+        assertThat(netLiquidity("2026-12-02", "2026-12-10T16:29:00-05:00")).isEqualTo(State.OK);
+        assertThat(netLiquidity("2026-12-02", "2026-12-16T12:00:00-05:00")).isEqualTo(State.AGED);
+    }
+
+    /** 두 주간 시계열의 끝 날짜가 모두 {@code date}인 저장본을 {@code now}에 본 판정. */
+    private State netLiquidity(String date, String now) {
+        Instant at = OffsetDateTime.parse(now).toInstant();
+        text(Datasets.SNAP_FED_LIQUIDITY, "{componentDates,WALCL}", date, at);
+        when(reader.readStoredText(Datasets.SNAP_FED_LIQUIDITY, "{componentDates,WTREGEN}")).thenReturn(date);
+        return service.ages(at).get(Datasets.SNAP_FED_LIQUIDITY).state();
     }
 
     @Test
