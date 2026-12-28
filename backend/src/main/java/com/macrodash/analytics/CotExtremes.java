@@ -29,9 +29,9 @@ public final class CotExtremes {
     }
 
     /**
-     * 기준일(화)에서 진입일까지의 날 수. CFTC는 화요일 기준 포지션을 <b>금요일</b>에 공시합니다.
-     * 화요일 종가에서 재면 공시 전 사흘(수·목·금)의 움직임을 신호의 성과로 세게 됩니다(QA-012).
-     * 기준일 + 4일(토) 이후 첫 거래일, 즉 공시 다음 거래일 종가에서 출발합니다.
+     * 기준일에서 진입일까지의 날 수. CFTC는 월요일 기준 포지션을 수요일에, 수요일 기준을 금요일에 공시합니다(2026-12-08 기준분까지는
+     * 화요일 기준을 금요일에). 기준일 종가에서 재면 공시 전 이삼일의 움직임을 신호의 성과로 세게 됩니다(QA-012).
+     * 기준일 + 4일 이후 첫 거래일 종가에서 출발합니다 — 어느 기준일이든 공시가 나온 뒤입니다.
      */
     public static final int RELEASE_ENTRY_DAYS = 4;
 
@@ -48,8 +48,8 @@ public final class CotExtremes {
     /**
      * 극단 시점을 찾아 이후 수익률을 붙입니다.
      *
-     * @param dates          주간 공시 기준일 (오름차순)
-     * @param net            같은 길이의 비상업(투기) 순포지션
+     * @param dates          한 주에 하나씩 뽑은 기준일 (오름차순 — {@link SeriesMath#weekly}). 한 칸이 한 주입니다
+     * @param net            같은 길이의 비상업(투기) 순포지션. 값이 없는 주는 null
      * @param prices         일별 가격 (대용 ETF 종가)
      * @param lookbackWeeks  백분위를 계산할 과거 구간(주). 이 구간을 채우지 못한
      *                       앞부분은 판정하지 않습니다.
@@ -104,9 +104,9 @@ public final class CotExtremes {
     }
 
     /**
-     * 비교 기준: 모든 주간 시점의 이후 수익률.
+     * 비교 기준: 모든 주의 이후 수익률.
      *
-     * @param dates  모든 주간 공시 기준일
+     * @param dates  한 주에 하나씩 뽑은 기준일 가운데 값을 아는 주
      * @param prices 일별 가격
      * @param weeks  몇 주 뒤를 볼지
      * @return 같은 방식으로 요약한 "아무 때나 들어갔을 때"의 성적

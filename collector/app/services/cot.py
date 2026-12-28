@@ -4,13 +4,15 @@ CFTC COT(Commitments of Traders) 수집.
 
 CFTC 공개 API는 응답이 느리고 간헐적으로 연결이 끊깁니다(Connection reset).
 일시적 실패를 영구 실패로 보고하지 않도록 지수 백오프로 재시도합니다.
-주 1회(금요일) 발표이므로 저장본만으로도 화면은 충분히 최신입니다.
+주 2회(월요일 기준은 수요일, 수요일 기준은 금요일 — 2026-12-08 기준분까지는 화요일 기준·금요일 발표로 주 1회) 발표이므로
+저장본만으로도 화면은 충분히 최신입니다.
 """
 from __future__ import annotations
 
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date, timedelta
 
 import requests
 
@@ -26,9 +28,9 @@ class CFTCTransientError(RuntimeError):
     """일시적 장애. 저장본이 있으면 그것으로 대체할 수 있다는 신호입니다."""
 
 
-def collect_contract(contract_code: str, limit: int = 300) -> list[dict]:
+def collect_contract(contract_code: str, weeks: int = 300) -> list[dict]:
     """
-    계약 코드 1종의 주간 포지션 시계열.
+    계약 코드 1종의 최근 ``weeks``주 포지션 시계열 — 발표된 기준일을 솎지 않고 모두 담습니다(주에 한두 행).
 
     반환: [{"date","ncLong","ncShort","commLong","commShort","nrLong","nrShort",
             "ncNet","commNet","nrNet"}, ...] (날짜 오름차순)
@@ -38,7 +40,7 @@ def collect_contract(contract_code: str, limit: int = 300) -> list[dict]:
     """
     params = {
         "cftc_contract_market_code": contract_code,
-        "$limit": limit,
+        "$limit": weeks * 2,     # 주 2회 발표 — 주 수만 요청하면 덮는 기간이 절반이 됩니다(QA-1164)
         "$order": "report_date_as_yyyy_mm_dd DESC",
     }
 
@@ -85,7 +87,8 @@ def collect_contract(contract_code: str, limit: int = 300) -> list[dict]:
         raise CFTCTransientError("파싱 결과 없음")
 
     records.sort(key=lambda r: r["date"])
-    return records
+    oldest = (date.fromisoformat(records[-1]["date"]) - timedelta(weeks=weeks)).isoformat()
+    return [record for record in records if record["date"] >= oldest]
 
 
 def _net(long: float | None, short: float | None) -> float | None:

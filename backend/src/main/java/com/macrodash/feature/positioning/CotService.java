@@ -13,29 +13,40 @@ import com.macrodash.support.Params;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 
 /**
  * 글로벌 투기세력 (CFTC COT).
  *
  * <p>비상업(투기·스마트머니) / 상업(헤저) / 비보고(소액) 순포지션을 자산별로
- * 보여 줍니다. CFTC는 <b>주 1회(화요일 기준, 금요일 발표)</b>라 항상 며칠 지난
+ * 보여 줍니다. CFTC는 <b>주 2회</b>(월요일 기준은 수요일, 수요일 기준은 금요일 발표 —
+ * 2026-12-08 기준분까지는 화요일 기준·금요일 발표로 주 1회)라 항상 며칠 지난
  * 데이터입니다. 그 지연 일수를 함께 표시해야 오해가 없습니다.
+ *
+ * <p>그래서 행의 간격이 고르지 않습니다. 주를 세는 계산은 행 번호로 하지 않고 한 주에
+ * 한 값으로 뽑은 줄({@link SeriesMath#weekly})로 합니다(QA-1164).
  */
 @Service
 public class CotService {
 
     /** 자산별 계약 코드 (수집기 indicators.COT_ASSETS와 같아야 합니다). */
     public static final Map<String, Map<String, String>> ASSETS = assets();
-    private static final int WEEKS = 3 * 52 + 10;
+    /** 화면의 '3년 표본 백분위'가 보는 과거(주). */
+    private static final int PERCENTILE_WEEKS = 3 * 52;
+    /** 저장본이 덮는 주 수 — 행 수가 아닙니다 (수집기 indicators.COT_WEEKS와 같아야 합니다). */
+    private static final int WEEKS = PERCENTILE_WEEKS + 10;
 
     /**
      * 백분위를 계산할 과거 구간(주). 기본 1년.
@@ -163,30 +174,27 @@ public class CotService {
         out.put("priceProxyLabel", proxy == null ? null : PROXY_LABEL.get(proxy));
         out.put("proxyNotice", "COT 공시에는 가격이 없어 ETF 종가를 대용으로 씁니다. "
                 + "선물 실물과는 롤오버·추적 오차만큼 다릅니다 — 방향과 분포를 보는 용도입니다. "
-                + "수익률은 공시(금요일) 다음 거래일 종가에서 출발합니다 — 기준일(화요일)에는 아직 알 수 없던 신호입니다.");
+                + "신호는 월요일 기준값(그 주에 월요일 값이 없으면 가장 가까운 기준일)으로 한 주에 한 번 셉니다. "
+                + "수익률은 기준일 4일 뒤부터 첫 거래일 종가에서 출발합니다 — 공시가 기준일 2~3일 뒤라, 기준일에는 아직 알 수 없던 신호입니다.");
 
         Optional<Snapshot> snapshot = store.read(
                 Datasets.cotContract(info.get("code"), WEEKS),
                 Datasets.MAX_AGE_SLOW, "cot_history");
         if (snapshot.isEmpty() || snapshot.get().payload() == null) {
             out.put("available", false);
-            out.put("message", "이 자산의 COT 주간 저장본이 없습니다. "
+            out.put("message", "이 자산의 COT 저장본이 없습니다. "
                     + "데이터 저장소 상태에서 cot_history를 실행하세요.");
             return out;
         }
 
-        List<LocalDate> dates = new ArrayList<>();
-        List<Double> net = new ArrayList<>();
-        for (JsonNode row : Json.array(snapshot.get().payload(), "rows")) {
-            LocalDate date = Json.parseDate(Json.asText(row, "date"));
-            Double value = Json.asDouble(row, "ncNet");
-            if (date != null && value != null) {
-                dates.add(date);
-                net.add(value);
-            }
-        }
+        NavigableMap<LocalDate, Double> net = netByDate(Json.array(snapshot.get().payload(), "rows"));
+        // 자리를 월요일에 고정합니다 — 수요일 기준값이 하나 더 나왔다고 지난 신호가 바뀌지 않습니다.
+        List<SeriesMath.WeekPoint> weekly = net.isEmpty() ? List.of()
+                : SeriesMath.weekly(net, net.lastKey().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)));
+        // 값을 아는 주의 실제 기준일 — 표본 수와 비교 기준은 이것으로 셉니다(빈 주의 날짜는 공시가 아닙니다).
+        List<LocalDate> dates = weekly.stream().filter(week -> week.value() != null).map(SeriesMath.WeekPoint::date).toList();
 
-        var prices = proxy == null ? new java.util.TreeMap<LocalDate, Double>() : proxyCloses(proxy);
+        var prices = proxy == null ? new TreeMap<LocalDate, Double>() : proxyCloses(proxy);
 
         if (prices.isEmpty()) {
             out.put("available", false);
@@ -205,8 +213,9 @@ public class CotService {
 
         double upper = Math.min(99.9, Math.max(50.1, percentile));
         double lower = 100.0 - upper;
-        List<CotExtremes.Event> events =
-                CotExtremes.findEvents(dates, net, prices, lookback, upper, lower, 4, 13);
+        List<CotExtremes.Event> events = CotExtremes.findEvents(
+                weekly.stream().map(SeriesMath.WeekPoint::date).toList(), weekly.stream().map(SeriesMath.WeekPoint::value).toList(),
+                prices, lookback, upper, lower, 4, 13);
 
         out.put("available", true);
         snapshot.get().putFreshness(out);
@@ -305,6 +314,8 @@ public class CotService {
 
     /**
      * 자산 1종 요약: 최신 순포지션, 1/4/13주 변화, 3년 표본 내 백분위, 공시 지연 일수.
+     *
+     * <p>변화는 최신 기준일에서 7·28·91일 앞에 가장 가까운 기준일(앞뒤 3일 안)과 견주고, 백분위는 156주 앞까지 한 주에 한 값으로 셉니다.
      */
     Map<String, Object> summarize(String assetName, List<JsonNode> rows) {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -316,38 +327,49 @@ public class CotService {
         }
 
         JsonNode latest = rows.get(rows.size() - 1);
-        List<Double> ncNet = new ArrayList<>();
-        for (JsonNode row : rows) {
-            Double value = Json.asDouble(row, "ncNet");
-            if (value != null) {
-                ncNet.add(value);
-            }
-        }
+        LocalDate reportDate = Json.parseDate(Json.asText(latest, "date"));
+        // 최신 기준일의 값을 모르면(null) 변화와 백분위도 모름입니다 — 그 앞의 값을 '현재'로 쓰지 않습니다(QA-061).
+        List<SeriesMath.WeekPoint> weekly = reportDate == null || Json.asDouble(latest, "ncNet") == null
+                ? List.of() : SeriesMath.weekly(netByDate(rows), reportDate);
 
         out.put("available", true);
         out.put("date", Json.asText(latest, "date"));
         out.put("ncNet", Json.asDouble(latest, "ncNet"));
         out.put("commNet", Json.asDouble(latest, "commNet"));
         out.put("nrNet", Json.asDouble(latest, "nrNet"));
-        out.put("change1w", changeOver(rows, 1));
-        out.put("change4w", changeOver(rows, 4));
-        out.put("change13w", changeOver(rows, 13));
-        // 백분위는 마지막 원소를 '현재'로 봅니다. 최신 주를 모르면(null — 건너뛰고 모은 목록의 끝은 직전 주) 백분위도 모름입니다(QA-061).
-        out.put("percentile", Json.asDouble(latest, "ncNet") == null ? null : SeriesMath.percentile(ncNet));
-
-        LocalDate reportDate = Json.parseDate(Json.asText(latest, "date"));
+        out.put("change1w", changeOver(weekly, 1));
+        out.put("change4w", changeOver(weekly, 4));
+        out.put("change13w", changeOver(weekly, 13));
+        out.put("percentile", threeYearPercentile(weekly));
         out.put("ageDays", reportDate == null
                 ? null : ChronoUnit.DAYS.between(reportDate, Kst.today()));
         return out;
     }
 
-    private Double changeOver(List<JsonNode> rows, int weeks) {
-        if (rows.size() <= weeks) {
-            return null;
+    /** 마지막 주와 몇 주 앞의 차 — 그 주의 값이 없거나 저장본이 덮지 않으면 null. */
+    private static Double changeOver(List<SeriesMath.WeekPoint> weekly, int weeks) {
+        int last = weekly.size() - 1;
+        return last < weeks ? null : SeriesMath.difference(weekly.get(last).value(), weekly.get(last - weeks).value());
+    }
+
+    /** 마지막 주의 3년 백분위(값이 없는 주는 빼고 셈) — 저장본이 3년을 덮지 못하면 '3년'이라 말할 수 없어 null. */
+    private static Double threeYearPercentile(List<SeriesMath.WeekPoint> weekly) {
+        int from = weekly.size() - 1 - PERCENTILE_WEEKS;
+        return from < 0 ? null : SeriesMath.percentile(weekly.subList(from, weekly.size()).stream()
+                .map(SeriesMath.WeekPoint::value).filter(Objects::nonNull).toList());
+    }
+
+    /** 기준일 → 비상업 순포지션. 날짜와 값을 아는 행만 넣습니다. */
+    private static NavigableMap<LocalDate, Double> netByDate(List<JsonNode> rows) {
+        NavigableMap<LocalDate, Double> out = new TreeMap<>();
+        for (JsonNode row : rows) {
+            LocalDate date = Json.parseDate(Json.asText(row, "date"));
+            Double net = Json.asDouble(row, "ncNet");
+            if (date != null && net != null) {
+                out.put(date, net);
+            }
         }
-        Double current = Json.asDouble(rows.get(rows.size() - 1), "ncNet");
-        Double past = Json.asDouble(rows.get(rows.size() - 1 - weeks), "ncNet");
-        return SeriesMath.difference(current, past);
+        return out;
     }
 
     private static Map<String, Map<String, String>> assets() {

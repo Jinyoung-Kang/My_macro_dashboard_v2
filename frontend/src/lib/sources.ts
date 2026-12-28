@@ -17,7 +17,7 @@ export const SOURCES = {
   fredLiquidity: "FRED (공식) — WALCL 연준 총자산 · WTREGEN 재무부 일반계정(TGA) · RRPONTSYD 역레포",
   sec13f: "SEC EDGAR 13F-HR 공시 (공식, 분기 종료 후 45일 이내 제출)",
   sec13fWithPrices: "SEC EDGAR 13F-HR (보유 비중) + Yahoo Finance 일별 종가 (가격·변동성)",
-  cftc: "CFTC Commitments of Traders (공식, 주 1회 — 화요일 기준·금요일 발표)",
+  cftc: "CFTC Commitments of Traders (공식, 주 2회 — 월·수요일 기준, 수·금요일 발표)",
   cftcBacktest: "CFTC COT (포지션) + Yahoo Finance ETF 종가 (가격 대용)",
   krxFutures: "KRX Open API (공식) — 수집 실패 시 KODEX 200 기반 추정치(표시됨)",
   krxDerived: "KRX 미결제약정으로 대시보드가 계산",

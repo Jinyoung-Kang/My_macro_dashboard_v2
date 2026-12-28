@@ -406,8 +406,9 @@ public class SnapshotTextService {
 
     private void appendCot(List<String> lines) {
         Map<String, Object> overview = cot.overview();
-        sectionHeader(lines, "글로벌 투기세력 (CFTC COT · 주 1회 공시)",
-                "[공식 확정치] CFTC 주간 공시 — 화요일 기준값이 금요일에 나옵니다(수일 지연)",
+        sectionHeader(lines, "글로벌 투기세력 (CFTC COT · 주 2회 공시)",
+                "[공식 확정치] CFTC 공시 — 월요일 기준값은 수요일, 수요일 기준값은 금요일에 나옵니다"
+                        + "(2026-12-08 기준분까지는 주 1회, 화요일 기준값이 금요일에)",
                 overview.get("collectedAtKst"));
 
         if (!Boolean.TRUE.equals(overview.get("available"))) {
@@ -434,7 +435,7 @@ public class SnapshotTextService {
                 lines.add("  - 변화: 1주 %s · 4주 %s · 13주 %s".formatted(
                         format(entry.get("change1w"), ""), format(entry.get("change4w"), ""),
                         format(entry.get("change13w"), "")));
-                lines.add("  - 표본 내 백분위: " + format(entry.get("percentile"), "%"));
+                lines.add("  - 3년 백분위(한 주에 한 값): " + format(entry.get("percentile"), "%"));
             }
         }
         lines.add("");
@@ -784,7 +785,7 @@ public class SnapshotTextService {
               출처가 다른 값이므로 "불일치"로 단정하지 말고, 공식 값을 기준으로 쓰되 차이가 있다는 사실만 적습니다.
             - 원본의 성격 표기를 지킵니다. [추정치]·대용값에는 실제 지표의 임계치를 적용하지 않습니다. "⚠️ 이전 값"은
               최신 값이 아니고, "데이터 수집 실패"는 판단에서 뺐다고 밝힙니다. 13F(분기 공시, 45일 지연)와
-              COT(주 1회 공시)는 지금의 포지션이 아니라는 점을 해석에 반영합니다.
+              COT(주 2회 공시, 기준일 2~3일 뒤 발표)는 지금의 포지션이 아니라는 점을 해석에 반영합니다.
 
             [관점]
             - 이 리포트는 데이터 해석이지 투자 권유가 아닙니다. 특정 종목이나 자산의 매수·매도·비중을 지시하지 않습니다.

@@ -7,7 +7,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -137,7 +136,6 @@ class CotServiceTest {
     }
 
     @Test
-    @Disabled("QA-1164 재현 — 한 행을 한 주로 세어 주 2회 발표에서 기간이 이름보다 짧다")
     @DisplayName("QA-1164: 주 2회 발표에서도 1·4·13주 변화는 7·28·91일 앞에 가장 가까운 기준일과 견준다")
     void changesSpanTheWeeksTheyName() {
         assertThat(spans(LocalDate.of(2026, 12, 8))).as("주 1회였던 때").containsExactly(7.0, 28.0, 91.0);
@@ -147,7 +145,6 @@ class CotServiceTest {
     }
 
     @Test
-    @Disabled("QA-1164 재현 — 저장된 행을 모두 세어 156주보다 앞선 주와 같은 주의 두 번째 값이 섞인다")
     @DisplayName("QA-1164: 3년 백분위는 최신 기준일에서 156주 앞까지, 한 주에 한 값으로만 센다")
     void percentileCountsEachWeekOnceWithinThreeYears() {
         // 156주보다 앞선 여덟 주와 같은 주의 수요일 값만 최신 값보다 큽니다 — 셈에 들면 100%가 아닙니다.
@@ -193,7 +190,6 @@ class CotServiceTest {
     }
 
     @Test
-    @Disabled("QA-1164 재현 — 같은 주의 극단을 두 번 센다")
     @DisplayName("QA-1164: 같은 주의 월·수요일 값이 모두 극단이어도 신호는 한 번이고, 비교 기준 '아무 때나'도 한 주에 한 번 센다")
     void aWeekIsOneSignal() {
         // 줄곧 내려오다 마지막 두 주만 가장 높습니다 — 12-14(월)·12-16(수)·12-21(월).
@@ -203,5 +199,50 @@ class CotServiceTest {
         assertThat(longSignals(out)).containsExactly("2026-12-21", "2026-12-14");
         assertThat(count(out, "h4")).isEqualTo(2);
         assertThat(count(out, "baseline4")).as("2023-10-31 주부터 2026-12-21 주까지").isEqualTo(165);
+    }
+
+    @Test
+    @DisplayName("QA-1164: 수요일 기준값이 하나 더 나와도 지난 신호와 비교 기준은 그대로다")
+    void aWednesdayReportDoesNotRewriteHistory() {
+        ToDoubleFunction<LocalDate> wave = date -> 1000 * Math.sin(date.toEpochDay() / 40.0) + date.toEpochDay() % 7;
+
+        Map<String, Object> monday = goldExtremes(rows(LocalDate.of(2027, 3, 1), wave));
+        Map<String, Object> wednesday = goldExtremes(rows(LocalDate.of(2027, 3, 3), wave));
+
+        assertThat(longSignals(monday)).isNotEmpty();
+        assertThat(wednesday.get("sides")).isEqualTo(monday.get("sides"));
+        assertThat(wednesday.get("recentEvents")).isEqualTo(monday.get("recentEvents"));
+    }
+
+    @Test
+    @DisplayName("QA-1164: 저장본이 156주 앞까지 덮지 못하면 '3년 백분위'는 모름이고, 1·4·13주 변화는 그대로 낸다")
+    void percentileNeedsThreeYears() {
+        List<JsonNode> all = new ArrayList<>();
+        rows(LocalDate.of(2026, 12, 21), LocalDate::toEpochDay).forEach(all::add);
+        CotService service = new CotService(mock(StoreReader.class));
+        // 156주 앞의 자리는 2023-12-25(월) — 앞뒤 3일 안의 첫 행은 2023-12-26(화)입니다.
+        List<JsonNode> enough = all.stream().filter(row -> row.get("date").asString("").compareTo("2023-12-26") >= 0).toList();
+        List<JsonNode> short3y = enough.subList(1, enough.size());
+
+        assertThat(service.summarize("금", enough).get("percentile")).isEqualTo(100.0);
+        assertThat(service.summarize("금", short3y).get("percentile")).isNull();
+        assertThat(service.summarize("금", short3y).get("change13w")).isEqualTo(90.0);
+    }
+
+    @Test
+    @DisplayName("QA-1164: 최신 기준일의 값을 모르면 같은 주의 앞 기준일 값이 있어도 변화·백분위는 모름이다")
+    void latestUnknownMeansUnknownChanges() {
+        List<JsonNode> list = new ArrayList<>();
+        ArrayNode rows = rows(LocalDate.of(2026, 12, 14), LocalDate::toEpochDay);
+        rows.addObject().put("date", "2026-12-16").putNull("ncNet");
+        rows.forEach(list::add);
+
+        Map<String, Object> summary = new CotService(mock(StoreReader.class)).summarize("금", list);
+
+        assertThat(summary.get("date")).isEqualTo("2026-12-16");
+        assertThat(summary.get("change1w")).isNull();
+        assertThat(summary.get("change4w")).isNull();
+        assertThat(summary.get("change13w")).isNull();
+        assertThat(summary.get("percentile")).isNull();
     }
 }

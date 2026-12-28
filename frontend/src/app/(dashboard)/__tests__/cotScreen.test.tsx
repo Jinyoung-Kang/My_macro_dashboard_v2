@@ -273,7 +273,7 @@ describe("QA-654 자산별 요약 패널은 읽는 동안 표 꼴 자리로 높�
     expect(rows).toHaveLength(6);
     const status = within(panel).getByRole("status", { name: "자산별 요약을 불러오는 중" });
     expect(rows[0].closest("[aria-hidden='true']")).not.toBeNull();
-    // 자리에는 글·숫자가 없습니다(낭독기 전용 상태 글만 — 패널 머리의 출처 글 '주 1회'는 정적 글).
+    // 자리에는 글·숫자가 없습니다(낭독기 전용 상태 글만 — 패널 머리의 출처 글 '주 2회'는 정적 글).
     expect(status.textContent).toBe("자산별 요약을 불러오는 중");
     // 줄 자리는 공용 표 줄과 같은 여백·구분선(마지막 줄은 선 없음), 자산 이름 단추 줄 좁은 화면 44px·넓은 화면 24px + 묶음 줄 16px.
     const classes = (element: Element) => (element.getAttribute("class") ?? "").split(/\s+/);

@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-import pytest
-
 from app import indicators
 from app.services import cot
 
@@ -49,7 +47,6 @@ def _cftc(monkeypatch, last: date) -> list[int]:
     return asked
 
 
-@pytest.mark.xfail(strict=True, reason="QA-1164 재현 — 주 수를 행 수로 요청해 주 2회 발표에서 절반만 덮는다")
 def test_QA1164_주_2회_발표에서도_정한_주_수를_덮는다(monkeypatch):
     _cftc(monkeypatch, date(2028, 6, 28))
 
@@ -57,3 +54,13 @@ def test_QA1164_주_2회_발표에서도_정한_주_수를_덮는다(monkeypatch
 
     assert dates[-3:] == ["2028-06-21", "2028-06-26", "2028-06-28"], "받은 행은 솎지 않음"
     assert dates[0] == "2025-04-29", "최신 기준일에서 166주 앞(2025-04-23) 뒤의 첫 행"
+
+
+def test_QA1164_주_1회였던_기간이_많아도_정한_주_수까지만_남긴다(monkeypatch):
+    asked = _cftc(monkeypatch, date(2026, 12, 21))
+
+    dates = [row["date"] for row in cot.collect_contract("13874A", indicators.COT_WEEKS)]
+
+    assert asked == [332]
+    assert dates[0] == "2023-10-17", "최신 기준일에서 166주 앞은 2023-10-16(월)"
+    assert dates[-4:] == ["2026-12-08", "2026-12-14", "2026-12-16", "2026-12-21"]

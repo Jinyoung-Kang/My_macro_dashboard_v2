@@ -337,6 +337,7 @@ COT_ASSETS = {
 }
 
 COT_YEARS = 3
+# 저장본이 덮는 주 수 — 행 수가 아닙니다(주 2회 발표). 백엔드 CotService.WEEKS와 같아야 합니다.
 COT_WEEKS = int(COT_YEARS * 52 + 10)
 
 

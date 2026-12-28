@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.TreeMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -191,5 +192,40 @@ class SeriesMathTest {
         List<LocalDate> withNull = java.util.Arrays.asList(LocalDate.of(2020, 1, 6), null, LocalDate.of(2020, 1, 7));
         assertThat(SeriesMath.thinOlderThan(withNull, d -> d, LocalDate.of(2026, 1, 1)))
                 .containsExactly(LocalDate.of(2020, 1, 7), null);
+    }
+
+    private static TreeMap<LocalDate, Double> dayNumbers(String... dates) {
+        TreeMap<LocalDate, Double> out = new TreeMap<>();
+        for (String date : dates) {
+            out.put(LocalDate.parse(date), (double) LocalDate.parse(date).toEpochDay());
+        }
+        return out;
+    }
+
+    private static List<String> picked(TreeMap<LocalDate, Double> series, String end) {
+        return SeriesMath.weekly(series, LocalDate.parse(end)).stream()
+                .map(week -> week.date() + (week.value() == null ? " 없음" : "")).toList();
+    }
+
+    @Test
+    @DisplayName("QA-1164 한 주에 한 값 — 7일 간격의 자리마다 앞뒤 3일 안에서 가장 가까운 행을 실제 날짜로 고른다")
+    void weeklyPicksTheNearestRow() {
+        // 주 1회(화)에서 주 2회(월·수)로 바뀐 자리 — 같은 주의 수요일 행은 쓰이지 않습니다.
+        assertThat(picked(dayNumbers("2026-12-01", "2026-12-08", "2026-12-14", "2026-12-16", "2026-12-21"), "2026-12-21"))
+                .containsExactly("2026-12-01", "2026-12-08", "2026-12-14", "2026-12-21");
+        assertThat(SeriesMath.weekly(dayNumbers("2026-12-14", "2026-12-21"), LocalDate.of(2026, 12, 21)))
+                .allMatch(week -> week.value() == week.date().toEpochDay());
+    }
+
+    @Test
+    @DisplayName("QA-1164 같은 거리면 앞선 날, 3일 안에 행이 없는 주는 자리의 날짜와 null, 줄은 가장 오래된 행의 자리에서 끝난다")
+    void weeklyKeepsEmptyWeeks() {
+        assertThat(picked(dayNumbers("2026-12-12", "2026-12-16", "2026-12-21"), "2026-12-21"))
+                .as("12-14에서 앞뒤로 이틀씩").containsExactly("2026-12-12", "2026-12-21");
+        assertThat(picked(dayNumbers("2026-11-30", "2026-12-10", "2026-12-21"), "2026-12-21"))
+                .as("12-14에서 나흘, 12-07에서 사흘").containsExactly("2026-11-30", "2026-12-10", "2026-12-14 없음", "2026-12-21");
+        assertThat(picked(dayNumbers("2026-12-24"), "2026-12-21")).as("끝에서 사흘 뒤까지").containsExactly("2026-12-24");
+        assertThat(picked(dayNumbers("2026-12-25"), "2026-12-21")).as("끝에서 나흘 뒤의 행은 보지 않음").isEmpty();
+        assertThat(picked(dayNumbers(), "2026-12-21")).isEmpty();
     }
 }

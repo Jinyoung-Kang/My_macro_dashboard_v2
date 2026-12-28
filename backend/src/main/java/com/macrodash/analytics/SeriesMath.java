@@ -1,8 +1,10 @@
 package com.macrodash.analytics;
 
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.WeekFields;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.function.Function;
 import java.util.List;
@@ -135,6 +137,46 @@ public final class SeriesMath {
     /** {@link #changeOverWeeks(NavigableMap, int)}를 임의의 기준일에서. */
     public static Double changeOverWeeks(NavigableMap<LocalDate, Double> series, LocalDate asOf, int weeks) {
         return difference(valueAsOf(series, asOf), valueAsOf(series, asOf.minusWeeks(weeks)));
+    }
+
+    /** {@link #weekly}의 한 자리 — 고른 행의 실제 날짜와 값. 쓸 행이 없는 자리는 자리의 날짜와 null입니다. */
+    public record WeekPoint(LocalDate date, Double value) {
+    }
+
+    /** {@link #weekly}가 자리에서 앞뒤로 보는 날 수 — 이웃 자리와 겹치지도 비지도 않아 한 행이 두 주에 쓰이지 않습니다. */
+    private static final int WEEK_REACH_DAYS = 3;
+
+    /**
+     * 날짜 간격이 고르지 않은 자료에서 <b>한 주에 한 값</b>만 뽑은 줄(날짜 오름차순) — 몇 자리 앞인지가 곧 몇 주 앞인지가 됩니다.
+     *
+     * <p>끝 날짜에서 거꾸로 7일 간격으로 자리를 두고, 자리마다 앞뒤 {@value #WEEK_REACH_DAYS}일 안에서 가장 가까운 행 하나를 고릅니다(같은 거리면
+     * 앞선 날). 그 안에 행이 없으면 자리를 비웁니다 — 이웃 주의 값을 끌어오지 않습니다. 줄은 가장 오래된 행의 자리에서 끝납니다.
+     *
+     * <p>{@link #changeOverWeeks}는 목표일이거나 그보다 <b>앞선</b> 행만 봅니다. 기준일이 화요일에서 월요일로 바뀐 자료에 쓰면 한 주 앞의 화요일로
+     * 밀려 13주가 97일이 됩니다(QA-1164).
+     *
+     * @param series 날짜 → 값(null 없이)
+     * @param end    마지막 자리의 날짜. 이 날보다 {@value #WEEK_REACH_DAYS}일 넘게 뒤인 행은 보지 않습니다
+     */
+    public static List<WeekPoint> weekly(NavigableMap<LocalDate, Double> series, LocalDate end) {
+        List<WeekPoint> out = new ArrayList<>();
+        if (series.isEmpty()) {
+            return out;
+        }
+        for (LocalDate slot = end; !slot.plusDays(WEEK_REACH_DAYS).isBefore(series.firstKey()); slot = slot.minusWeeks(1)) {
+            var before = series.floorEntry(slot);
+            var after = series.higherEntry(slot);
+            long toBefore = before == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(before.getKey(), slot);
+            long toAfter = after == null ? Long.MAX_VALUE : ChronoUnit.DAYS.between(slot, after.getKey());
+            if (Math.min(toBefore, toAfter) > WEEK_REACH_DAYS) {
+                out.add(new WeekPoint(slot, null));
+            } else {
+                var nearest = toBefore <= toAfter ? before : after;
+                out.add(new WeekPoint(nearest.getKey(), nearest.getValue()));
+            }
+        }
+        Collections.reverse(out);
+        return out;
     }
 
     /**

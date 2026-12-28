@@ -104,7 +104,7 @@ ALL_TASKS: tuple[Task, ...] = (
     Task("us_breadth", "slow", task_us_breadth, "S&P 500 시장 폭 — 20·50·200일선 위 종목 비율 (TradingView, 세션마다 한 번·이력 누적, 운영자 화면 전용)"),
     Task("fed_funds_futures", "slow", task_fed_funds_futures,
          "연방기금선물 13개월 — 달마다의 평균 실효금리 100 − 종가, 지금 목표 범위·EFFR (Yahoo·FRED, 세션마다 한 번, 운영자 화면 전용)", yahoo=True),
-    Task("cot_history", "slow", task_cot_history, "CFTC COT (주 1회 발표)"),
+    Task("cot_history", "slow", task_cot_history, "CFTC COT (주 2회 발표)"),
     Task("daum_futures_trend", "slow", task_daum_futures_trend, "Daum 선물 투자주체별 수급"),
     Task("fsc_prices", "slow", task_fsc_prices, "국내 공식 일별 시세 (금융위)"),
     # 주식시세 바로 뒤 — 같은 slow 바퀴에서 한국 확정가(주식 → ETF)가 토스 태스크보다 먼저 들어옵니다(v2 2단계 명세 §4-9).
