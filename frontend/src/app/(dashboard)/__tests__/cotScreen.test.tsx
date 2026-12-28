@@ -147,6 +147,15 @@ describe("COT 작업대 배치(P5a)", () => {
     expect(within(rowNamed("금")).getByText("2026-10-27").parentElement?.className).toContain("whitespace-nowrap");
   });
 
+  // ageDays는 기준일부터 센 날 수다(공시는 그보다 이삼일 늦음). '21일 전 공시'라고 적으면 공시일부터 센 것으로 읽힌다.
+  it.fails("QA-1167: 기준일 아래의 날 수는 '공시'가 아니라 '지남'으로 적는다", async () => {
+    render(<CotPage />);
+    await waitFor(() => expect(within(summaryTable()).getAllByRole("rowheader")).toHaveLength(2));
+
+    expect(within(rowNamed("금")).getByText("2026-10-27").nextElementSibling?.textContent).toBe("21일 지남");
+    expect(summaryTable().textContent).not.toContain("일 전 공시");
+  });
+
   it("자산 이름을 누르면 '자산' 고르기·추이 패널 제목·고른 행이 함께 그 자산으로 바뀐다", async () => {
     render(<CotPage />);
     const select = (await screen.findByLabelText("자산")) as HTMLSelectElement;
