@@ -10,6 +10,7 @@ import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.NavRow;
 import com.macrodash.store.Snapshot;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
@@ -429,5 +430,65 @@ class PaperBriefingJobTest {
         assertThat(run(KrPaperMarket.INSTANCE, KR_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
         assertThat(onlyCondition("KR " + KR_SESSION).get("status").asString()).isEqualTo("충족");
         assertThat(onlyCondition("KR " + KR_SESSION).get("current").asDouble()).isEqualTo(1_234.0);
+    }
+
+    /** 한국 Claude 계좌가 069500을 들고 있고(장부 가격 79,300원 — 전날 밤 21:19 수집) 그 세션 결정이 '069500이 81,000원을 넘으면'을 남긴 장면. */
+    private void krHoldingWithPriceCondition() {
+        store.books.put(PaperBooks.KR_CLAUDE, new Book(PaperBooks.KR_CLAUDE, PaperBooks.KIND_CLAUDE, "한국 Claude 계좌", 100_000_000,
+                LocalDate.of(2026, 11, 2), PaperBooks.ACTIVE, store.dbNow, Book.MARKET_KR, "KRW"));
+        store.states.put(PaperBooks.KR_CLAUDE, new BookState(PaperBooks.KR_CLAUDE, 99_000_000, 99_793_000, 793_000, 0.79, store.dbNow, store.dbNow,
+                LocalDate.of(2026, 12, 1), store.dbNow));
+        store.upsertPosition(new com.macrodash.store.PaperStore.Position(PaperBooks.KR_CLAUDE, "069500", 10, 78_000, LocalDate.of(2026, 11, 20),
+                store.dbNow, 79_300, store.dbNow, 79_300.0, Instant.parse("2026-12-01T12:19:00Z"), false, LocalDate.of(2026, 12, 1), 79_300, null));
+        decisionLeaving(PaperBooks.KR_CLAUDE, LocalDate.of(2026, 12, 1), "069500", 81_000, MAPPER.createObjectNode());
+        enable(true);
+    }
+
+    /** 장중 스탑 감시 저장본 — 069500의 봉 하나(그 봉의 세션·라벨(봉 끝)·종가). */
+    private void krWatch(LocalDate session, String label, double close) {
+        ObjectNode payload = MAPPER.createObjectNode();
+        payload.putObject("tickers").putObject("069500").put("session", session.toString()).putArray("bars").addObject()
+                .put("label", label).put("o", close).put("h", close).put("l", close).put("c", close).put("v", 900);
+        when(reader.readStored(Datasets.SNAP_PAPER_STOPWATCH_KR)).thenReturn(Optional.of(
+                new Snapshot(Datasets.SNAP_PAPER_STOPWATCH_KR, payload, "json", "ok", null, Instant.parse("2026-12-02T06:20:21Z"))));
+    }
+
+    @Test
+    @Disabled("QA-1165 — 수정 전에는 전날 밤 장부의 종가로 매기고 '(지금 …)'이라고 적음")
+    @DisplayName("QA-1165 한국 마감 직후 브리핑의 종목 가격 조건은 그 세션 장중 감시의 마지막 가격으로 매기고 그 시각을 적는다 — 감시 값이 없으면 장부 가격의 날짜를 "
+            + "밝힌다(전날 종가를 '지금'이라고 하지 않음)")
+    void krPriceConditionsSayWhenThePriceIsFrom() {
+        krHoldingWithPriceCondition();
+        krWatch(KR_SESSION, "15:20", 81_230);
+        assertThat(run(KrPaperMarket.INSTANCE, KR_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+        assertThat(onlyCondition("KR " + KR_SESSION).get("status").asString()).as("그날 장중에 넘은 조건").isEqualTo("충족");
+        assertThat(onlyCondition("KR " + KR_SESSION).get("current").asDouble()).isEqualTo(81_230.0);
+        assertThat(sent.get(0)).contains(PaperTelegram.sub("069500 > 81,000 — 충족(15:20 장중 81,230)"));
+
+        setUp();
+        rows.clear();
+        sent.clear();
+        krHoldingWithPriceCondition();
+        assertThat(run(KrPaperMarket.INSTANCE, KR_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+        assertThat(onlyCondition("KR " + KR_SESSION).get("current").asDouble()).as("감시 저장본이 없는 날").isEqualTo(79_300.0);
+        assertThat(sent.get(0)).contains(PaperTelegram.sub("069500 > 81,000 — 미충족(12-01 종가 79,300)"));
+    }
+
+    @Test
+    @Disabled("QA-1165 — 수정 전에는 마감 전에 받은 가격도 '(지금 …)'이라고 적음")
+    @DisplayName("QA-1165 미국 장부가 마감 뒤 관측치를 아직 받지 못했으면 종목 가격 조건에 그 가격의 시각을 적는다 — 받은 날은 지금처럼 '(지금 …)'")
+    void usPriceConditionsSayWhenTheLedgerIsBehind() {
+        for (String at : List.of("2026-11-12T20:15:40Z", "2026-11-12T21:15:40Z")) {   // 뉴욕 15:15(장중)·16:15(마감 뒤)
+            setUp();
+            rows.clear();
+            sent.clear();
+            store.upsertPosition(new com.macrodash.store.PaperStore.Position(PaperBooks.CLAUDE, "AAA", 10, 100, LocalDate.of(2026, 11, 3), store.dbNow,
+                    110, store.dbNow, 108.2, Instant.parse(at), false, US_SESSION, 108.2, null));
+            decisionLeaving(PaperBooks.CLAUDE, LocalDate.of(2026, 11, 11), "AAA", 105, MAPPER.createObjectNode());
+            enable(false);
+            assertThat(run(UsPaperMarket.INSTANCE, US_DUE).outcome()).isEqualTo(PaperBriefingJob.SENT);
+            assertThat(sent.get(0)).as(at).contains(PaperTelegram.sub("AAA > 105 — 충족("
+                    + (at.contains("T20:") ? "15:15 ET 장중" : "지금") + " 108.2)"));
+        }
     }
 }
