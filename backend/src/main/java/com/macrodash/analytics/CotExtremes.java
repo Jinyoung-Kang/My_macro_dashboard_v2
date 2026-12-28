@@ -31,13 +31,32 @@ public final class CotExtremes {
     /**
      * 기준일에서 진입일까지의 날 수. CFTC는 월요일 기준 포지션을 수요일에, 수요일 기준을 금요일에 공시합니다(2026-12-08 기준분까지는
      * 화요일 기준을 금요일에). 기준일 종가에서 재면 공시 전 이삼일의 움직임을 신호의 성과로 세게 됩니다(QA-012).
-     * 기준일 + 4일 이후 첫 거래일 종가에서 출발합니다 — 어느 기준일이든 공시가 나온 뒤입니다.
+     * 기준일 + 4일 이후 첫 거래일 종가에서 출발합니다. 늦게 공시된 주는 {@link #LATE_RELEASES}로 따로 봅니다.
      */
     public static final int RELEASE_ENTRY_DAYS = 4;
 
-    /** 공시가 나온 뒤 처음 들어갈 수 있는 날(이 날 이후 첫 거래일 종가에서 출발). */
+    /**
+     * 늦게 공시된 주(기준일 → 공시일). 2025-10-01 ~ 11-12 연방정부 셧다운으로 밀린 주를 CFTC가 차례로 따라잡았고, 그해 12월의 마지막 주는 연말
+     * 휴무로 밀렸습니다. 저장본에는 기준일만 있고 공시일이 없어 여기에 적습니다 — 다시 이런 일이 생기면(자료 날짜 점검이 cot.multi_asset을 알림) 그
+     * 주들을 더합니다. 하루 밀린 보통의 휴일 주는 넣지 않습니다.
+     *
+     * <p>출처: CFTC 특별 공지 2025-12-09(cftc.gov 'Historical Special Announcements'), 2025-12-23 기준분은 2025-12-19 공지.
+     */
+    private static final Map<LocalDate, LocalDate> LATE_RELEASES = Map.ofEntries(
+            released("2025-09-30", "2025-11-19"), released("2025-10-07", "2025-11-21"), released("2025-10-14", "2025-11-25"),
+            released("2025-10-21", "2025-12-02"), released("2025-10-28", "2025-12-05"), released("2025-11-04", "2025-12-09"),
+            released("2025-11-10", "2025-12-10"), released("2025-11-18", "2025-12-12"), released("2025-11-25", "2025-12-15"),
+            released("2025-12-02", "2025-12-17"), released("2025-12-09", "2025-12-19"), released("2025-12-16", "2025-12-23"),
+            released("2025-12-23", "2025-12-31"));
+
+    private static Map.Entry<LocalDate, LocalDate> released(String asOf, String release) {
+        return Map.entry(LocalDate.parse(asOf), LocalDate.parse(release));
+    }
+
+    /** 공시가 나온 뒤 처음 들어갈 수 있는 날(이 날 이후 첫 거래일 종가에서 출발) — 늦게 공시된 주는 공시 다음 날. */
     public static LocalDate entryDate(LocalDate asOf) {
-        return asOf.plusDays(RELEASE_ENTRY_DAYS);
+        LocalDate late = LATE_RELEASES.get(asOf);
+        return late == null ? asOf.plusDays(RELEASE_ENTRY_DAYS) : late.plusDays(1);
     }
 
     /** 극단 신호 1건과 이후 수익률. */

@@ -1,6 +1,5 @@
 package com.macrodash.analytics;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +17,8 @@ import static org.assertj.core.api.Assertions.within;
  *
  * <p>QA-012: COT 기준일은 화요일이고 공시는 금요일입니다. 화요일 종가부터 수익률을 재면, 공시 전
  * 사흘(수·목·금)의 움직임을 "신호를 보고 들어간 결과"로 셉니다 — 미래 정보입니다.
+ *
+ * <p>QA-1166: 2025년 가을 셧다운과 연말 휴무로 13주가 늦게 공시됐습니다. 그 주들은 공시 다음 날부터 잽니다.
  *
  * <p>QA-013: 가격 이력이 시작되기 전의 신호는 첫 가격일로 당겨 계산됐습니다(`ceilingEntry`).
  * 2024-08의 신호가 2024-10-09 종가에서 출발한 수익률로 집계됩니다.
@@ -92,7 +93,6 @@ class CotBacktestQaTest {
     }
 
     @Test
-    @Disabled("QA-1166 재현 — 늦게 공시된 주도 기준일 4일 뒤에서 출발한다")
     @DisplayName("QA-1166: 늦게 공시된 주는 공시 다음 날부터, 제때 공시된 주는 기준일 4일 뒤부터 출발한다")
     void entryWaitsForLateReleases() {
         LATE_2025.forEach((asOf, release) ->
@@ -103,7 +103,6 @@ class CotBacktestQaTest {
     }
 
     @Test
-    @Disabled("QA-1166 재현 — 늦게 공시된 주도 기준일 4일 뒤에서 출발한다")
     @DisplayName("QA-1166: 공시가 밀린 사이의 움직임은 신호의 성과도, 비교 기준 '아무 때나'의 성과도 아니다")
     void moveBeforeALateReleaseIsNotCounted() {
         List<LocalDate> dates = new ArrayList<>();
