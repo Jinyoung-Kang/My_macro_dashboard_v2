@@ -428,7 +428,7 @@ public class SnapshotTextService {
                             + (entry.get("error") == null ? "" : "(" + entry.get("error") + ")"));
                     continue;
                 }
-                lines.add("- %s (기준일 %s, %s일 전 공시)".formatted(
+                lines.add("- %s (기준일 %s, %s일 지남)".formatted(
                         entry.get("asset"), entry.get("date"), entry.get("ageDays")));
                 lines.add("  - 비상업/스마트머니 순포지션: " + format(entry.get("ncNet"), " 계약"));
                 lines.add("  - 상업/헤저 순포지션: " + format(entry.get("commNet"), " 계약"));

@@ -565,7 +565,7 @@ const ICON_RUN = /(?:(?![\u2194\u2195\u25aa\u00a9\u00ae\u2122])[\p{Extended_Pict
 /**
  * 숫자 + 단위. 모르는 값이면 단위 없이 "—"입니다 — "—%"·"—억 원"은 값이 있는 것처럼 읽혔습니다(QA-049).
  *
- * @param unit 숫자 바로 뒤에 붙일 글자(예: "%", "%p", "억 원", "일 전 공시")
+ * @param unit 숫자 바로 뒤에 붙일 글자(예: "%", "%p", "억 원", "일 지남")
  */
 export function formatWithUnit(value: number | null | undefined, digits: number, unit: string): string {
   const text = formatNumber(value, digits);

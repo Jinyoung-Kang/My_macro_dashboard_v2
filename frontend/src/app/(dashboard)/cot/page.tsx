@@ -133,12 +133,12 @@ export default function CotPage() {
       key: "date",
       header: "기준일",
       className: "break-keep",
-      // 날짜와 'n일 전 공시'는 각자 한 줄 — 칸이 눌리면 '2026-10-' / '27'처럼 하이픈 뒤에서 꺾였습니다(1024·390 브라우저 확인). 실패 사유 글만 낱말 사이에서 꺾습니다.
+      // 날짜와 'n일 지남'(기준일부터 센 날 — 공시는 그보다 늦음)은 각자 한 줄 — 칸이 눌리면 '2026-10-' / '27'처럼 하이픈 뒤에서 꺾였습니다(1024·390 브라우저 확인). 실패 사유 글만 낱말 사이에서 꺾습니다.
       cell: (row) =>
         row.available ? (
           <span className="flex flex-col whitespace-nowrap">
             <span>{row.date}</span>
-            <span className="text-xs text-text-3">{formatWithUnit(row.ageDays, 0, "일 전 공시")}</span>
+            <span className="text-xs text-text-3">{formatWithUnit(row.ageDays, 0, "일 지남")}</span>
           </span>
         ) : (
           <span className="text-text-3">{row.error ?? "데이터 없음"}</span>

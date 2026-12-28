@@ -8,7 +8,6 @@ import com.macrodash.feature.positioning.CotService;
 import com.macrodash.feature.positioning.KrFlowsService;
 import com.macrodash.feature.positioning.KrxService;
 import com.macrodash.feature.positioning.RadarService;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -24,10 +23,9 @@ import static org.mockito.Mockito.when;
 class SnapshotTextCotTest {
 
     @Test
-    @Disabled("QA-1167 재현 — 기준일부터 센 날 수를 '8일 전 공시'라고 적는다")
     @DisplayName("QA-1167: 기준일부터 센 날 수는 '공시'가 아니라 '지남'으로 적는다")
     void daysSinceTheReportDateAreNotCalledThePublication() {
-        // 2026-12-21(월) 기준분은 12-23(수)에 공시됐습니다. 12-29에 기준일부터는 8일, 공시부터는 6일입니다.
+        // 2026-12-21(월) 기준분은 12-23(수)에 공시됐습니다. 12-29에 기준일부터는 8일, 공시부터는 6일인데 '8일 전 공시'라고 적었습니다.
         Map<String, Object> gold = new LinkedHashMap<>();
         gold.put("asset", "금");
         gold.put("available", true);
