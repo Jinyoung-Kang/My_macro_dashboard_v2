@@ -53,16 +53,16 @@ class CotServiceTest {
 
     @Test
     @DisplayName("QA-061: 최신 주 순포지션을 모르면 백분위도 모름 — 직전 주의 백분위를 최신 날짜 옆에 찍지 않는다")
-    void percentileIsUnknownWhenLatestIsUnknown() throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
-        List<JsonNode> rows = new ArrayList<>();
-        for (int week = 1; week <= 10; week++) {
-            rows.add(mapper.readTree("{\"date\": \"2026-08-%02d\", \"ncNet\": %d}".formatted(week, week * 100)));
-        }
-        rows.add(mapper.readTree("{\"date\": \"2026-08-20\", \"ncNet\": null}"));
+    void percentileIsUnknownWhenLatestIsUnknown() {
+        ArrayNode rows = rows(LocalDate.of(2026, 12, 14), LocalDate::toEpochDay);
+        rows.addObject().put("date", "2026-12-21").putNull("ncNet");
+        List<JsonNode> list = new ArrayList<>();
+        rows.forEach(list::add);
+        CotService service = new CotService(mock(StoreReader.class));
 
-        Map<String, Object> summary = new CotService(mock(StoreReader.class)).summarize("Gold", rows);
+        Map<String, Object> summary = service.summarize("금", list);
 
+        assertThat(service.summarize("금", list.subList(0, list.size() - 1)).get("percentile")).as("직전 주까지면 나오는 자료").isEqualTo(100.0);
         assertThat(summary.get("ncNet")).isNull();
         assertThat(summary.get("percentile")).isNull();
     }
@@ -154,7 +154,7 @@ class CotServiceTest {
         assertThat(summary.get("percentile")).isEqualTo(100.0);
     }
 
-    /** 그 COT 행과, 앞뒤로 넉넉한 평일 종가가 있는 저장본으로 만든 금의 극단 성적(52주·상하위 5%). */
+    /** 그 COT 행과, 앞뒤로 넉넉한 평일 종가(날마다 다름 — 출발일이 바뀌면 수익률도 바뀜)가 있는 저장본으로 만든 금의 극단 성적(52주·상하위 5%). */
     private static Map<String, Object> goldExtremes(ArrayNode rows) {
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode cot = mapper.createObjectNode();
@@ -166,7 +166,7 @@ class CotServiceTest {
         for (LocalDate day = LocalDate.of(2023, 10, 2); day.isBefore(LocalDate.of(2027, 6, 1)); day = day.plusDays(1)) {
             if (day.getDayOfWeek() != DayOfWeek.SATURDAY && day.getDayOfWeek() != DayOfWeek.SUNDAY) {
                 dates.add(day.toString());
-                closes.add(100.0);
+                closes.add(100 + 10 * Math.sin(day.toEpochDay() / 30.0));
             }
         }
         StoreReader store = mock(StoreReader.class);
@@ -176,6 +176,9 @@ class CotServiceTest {
                 .thenReturn(Optional.of(new Snapshot("sector", history, "json", "ok", null, Instant.now())));
         return new CotService(store).extremes("금", 95, 52);
     }
+
+    /** 신호가 고르게 나오는 물결 — 2026-12-14(주 2회의 시작) 뒤에도 신호가 있습니다. */
+    private static final ToDoubleFunction<LocalDate> WAVE = date -> 1000 * Math.cos(date.toEpochDay() / 40.0) + date.toEpochDay() % 7;
 
     @SuppressWarnings("unchecked")
     private static List<String> longSignals(Map<String, Object> extremes) {
@@ -204,14 +207,38 @@ class CotServiceTest {
     @Test
     @DisplayName("QA-1164: 수요일 기준값이 하나 더 나와도 지난 신호와 비교 기준은 그대로다")
     void aWednesdayReportDoesNotRewriteHistory() {
-        ToDoubleFunction<LocalDate> wave = date -> 1000 * Math.sin(date.toEpochDay() / 40.0) + date.toEpochDay() % 7;
+        Map<String, Object> monday = goldExtremes(rows(LocalDate.of(2027, 3, 1), WAVE));
+        Map<String, Object> wednesday = goldExtremes(rows(LocalDate.of(2027, 3, 3), WAVE));
 
-        Map<String, Object> monday = goldExtremes(rows(LocalDate.of(2027, 3, 1), wave));
-        Map<String, Object> wednesday = goldExtremes(rows(LocalDate.of(2027, 3, 3), wave));
-
-        assertThat(longSignals(monday)).isNotEmpty();
+        assertThat(longSignals(monday)).as("주 2회가 된 뒤의 신호가 있어야 뜻이 있음").contains("2027-02-08");
         assertThat(wednesday.get("sides")).isEqualTo(monday.get("sides"));
         assertThat(wednesday.get("recentEvents")).isEqualTo(monday.get("recentEvents"));
+    }
+
+    @Test
+    @DisplayName("QA-1164: 값이 빈 주 — 월요일 값이 비면 그 주의 다른 기준일로 세고, 주가 통째로 비면 백분위의 표본과 '아무 때나'에서 빼며, 아는 주가 모자라면 판정하지 않는다")
+    @SuppressWarnings("unchecked")
+    void weeksWithoutAValueAreNotCounted() {
+        ArrayNode rows = rows(LocalDate.of(2027, 3, 1), WAVE);
+        rows.forEach(row -> {
+            if (List.of("2026-06-16", "2027-02-08").contains(row.get("date").asString(""))) {
+                ((ObjectNode) row).putNull("ncNet");
+            }
+        });
+        ArrayNode recent = new ObjectMapper().createArrayNode();
+        rows.forEach(row -> {
+            if (row.get("date").asString("").compareTo("2026-01-13") >= 0) {
+                recent.add(row);
+            }
+        });
+
+        Map<String, Object> out = goldExtremes(rows);
+
+        assertThat(longSignals(out).getFirst()).as("02-08(월)이 비어 02-10(수)로").isEqualTo("2027-02-10");
+        assertThat(count(out, "baseline4")).as("2023-10-31 주부터 2027-03-01 주까지 175주에서 빈 한 주를 뺌").isEqualTo(174);
+        assertThat(((List<Map<String, Object>>) out.get("recentEvents")).stream().filter(event -> "2026-10-06".equals(event.get("date"))))
+                .as("앞 52주 가운데 아는 주 51 + 그 주").singleElement().extracting(event -> event.get("percentile")).isEqualTo(100.0 / 52);
+        assertThat(goldExtremes(recent)).as("자리는 60주지만 아는 주는 59주").containsEntry("available", false);
     }
 
     @Test

@@ -153,6 +153,8 @@ class BriefingTest {
         assertThat(rules.get("dayPct").isNull()).as("그 세션 줄이 없으면 일 변화를 만들지 않음").isTrue();
         assertThat(facts.get("notes")).extracting(JsonNode::asString).containsExactly("장부가 이 세션을 아직 처리하지 않은 계좌가 있음 — 그 계좌의 순자산·체결은 직전 처리 기준");
         assertThat(facts(true).get("notes")).extracting(JsonNode::asString).as("한국 — 밤 장부 처리 전").contains(Briefing.KR_LEDGER_NOTE);
+        assertThat(List.of(Briefing.KR_LEDGER_NOTE, Briefing.KR_LEDGER_NOTE_INTRADAY)).as("싣는 노출·평가가 언제 가격인지(QA-1165)")
+                .allSatisfy(note -> assertThat(note).endsWith("그때까지 노출·보유 비중·평가손익은 직전 장부 처리 때의 종가 기준입니다."));
         assertThat(facts(List.of(), List.of(), false).get("notes").get(0).asString()).isEqualTo("매크로 카드 저장본이 없어 시장 값을 싣지 못함");
     }
 
@@ -359,6 +361,10 @@ class BriefingTest {
                 .isEqualTo("충족 LEDGER (13:14 ET 장중 110)");
         assertThat(priced(List.of(holding(PaperBooks.CLAUDE, "AAA", 110.0, Instant.parse("2026-11-27T18:15:00Z"))), early, null, false))
                 .isEqualTo("충족 - (지금 110)");
+        assertThat(priced(List.of(holding(PaperBooks.CLAUDE, "AAA", 110.0, Instant.parse("2026-11-26T18:00:00Z"))), early, null, false))
+                .as("추수감사절 13:00 — 휴장일이라 장중이 아님").isEqualTo("충족 LEDGER (11-25 종가 110)");
+        assertThat(priced(List.of(holding(PaperBooks.CLAUDE, "AAA", 110.0, Instant.parse("2026-11-14T15:00:00Z"))), LocalDate.of(2026, 11, 16), null, false))
+                .as("토요일 10:00").isEqualTo("충족 LEDGER (11-13 종가 110)");
         // 보통 날의 조건 줄은 글자까지 예전 그대로(새 칸 없음).
         assertThat(facts(List.of(), List.of(holding(PaperBooks.CLAUDE, "AAA", 110.0, SEEN)), false).get("books").get(0).get("conditions").toString())
                 .isEqualTo("[{\"metric\":\"AAA\",\"op\":\"ABOVE\",\"level\":100.0,\"then\":\"다시 본다\",\"current\":110.0,\"status\":\"충족\"}]");
