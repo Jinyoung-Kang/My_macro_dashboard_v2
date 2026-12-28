@@ -199,8 +199,9 @@ public class PaperBriefingJob {
         }
         Instant started = now;
         MacroCards macro = macro();
-        Map<String, Object> facts = Briefing.facts(market.code(), session, previous, close, now, macro.items(), macro.collectedAt(),
-                bookData(books, session, previous), korea);
+        List<Briefing.BookData> data = bookData(books, session, previous);
+        Map<String, Object> facts = Briefing.facts(market.code(), session, previous, close, now, macro.items(), macro.collectedAt(), data,
+                Briefing.prices(market, calendar, session, data, korea ? krWatch() : null, korea), korea);
         JsonNode factsNode = mapper.valueToTree(facts);
         String factsText = mapper.writer().without(SerializationFeature.INDENT_OUTPUT).writeValueAsString(factsNode);
         Opinion opinion = opinion(market, factsText);
@@ -302,6 +303,11 @@ public class PaperBriefingJob {
             out.addAll(Json.array(category, "items"));
         }
         return new MacroCards(out, stored.map(Snapshot::collectedAt).orElse(null));
+    }
+
+    /** 한국 장중 스탑 감시 저장본의 본문(없으면 null) — 저장본만 읽습니다(수집을 깨우지 않음). 어느 세션 것인지는 {@link Briefing#prices}가 종목마다 봅니다. */
+    private JsonNode krWatch() {
+        return reader.readStored(Datasets.SNAP_PAPER_STOPWATCH_KR).map(Snapshot::payload).orElse(null);
     }
 
     /** 계좌마다의 재료 — 장부를 읽기만 합니다. */

@@ -10,7 +10,6 @@ import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.NavRow;
 import com.macrodash.store.Snapshot;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.ObjectNode;
@@ -454,7 +453,6 @@ class PaperBriefingJobTest {
     }
 
     @Test
-    @Disabled("QA-1165 — 수정 전에는 전날 밤 장부의 종가로 매기고 '(지금 …)'이라고 적음")
     @DisplayName("QA-1165 한국 마감 직후 브리핑의 종목 가격 조건은 그 세션 장중 감시의 마지막 가격으로 매기고 그 시각을 적는다 — 감시 값이 없으면 장부 가격의 날짜를 "
             + "밝힌다(전날 종가를 '지금'이라고 하지 않음)")
     void krPriceConditionsSayWhenThePriceIsFrom() {
@@ -475,7 +473,6 @@ class PaperBriefingJobTest {
     }
 
     @Test
-    @Disabled("QA-1165 — 수정 전에는 마감 전에 받은 가격도 '(지금 …)'이라고 적음")
     @DisplayName("QA-1165 미국 장부가 마감 뒤 관측치를 아직 받지 못했으면 종목 가격 조건에 그 가격의 시각을 적는다 — 받은 날은 지금처럼 '(지금 …)'")
     void usPriceConditionsSayWhenTheLedgerIsBehind() {
         for (String at : List.of("2026-11-12T20:15:40Z", "2026-11-12T21:15:40Z")) {   // 뉴욕 15:15(장중)·16:15(마감 뒤)

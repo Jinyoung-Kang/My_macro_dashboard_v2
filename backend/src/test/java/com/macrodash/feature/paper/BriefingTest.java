@@ -2,6 +2,9 @@ package com.macrodash.feature.paper;
 
 import com.macrodash.analytics.CarriedConditions;
 import com.macrodash.analytics.FigureCheck;
+import com.macrodash.analytics.KrxCalendar;
+import com.macrodash.analytics.TradingCalendar;
+import com.macrodash.analytics.UsMarketCalendar;
 import com.macrodash.store.PaperStore.Book;
 import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.DecisionSummary;
@@ -34,6 +37,11 @@ class BriefingTest {
     private static final LocalDate PREVIOUS = LocalDate.of(2026, 11, 11);
     private static final Instant CLOSE = Instant.parse("2026-11-12T21:00:00Z");
     private static final Instant NOW = Instant.parse("2026-11-12T21:30:00Z");
+    /** 마감 뒤 관측치를 받은 때(뉴욕 16:15:40 — 서울로는 다음 날 새벽이라 두 시장 모두 그 세션 종가가 나온 뒤). */
+    private static final Instant SEEN = Instant.parse("2026-11-12T21:15:40Z");
+    private static final TradingCalendar NYSE = UsMarketCalendar.CALENDAR;
+    private static final TradingCalendar KRX = new KrxCalendar(KrPaperMarket.holidaysByYear(KrFixtures.holidaysPayload(2026, 2027)), List.of(),
+            Map.of());
 
     private static JsonNode card(String key, String name, Double price, Double pct) {
         ObjectNode node = MAPPER.createObjectNode().put("key", key).put("name", name);
@@ -43,7 +51,11 @@ class BriefingTest {
     }
 
     private static Position position(String code, String ticker, int qty, double avgCost, Double last) {
-        return new Position(code, ticker, qty, avgCost, PREVIOUS, CLOSE, avgCost, null, last, null, false, null, 0, null);
+        return position(code, ticker, qty, avgCost, last, last == null ? null : SEEN);
+    }
+
+    private static Position position(String code, String ticker, int qty, double avgCost, Double last, Instant at) {
+        return new Position(code, ticker, qty, avgCost, PREVIOUS, CLOSE, avgCost, null, last, at, false, null, 0, null);
     }
 
     private static List<Briefing.BookData> books() {
@@ -73,7 +85,18 @@ class BriefingTest {
     private static JsonNode facts(boolean korea) {
         List<JsonNode> macro = List.of(card("us10y", "미 10년", 5.125, 0.5), card("sp500", "S&P 500", 6800.12, -1.23),
                 card("gold", "금", null, null), card("vix", "VIX", 20.0, 3.0));
-        return MAPPER.valueToTree(Briefing.facts(korea ? "KR" : "US", SESSION, PREVIOUS, CLOSE, NOW, macro, books(), korea));
+        return facts(macro, books(), korea);
+    }
+
+    private static JsonNode facts(List<JsonNode> macro, List<Briefing.BookData> books, boolean korea) {
+        return facts(macro, books, SESSION, null, korea);
+    }
+
+    /** 작업({@link PaperBriefingJob})과 같은 차례 — 종목 가격을 고르고({@link Briefing#prices}) 사실을 만듦. */
+    private static JsonNode facts(List<JsonNode> macro, List<Briefing.BookData> books, LocalDate session, JsonNode watch, boolean korea) {
+        PaperMarket market = korea ? KrPaperMarket.INSTANCE : UsPaperMarket.INSTANCE;
+        return MAPPER.valueToTree(Briefing.facts(market.code(), session, PREVIOUS, CLOSE, NOW, macro, null, books,
+                Briefing.prices(market, korea ? KRX : NYSE, session, books, watch, korea), korea));
     }
 
     @Test
@@ -130,8 +153,7 @@ class BriefingTest {
         assertThat(rules.get("dayPct").isNull()).as("그 세션 줄이 없으면 일 변화를 만들지 않음").isTrue();
         assertThat(facts.get("notes")).extracting(JsonNode::asString).containsExactly("장부가 이 세션을 아직 처리하지 않은 계좌가 있음 — 그 계좌의 순자산·체결은 직전 처리 기준");
         assertThat(facts(true).get("notes")).extracting(JsonNode::asString).as("한국 — 밤 장부 처리 전").contains(Briefing.KR_LEDGER_NOTE);
-        assertThat(MAPPER.valueToTree(Briefing.facts("US", SESSION, PREVIOUS, CLOSE, NOW, List.of(), List.of(), false)).get("notes").get(0)
-                .asString()).isEqualTo("매크로 카드 저장본이 없어 시장 값을 싣지 못함");
+        assertThat(facts(List.of(), List.of(), false).get("notes").get(0).asString()).isEqualTo("매크로 카드 저장본이 없어 시장 값을 싣지 못함");
     }
 
     @Test
@@ -147,8 +169,8 @@ class BriefingTest {
         Briefing.BookData recorded = new Briefing.BookData(rules, state, nav, List.of(), List.of(stop), List.of(7L), List.of(), List.of(), List.of(),
                 Map.of(), List.of(7L));
         Briefing.BookData night = new Briefing.BookData(rules, state, nav, List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
-        JsonNode on = MAPPER.valueToTree(Briefing.facts("KR", SESSION, PREVIOUS, CLOSE, NOW, List.of(), List.of(recorded), true));
-        JsonNode off = MAPPER.valueToTree(Briefing.facts("KR", SESSION, PREVIOUS, CLOSE, NOW, List.of(), List.of(night), true));
+        JsonNode on = facts(List.of(), List.of(recorded), true);
+        JsonNode off = facts(List.of(), List.of(night), true);
         assertThat(on.get("notes")).extracting(JsonNode::asString).contains(Briefing.KR_LEDGER_NOTE_INTRADAY).doesNotContain(Briefing.KR_LEDGER_NOTE);
         assertThat(on.get("books").get(0).get("fills").get(0).get("stop").asBoolean()).isTrue();
         assertThat(on.get("books").get(0).get("navDate").asString()).as("표시 날짜는 직전 처리일(ADR 0045 알려진 차이)").isEqualTo(PREVIOUS.toString());
@@ -196,7 +218,7 @@ class BriefingTest {
         stale.put("isStale", true).put("lastTs", "2026-11-11 05:59 KST (TradingView 수집 시각)");
         ObjectNode fresh = (ObjectNode) card("sp500", "S&P 500", 6800.12, -1.23);
         fresh.put("isStale", false).put("lastTs", "2026-11-13 05:59 KST");
-        JsonNode facts = MAPPER.valueToTree(Briefing.facts("US", SESSION, PREVIOUS, CLOSE, NOW, List.of(stale, fresh), books(), false));
+        JsonNode facts = facts(List.of(stale, fresh), books(), false);
 
         assertThat(facts.get("macro").get(1).toString()).isEqualTo("{\"key\":\"us10y\",\"name\":\"미 10년\",\"price\":5.125,\"pct\":0.5,"
                 + "\"isStale\":true,\"lastTs\":\"2026-11-11 05:59 KST (TradingView 수집 시각)\"}");
@@ -231,10 +253,9 @@ class BriefingTest {
         conditions.add(new CarriedConditions.Condition("usdkrw", CarriedConditions.ABOVE, 1_400.0, "환율 확인"));
         ObjectNode stale = (ObjectNode) card("us30y", "미 30년", 5.2, 0.1);
         stale.put("isStale", true).put("lastTs", "2026-11-11 05:59 KST");
-        JsonNode facts = MAPPER.valueToTree(Briefing.facts("US", SESSION, PREVIOUS, CLOSE, NOW,
-                List.of(card("sp500", "S&P 500", 6800.12, -1.23), stale, card("usdkrw", "원/달러", 1_410.0, 0.2)),
+        JsonNode facts = facts(List.of(card("sp500", "S&P 500", 6800.12, -1.23), stale, card("usdkrw", "원/달러", 1_410.0, 0.2)),
                 List.of(new Briefing.BookData(claude, new BookState(PaperBooks.CLAUDE, 5_000, 100_000, 95_000, 95.0, CLOSE, CLOSE, SESSION, CLOSE),
-                        List.of(), positions, List.of(), List.of(), List.of(), List.of(), conditions)), false));
+                        List.of(), positions, List.of(), List.of(), List.of(), List.of(), conditions)), false);
 
         JsonNode book = facts.get("books").get(0);
         assertThat(book.get("positions")).as("싣는 보유는 그대로 8종목").hasSize(Briefing.MAX_POSITIONS);
@@ -256,9 +277,9 @@ class BriefingTest {
                 new CarriedConditions.Condition("HYOAS", CarriedConditions.BELOW, 3.0, "매도 검토", "AAA"),
                 new CarriedConditions.Condition("us10y", CarriedConditions.ABOVE, 5.1, "금리 확인"),
                 new CarriedConditions.Condition("cpi", CarriedConditions.ABOVE, 3.0, "직접 확인"));
-        JsonNode facts = MAPPER.valueToTree(Briefing.facts("US", SESSION, PREVIOUS, CLOSE, NOW, List.of(card("us10y", "미 10년", 5.125, 0.5)),
+        JsonNode facts = facts(List.of(card("us10y", "미 10년", 5.125, 0.5)),
                 List.of(new Briefing.BookData(claude, null, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), conditions,
-                        Map.of("hyOas", 2.91, "us10y", 4.9), List.of())), false));
+                        Map.of("hyOas", 2.91, "us10y", 4.9), List.of())), false);
 
         JsonNode rows = facts.get("books").get(0).get("conditions");
         assertThat(rows).extracting(c -> c.get("status").asString() + " " + c.get("current") + " " + c.path("valueFrom").asString("-"))
@@ -267,6 +288,129 @@ class BriefingTest {
         assertThat(Briefing.message(facts, null, null, null))
                 .contains(PaperTelegram.sub("hyOas > 3.5 — 미충족(결정 때 2.91)")).contains(PaperTelegram.sub("[AAA] HYOAS < 3 — 충족(결정 때 2.91)"))
                 .contains(PaperTelegram.sub("us10y > 5.1 — 충족(지금 5.125)")).contains(PaperTelegram.sub("cpi > 3 — 평가 불가"));
+    }
+
+    /** 종목 하나를 든 계좌 하나 — 조건은 그 종목이 100을 넘으면. */
+    private static Briefing.BookData holding(String code, String ticker, Double last, Instant at) {
+        Book book = new Book(code, PaperBooks.KIND_CLAUDE, code, 100_000, PREVIOUS, PaperBooks.ACTIVE, CLOSE);
+        return new Briefing.BookData(book, null, List.of(), List.of(position(code, ticker, 10, 100, last, at)), List.of(), List.of(), List.of(), List.of(),
+                List.of(new CarriedConditions.Condition(ticker, CarriedConditions.ABOVE, 100.0, "다시 본다")));
+    }
+
+    /** 장중 스탑 감시 저장본 — 종목마다 봉 목록('라벨 종가 거래량'). */
+    private static ObjectNode watch(LocalDate session, String ticker, String... bars) {
+        ObjectNode payload = MAPPER.createObjectNode();
+        ObjectNode entry = payload.putObject("tickers").putObject(ticker).put("session", session.toString());
+        tools.jackson.databind.node.ArrayNode array = entry.putArray("bars");
+        for (String bar : bars) {
+            String[] parts = bar.split(" ");
+            array.addObject().put("label", parts[0]).put("c", Double.parseDouble(parts[1])).put("v", Integer.parseInt(parts[2]));
+        }
+        return payload;
+    }
+
+    /** 그 계좌들의 첫 조건 — '상태 값 valueFrom valueAt'(칸이 없으면 -)과 텔레그램에 적는 괄호. */
+    private static String priced(List<Briefing.BookData> books, LocalDate session, JsonNode watch, boolean korea) {
+        JsonNode facts = facts(List.of(), books, session, watch, korea);
+        JsonNode c = facts.get("books").get(0).get("conditions").get(0);
+        String line = PaperTelegram.plain(Briefing.message(facts, null, null)).lines().filter(l -> l.contains(" > 100 — ")).findFirst().orElseThrow();
+        return c.get("status").asString() + " " + c.path("valueFrom").asString("-") + " " + line.substring(line.indexOf(" — ") + 3 + c.get("status").asString().length());
+    }
+
+    @Test
+    @DisplayName("QA-1165 한국 장부 가격의 때 — 그 세션 20:30 뒤에 받은 것만 '지금'이고, 그 전에 받은 것은 받은 시각과 상관없이 그때 나와 있던 마지막 종가의 날짜(낮에 "
+            + "다시 저장된 저장본·주말·휴장일 포함). 시각을 모르면 '시각 모름'")
+    void krLedgerPricesCarryTheirCloseDate() {
+        LocalDate monday = LocalDate.of(2026, 12, 28);
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("2026-12-24T21:19:00+09:00", "LEDGER (12-24 종가 110)");
+        expected.put("2026-12-25T21:19:00+09:00", "LEDGER (12-24 종가 110)");    // 성탄절 휴장 — 전날 종가
+        expected.put("2026-12-27T10:00:00+09:00", "LEDGER (12-24 종가 110)");    // 일요일
+        expected.put("2026-12-28T10:00:00+09:00", "LEDGER (12-24 종가 110)");    // 그날 낮에 전날 자료로 다시 저장(QA-331)
+        expected.put("2026-12-28T15:45:00+09:00", "LEDGER (12-24 종가 110)");    // 정규장 마감 뒤여도 장부는 밤 수집의 종가뿐
+        expected.put("2026-12-28T20:29:59+09:00", "LEDGER (12-24 종가 110)");
+        expected.put("2026-12-28T20:30:00+09:00", "- (지금 110)");
+        expected.put("2026-12-28T21:19:00+09:00", "- (지금 110)");
+        expected.forEach((at, text) -> assertThat(priced(List.of(holding(PaperBooks.KR_CLAUDE, "069500", 110.0, java.time.OffsetDateTime.parse(at).toInstant())),
+                monday, null, true)).as(at).isEqualTo("충족 " + text));
+        assertThat(priced(List.of(holding(PaperBooks.KR_CLAUDE, "069500", 110.0, null)), monday, null, true)).isEqualTo("충족 LEDGER (시각 모름 110)");
+        JsonNode unknown = facts(List.of(), List.of(holding(PaperBooks.KR_CLAUDE, "069500", 110.0, null)), monday, null, true)
+                .get("books").get(0).get("conditions").get(0);
+        assertThat(unknown.get(Briefing.VALUE_AT).isNull()).as("모르는 때는 null").isTrue();
+    }
+
+    @Test
+    @DisplayName("QA-1165 미국 장부 가격의 때 — 그 세션 마감 15분 뒤부터 받은 것만 '지금'(조기 폐장일은 그날 마감), 정규장에 받은 것은 뉴욕 시각(다른 날이면 날짜까지), 장 밖에 "
+            + "받은 것은 그때 나와 있던 마지막 종가의 날짜")
+    void usLedgerPricesCarryTheirTime() {
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("2026-11-10T21:15:40Z", "LEDGER (11-10 종가 110)");
+        expected.put("2026-11-11T14:15:40Z", "LEDGER (11-10 종가 110)");          // 뉴욕 09:15 — 개장 전
+        expected.put("2026-11-11T20:15:40Z", "LEDGER (11-11 15:15 ET 장중 110)");  // 앞 세션의 장중
+        expected.put("2026-11-12T01:15:40Z", "LEDGER (11-11 종가 110)");          // 앞 세션 마감 뒤(뉴욕 20:15)
+        expected.put("2026-11-12T14:30:00Z", "LEDGER (09:30 ET 장중 110)");
+        expected.put("2026-11-12T20:15:40Z", "LEDGER (15:15 ET 장중 110)");
+        expected.put("2026-11-12T21:14:59Z", "LEDGER (16:14 ET 장중 110)");        // 지연 시세라 마감 15분 뒤까지는 종가가 아님
+        expected.put("2026-11-12T21:15:00Z", "- (지금 110)");
+        expected.forEach((at, text) -> assertThat(priced(List.of(holding(PaperBooks.CLAUDE, "AAA", 110.0, Instant.parse(at))), SESSION, null, false)).as(at)
+                .isEqualTo("충족 " + text));
+        LocalDate early = LocalDate.of(2026, 11, 27);   // 추수감사절 다음 날 — 뉴욕 13:00 마감
+        assertThat(priced(List.of(holding(PaperBooks.CLAUDE, "AAA", 110.0, Instant.parse("2026-11-27T18:14:59Z"))), early, null, false))
+                .isEqualTo("충족 LEDGER (13:14 ET 장중 110)");
+        assertThat(priced(List.of(holding(PaperBooks.CLAUDE, "AAA", 110.0, Instant.parse("2026-11-27T18:15:00Z"))), early, null, false))
+                .isEqualTo("충족 - (지금 110)");
+        // 보통 날의 조건 줄은 글자까지 예전 그대로(새 칸 없음).
+        assertThat(facts(List.of(), List.of(holding(PaperBooks.CLAUDE, "AAA", 110.0, SEEN)), false).get("books").get(0).get("conditions").toString())
+                .isEqualTo("[{\"metric\":\"AAA\",\"op\":\"ABOVE\",\"level\":100.0,\"then\":\"다시 본다\",\"current\":110.0,\"status\":\"충족\"}]");
+    }
+
+    @Test
+    @DisplayName("QA-1165 장중 감시 값 — 그 세션의 이어받지 않은 항목에서 거래가 있던 마지막 봉의 값과 시각으로 매긴다. 그 세션 종가가 장부에 있으면 장부가 먼저이고, 다른 세션·"
+            + "이어받은 항목·거래 없는 봉뿐이면 장부 가격의 날짜로 적는다")
+    void krWatchPricesJudgeTheConditionBeforeTheNightClose() {
+        LocalDate monday = LocalDate.of(2026, 12, 28);
+        Instant night = java.time.OffsetDateTime.parse("2026-12-24T21:19:00+09:00").toInstant();
+        List<Briefing.BookData> books = List.of(holding(PaperBooks.KR_CLAUDE, "069500", 95.0, night));
+        assertThat(priced(books, monday, watch(monday, "069500", "15:19 101 5", "15:20 102 7"), true)).as("판정도 그 값으로").isEqualTo("충족 WATCH (15:20 장중 102)");
+        assertThat(priced(books, monday, watch(monday, "069500", "15:14 101 5", "15:20 102 0"), true)).as("거래 없는 봉은 건너뛰고 실제 봉의 시각을 적음")
+                .isEqualTo("충족 WATCH (15:14 장중 101)");
+        assertThat(priced(books, monday, watch(LocalDate.of(2026, 12, 24), "069500", "15:20 102 7"), true)).as("앞 세션의 감시 저장본")
+                .isEqualTo("미충족 LEDGER (12-24 종가 95)");
+        ObjectNode carried = watch(monday, "069500", "15:20 102 7");
+        ((ObjectNode) carried.get("tickers").get("069500")).put("isStale", true);
+        assertThat(priced(books, monday, carried, true)).as("이번에 못 받아 이어받은 항목").isEqualTo("미충족 LEDGER (12-24 종가 95)");
+        assertThat(priced(books, monday, watch(monday, "069500", "15:20 102 0"), true)).as("거래 없는 봉뿐").isEqualTo("미충족 LEDGER (12-24 종가 95)");
+        assertThat(priced(books, monday, watch(monday, "005930", "15:20 102 7"), true)).as("다른 종목만 있음").isEqualTo("미충족 LEDGER (12-24 종가 95)");
+        // 밤 장부 처리 뒤에 만든 브리핑 — 종가가 감시 값보다 먼저.
+        assertThat(priced(List.of(holding(PaperBooks.KR_CLAUDE, "069500", 95.0, java.time.OffsetDateTime.parse("2026-12-28T21:19:00+09:00").toInstant())),
+                monday, watch(monday, "069500", "15:20 102 7"), true)).isEqualTo("미충족 - (지금 95)");
+        // 장부에 가격이 아직 없는 보유도 감시 값이 있으면 매김. 둘 다 없으면 평가 불가.
+        assertThat(priced(List.of(holding(PaperBooks.KR_CLAUDE, "069500", null, null)), monday, watch(monday, "069500", "15:20 102 7"), true))
+                .isEqualTo("충족 WATCH (15:20 장중 102)");
+        assertThat(priced(List.of(holding(PaperBooks.KR_CLAUDE, "069500", null, null)), monday, null, true)).isEqualTo("평가 불가 - ");
+    }
+
+    @Test
+    @DisplayName("QA-1165 값을 고르는 자리 — 들고 있지 않은 종목은 감시 저장본에 있어도 평가 불가, 여러 계좌가 들면 가장 늦게 받은 장부 가격, 매크로 카드와 이름이 같으면 카드 값이 "
+            + "먼저이고 때를 적지 않음")
+    void onlyHeldTickersAndTheLatestLedgerPrice() {
+        LocalDate monday = LocalDate.of(2026, 12, 28);
+        Book sold = new Book(PaperBooks.KR_CLAUDE, PaperBooks.KIND_CLAUDE, "한국 Claude 계좌", 100_000, PREVIOUS, PaperBooks.ACTIVE, CLOSE);
+        Briefing.BookData gone = new Briefing.BookData(sold, null, List.of(), List.of(position(PaperBooks.KR_CLAUDE, "069500", 0, 100, 110.0)), List.of(),
+                List.of(), List.of(), List.of(), List.of(new CarriedConditions.Condition("069500", CarriedConditions.ABOVE, 100.0, "다시 본다")));
+        assertThat(priced(List.of(gone), monday, watch(monday, "069500", "15:20 102 7"), true)).as("이미 판 종목").isEqualTo("평가 불가 - ");
+
+        Briefing.BookData behind = holding(PaperBooks.CLAUDE, "AAA", 95.0, Instant.parse("2026-11-12T19:15:40Z"));
+        Briefing.BookData unpriced = holding(PaperBooks.CLAUDE2, "AAA", null, null);
+        Briefing.BookData fresh = holding(PaperBooks.RULES, "AAA", 110.0, SEEN);
+        assertThat(priced(List.of(behind, unpriced, fresh), SESSION, null, false)).as("한 계좌만 뒤처짐").isEqualTo("충족 - (지금 110)");
+        assertThat(priced(List.of(fresh, unpriced, behind), SESSION, null, false)).as("차례와 상관없음").isEqualTo("충족 - (지금 110)");
+        assertThat(priced(List.of(unpriced, behind), SESSION, null, false)).as("가격이 있는 보유").isEqualTo("미충족 LEDGER (14:15 ET 장중 95)");
+
+        Briefing.BookData gold = holding(PaperBooks.CLAUDE, "GOLD", 95.0, Instant.parse("2026-11-12T19:15:40Z"));
+        JsonNode condition = facts(List.of(card("gold", "금", 4_100.0, 0.1)), List.of(gold), false).get("books").get(0).get("conditions").get(0);
+        assertThat(condition.get("current").asDouble()).as("카드 값(예전부터 카드가 먼저)").isEqualTo(4_100.0);
+        assertThat(condition.has(Briefing.VALUE_FROM)).as("장부 가격의 때를 카드 값에 붙이지 않음").isFalse();
     }
 
     private static ObjectNode opinion() {
@@ -397,6 +541,8 @@ class BriefingTest {
         assertThat(schema.validate(ok.deepCopy().put("schemaVersion", 2))).isNotEmpty();
         assertThat(schema.forApi()).isNotNull();
         assertThat(Briefing.PROMPT).as("결정 때의 값을 오늘 확인된 것으로 쓰지 않게(QA-1159)").contains(Briefing.VALUE_FROM + "이 DECISION이면");
+        assertThat(Briefing.PROMPT).as("장중 감시 값·앞 가격을 종가로 쓰지 않게(QA-1165)").contains(Briefing.VALUE_FROM + "이 " + Briefing.WATCH + "이면")
+                .contains(Briefing.LEDGER + "이면 모의 장부에 남은 앞 가격").contains("언제 것인지는 " + Briefing.VALUE_AT);
         assertThat(Briefing.PROMPT).contains("120자 이내").contains("700자 이내").contains("500자 이내").contains("160자 이내").contains("300자 이내")
                 .contains("모의 매매의 입력으로 쓰이지 않는다");
         Map<String, Object> defaults = Briefing.defaultsBody();

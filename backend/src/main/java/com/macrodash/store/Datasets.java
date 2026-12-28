@@ -102,7 +102,8 @@ public final class Datasets {
     public static final String SNAP_PAPER_STOPWATCH_US = "paper.stopwatch.us";
     /**
      * 한국 장중 스탑 감시(ADR 0032 — 수집기 {@code paper_stopwatch_kr}): 한국 모의 책(규칙·Claude 계좌1·2)의 보유 종목과 069500의 토스 1분봉(원시가,
-     * 봉 시각은 끝), 그날 첫 봉, 토스 일봉의 전일 원시·수정 종가. 설정 {@code kr.stopWatch.mode}가 SHADOW·ON일 때 정규장 동안 5분마다.
+     * 봉 시각은 끝), 그날 첫 봉, 토스 일봉의 전일 원시·수정 종가. 설정 {@code kr.stopWatch.mode}가 SHADOW·ON일 때 정규장 동안 5분마다. 한국 마감 브리핑이
+     * 종목 가격에 건 조건을 매길 때도 읽습니다(QA-1165 — 그 세션의 마지막 가격).
      */
     public static final String SNAP_PAPER_STOPWATCH_KR = "paper.stopwatch.kr";
     /**

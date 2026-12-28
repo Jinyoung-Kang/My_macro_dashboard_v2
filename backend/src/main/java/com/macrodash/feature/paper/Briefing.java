@@ -3,6 +3,7 @@ package com.macrodash.feature.paper;
 import com.macrodash.Kst;
 import com.macrodash.analytics.CarriedConditions;
 import com.macrodash.analytics.FigureCheck;
+import com.macrodash.analytics.TradingCalendar;
 import com.macrodash.store.PaperStore.Book;
 import com.macrodash.store.PaperStore.BookState;
 import com.macrodash.store.PaperStore.DecisionSummary;
@@ -15,12 +16,15 @@ import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -54,8 +58,17 @@ final class Briefing {
     static final int MAX_POSITIONS = 8;
     /** 이번 수집에 실패해 이어받은 값이라는 표시(카드·조건) — 참일 때만 칸이 있습니다. */
     static final String STALE = "isStale";
-    /** 조건을 매긴 값의 출처 — 결정 때 값({@link IntradayValues#DECISION})일 때만 칸이 있습니다(지금 값이면 없음). */
+    /**
+     * 조건을 매긴 값의 출처 — 결정 때 값({@link IntradayValues#DECISION})이거나 지금 값이 아닌 종목 가격({@link #WATCH}·{@link #LEDGER})일 때만 칸이 있습니다(지금
+     * 값이면 없음).
+     */
     static final String VALUE_FROM = "valueFrom";
+    /** 그 종목 가격의 때 — 글에 그대로 적는 말('15:20 장중'·'12-24 종가'), 모르면 null. {@link #WATCH}·{@link #LEDGER}일 때만 칸이 있습니다. */
+    static final String VALUE_AT = "valueAt";
+    /** 그 세션 장중 스탑 감시 저장본의 마지막 가격(종가가 아님, QA-1165). */
+    static final String WATCH = "WATCH";
+    /** 그 세션 종가가 아직 들어오지 않은 모의 장부의 앞 가격(QA-1165). */
+    static final String LEDGER = "LEDGER";
     /** 결정 요약의 글자 상한. */
     static final int SUMMARY_CHARS = 240;
 
@@ -65,13 +78,15 @@ final class Briefing {
     static final List<String> KR_MACRO = List.of("kospi", "usdkrw", "jpykrw", "dxy", "us10y", "wti", "sp500_fut", "ndx_fut");
 
     static final String DISCLAIMER = "의견이며 주문이 아닙니다. 모의 매매의 실제 결정은 개장 전 정기 결정이 냅니다.";
-    static final String KR_LEDGER_NOTE = "한국 장부는 밤 수집 뒤에 체결·평가합니다 — 오늘 체결·순자산·수급은 밤 장부 처리 뒤 확정됩니다.";
+    /** 한국 장부 안내 두 판의 끝 — 싣는 노출·보유 평가가 언제 가격인지(QA-1165 — 조건 줄의 종목 가격은 그 줄에 때를 적음). */
+    private static final String KR_VALUED_AT = " 그때까지 노출·보유 비중·평가손익은 직전 장부 처리 때의 종가 기준입니다.";
+    static final String KR_LEDGER_NOTE = "한국 장부는 밤 수집 뒤에 체결·평가합니다 — 오늘 체결·순자산·수급은 밤 장부 처리 뒤 확정됩니다." + KR_VALUED_AT;
     /**
      * {@link #KR_LEDGER_NOTE}의 장중 기록 판(ADR 0045) — 그 세션 체결에 장중에 장부에 적은 감시 스탑 매도가 있을 때만(설정이 아니라 자료로 고름 — 저장한 날의
      * 엇갈림이 없게). 그 매도는 순자산·현금에 먼저 들어가 있고 표시 날짜는 직전 처리일입니다.
      */
     static final String KR_LEDGER_NOTE_INTRADAY = "한국 장부는 장중 감시 스탑 매도를 기록되는 대로 반영했고(순자산·현금에 먼저 들어감 — 표시 날짜는 직전 "
-            + "장부 처리일), 그 밖의 체결·순자산·수급은 밤 장부 처리 뒤 확정됩니다.";
+            + "장부 처리일), 그 밖의 체결·순자산·수급은 밤 장부 처리 뒤 확정됩니다." + KR_VALUED_AT;
 
     /**
      * 브리핑의 시스템 지시문 — 이 뒤에 지금 프레임 판의 렌더링이 붙습니다(주간 복기와 같은 모양). 날짜·설정값이 없는 상수입니다. 길이·개수는
@@ -85,6 +100,7 @@ final class Briefing {
             - 숫자를 다시 나열하지 않는다. 시장 값·계좌별 순자산·체결·조건의 상태는 코드가 글머리에 따로 붙인다 — 너는 그 사실의 해석과 판단만 쓴다.
             - 아래 프레임의 판단 기준으로 쓴다. 해석에는 어떤 자료가 나오면 틀렸다고 볼지(반증 조건)를 붙이고, 단정적인 가격 예측을 하지 않는다.
             - 조건의 valueFrom이 DECISION이면 current는 그 세션 결정 때의 값이다(하루 한 번 나오는 자료) — 오늘 장에서 새로 확인된 것으로 쓰지 않는다.
+            - 조건의 valueFrom이 WATCH이면 current는 그 세션 장중의 마지막 감시 가격이다(시각은 valueAt) — 종가가 아니다. LEDGER이면 모의 장부에 남은 앞 가격이다(언제 것인지는 valueAt) — 그 세션의 종가로 쓰지 않는다.
             - 자료의 notes에 적힌 한계(예: 한국 장부가 그 세션을 아직 처리하지 않음)를 넘어 짐작하지 않는다.
             ## 칸
             - headline: 오늘 한 줄(120자 이내).
@@ -145,28 +161,94 @@ final class Briefing {
     }
 
     /**
+     * 조건을 매길 종목 가격 하나.
+     *
+     * @param from 지금 값이면 null, 아니면 {@link #WATCH}·{@link #LEDGER}
+     * @param at   그 가격의 때({@link #VALUE_AT}) — 지금 값이거나 때를 모르면 null
+     */
+    record Price(double value, String from, String at) {
+    }
+
+    /**
+     * 조건을 매길 종목 가격(QA-1165) — 어느 계좌든 들고 있는 종목마다 하나, 언제 가격인지와 함께. 순수 함수입니다.
+     *
+     * <p>차례: ① 그 세션 종가가 들어온 장부 가격 — 지금 값. 마감보다 늦게 받았는지가 아니라 그 시장의 종가 규칙({@link PaperMarket#closeAvailable})으로
+     * 봅니다(한국 저장본은 낮에 전날 자료로 다시 저장될 수 있어, 받은 시각이 그날이어도 값은 전날 종가 — QA-331) ② 그 세션 장중 감시 저장본의 마지막 가격
+     * ({@link #WATCH}) ③ 장부에 남은 앞 가격({@link #LEDGER}). 한 종목을 여러 계좌가 들면 가장 늦게 받은 장부 가격으로 봅니다 — 한 계좌만 뒤처졌을 때 그 옛
+     * 값으로 다른 계좌의 조건까지 매기지 않게.
+     *
+     * @param watch 그 시장의 장중 스탑 감시 저장본 본문({@code paper.stopwatch.kr}) — 없으면 null
+     */
+    static Map<String, Price> prices(PaperMarket market, TradingCalendar calendar, LocalDate session, List<BookData> books,
+                                     JsonNode watch, boolean korea) {
+        Map<String, Position> held = new LinkedHashMap<>();
+        for (BookData b : books) {
+            b.positions().stream().filter(p -> p.qty() > 0)
+                    .forEach(p -> held.merge(p.ticker(), p, (a, c) -> PRICED_AT.compare(c, a) > 0 ? c : a));
+        }
+        Map<String, Price> out = new LinkedHashMap<>();
+        held.forEach((ticker, p) -> {
+            if (p.lastPrice() != null && p.lastPriceAt() != null && market.closeAvailable(session, p.lastPriceAt(), calendar)) {
+                out.put(ticker, new Price(p.lastPrice(), null, null));
+                return;
+            }
+            StopWatch.Check seen = StopWatch.latest(Json.child(Json.child(watch, "tickers"), ticker), session, calendar, korea);
+            if (seen.price() != null) {
+                out.put(ticker, new Price(seen.price(), WATCH, intradayAt(seen.barAt(), session, calendar, korea)));
+            } else if (p.lastPrice() != null) {
+                out.put(ticker, new Price(p.lastPrice(), LEDGER, ledgerAt(p.lastPriceAt(), market, session, calendar, korea)));
+            }
+        });
+        return out;
+    }
+
+    /** 장부 가격을 받은 차례 — 가격이 없는 보유, 때를 모르는 가격, 이른 가격, 늦은 가격. */
+    private static final Comparator<Position> PRICED_AT = Comparator.comparing((Position p) -> p.lastPrice() != null)
+            .thenComparing(Position::lastPriceAt, Comparator.nullsFirst(Comparator.naturalOrder()));
+
+    private static final DateTimeFormatter MONTH_DAY = DateTimeFormatter.ofPattern("MM-dd");
+    private static final DateTimeFormatter HOUR_MINUTE = DateTimeFormatter.ofPattern("HH:mm");
+
+    /**
+     * 장부 가격의 때 — 그 시각에 종가가 나와 있던 마지막 세션의 'MM-dd 종가'. 미국 장부는 정규장에도 가격을 받으므로 그때 것이면 그 시각입니다(한국 장부는 밤 수집의
+     * 종가뿐). 시각을 모르면 null.
+     */
+    private static String ledgerAt(Instant at, PaperMarket market, LocalDate session, TradingCalendar calendar, boolean korea) {
+        if (at == null) {
+            return null;
+        }
+        LocalDate day = at.atZone(calendar.zone()).toLocalDate();
+        if (market.closeAvailable(day, at, calendar)) {
+            return MONTH_DAY.format(day) + " 종가";
+        }
+        if (!korea && calendar.isTradingDay(day) && !at.isBefore(calendar.openInstant(day))) {
+            return intradayAt(at, session, calendar, false);
+        }
+        return MONTH_DAY.format(calendar.previousTradingDay(day)) + " 종가";
+    }
+
+    /** 장중 가격의 때 — 'HH:mm 장중'(미국은 'HH:mm ET 장중'), 브리핑하는 세션의 날이 아니면 날짜까지. */
+    private static String intradayAt(Instant at, LocalDate session, TradingCalendar calendar, boolean korea) {
+        ZonedDateTime local = at.atZone(calendar.zone());
+        return (local.toLocalDate().equals(session) ? "" : MONTH_DAY.format(local) + " ") + HOUR_MINUTE.format(local) + (korea ? "" : " ET") + " 장중";
+    }
+
+    /**
      * 그날의 사실(JSON으로 옮길 모양 — 키 순서 고정). 순수 함수입니다.
+     *
+     * <p>수집에 실패해 이어받은 카드({@code isStale})에는 그 표시와 카드 시각({@code lastTs} 글자 그대로)을, 그 값에 걸린 조건에는 표시만 더합니다(QA-1121) —
+     * 판정은 그대로 둡니다(결정 패킷이 같은 조건을 매기는 말과 달라지지 않게). 저장본이 세션 마감 전 것이면 참고에 한 줄 적습니다. 지금 값이 아닌 종목 가격으로
+     * 매긴 조건에는 출처와 때를 적습니다(QA-1165). 정상 수집되고 그 세션 종가가 장부에 들어온 날의 사실은 글자까지 예전 그대로입니다.
      *
      * @param session  브리핑하는 세션
      * @param previous 그 세션 전 거래일(순자산 일 변화의 기준)
      * @param macro    매크로 카드 저장본의 항목(key·name·price·pct) — 없으면 빈 목록
+     * @param macroCollectedAt 매크로 카드 저장본의 수집 시각 — 모르면 null(참고 줄 없음)
+     * @param prices   조건을 매길 종목 가격({@link #prices}) — 여기 없는 종목의 조건은 평가 불가
      * @param korea    한국 시장인가(싣는 카드와 장부 한계 문장이 갈림)
      */
-    static Map<String, Object> facts(String market, LocalDate session, LocalDate previous, Instant close, Instant now,
-                                     List<JsonNode> macro, List<BookData> books, boolean korea) {
-        return facts(market, session, previous, close, now, macro, null, books, korea);
-    }
-
-    /**
-     * {@link #facts(String, LocalDate, LocalDate, Instant, Instant, List, List, boolean)}에 매크로 카드 저장본의 수집 시각을 더한 것(QA-1121).
-     * 수집에 실패해 이어받은 카드({@code isStale})에는 그 표시와 카드 시각({@code lastTs} 글자 그대로)을, 그 값에 걸린 조건에는 표시만 더합니다 —
-     * 판정은 그대로 둡니다(결정 패킷이 같은 조건을 매기는 말과 달라지지 않게). 저장본이 세션 마감 전 것이면 참고에 한 줄 적습니다. 정상
-     * 수집된 날의 사실은 글자까지 예전 그대로입니다.
-     *
-     * @param macroCollectedAt 매크로 카드 저장본의 수집 시각 — 모르면 null(참고 줄 없음)
-     */
-    static Map<String, Object> facts(String market, LocalDate session, LocalDate previous, Instant close, Instant now,
-                                     List<JsonNode> macro, Instant macroCollectedAt, List<BookData> books, boolean korea) {
+    static Map<String, Object> facts(String market, LocalDate session, LocalDate previous, Instant close, Instant now, List<JsonNode> macro,
+                                     Instant macroCollectedAt, List<BookData> books, Map<String, Price> prices, boolean korea) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("market", market);
         out.put("session", session.toString());
@@ -283,10 +365,15 @@ final class Briefing {
                 staleValues.put(key, price);
             }
         }
-        for (BookData b : books) {
-            b.positions().stream().filter(p -> p.qty() > 0 && p.lastPrice() != null)
-                    .forEach(p -> values.putIfAbsent(p.ticker(), p.lastPrice()));
-        }
+        // 카드에 없는 이름만 종목 가격으로 — 값과 그 때를 같은 표에서 함께 꺼냅니다(QA-1165). 이름이 카드와 같으면 카드 값이 먼저라 때를 적지 않습니다.
+        Set<String> cardNames = CarriedConditions.index(values).keySet();
+        Map<String, Price> priced = new LinkedHashMap<>();
+        prices.forEach((ticker, price) -> {
+            String name = CarriedConditions.key(ticker);
+            if (!cardNames.contains(name) && priced.putIfAbsent(name, price) == null) {
+                values.put(ticker, price.value());
+            }
+        });
         // 결정 패킷은 매기는데 카드에는 없는 이름(하루 한 번 자료)은 그 세션 결정 때의 값으로 매기고 valueFrom으로 밝힙니다(QA-1159 — 장중 판단의 값 채우기
         // ADR 0056과 같은 이름·같은 표기). 지금 값이 있으면 지금 값이 먼저입니다. 결정 때의 종목 가격으로는 채우지 않습니다(판 종목의 조건은 평가 불가 그대로).
         Map<String, Double> staleIndexed = CarriedConditions.index(staleValues);
@@ -307,6 +394,11 @@ final class Briefing {
                 c.put("status", e.status());
                 if (e.current() != null && IntradayValues.DECISION.equals(table.from(e.condition().metric()))) {
                     c.put(VALUE_FROM, IntradayValues.DECISION);
+                }
+                Price price = e.current() == null ? null : priced.get(CarriedConditions.key(e.condition().metric()));
+                if (price != null && price.from() != null) {
+                    c.put(VALUE_FROM, price.from());
+                    c.put(VALUE_AT, price.at());
                 }
                 if (CarriedConditions.evaluate(e.condition(), staleIndexed).current() != null) {
                     c.put(STALE, true);
@@ -486,12 +578,26 @@ final class Briefing {
             String holding = Json.asText(c, "ticker");
             conditions.add((holding == null ? "" : "[" + holding + "] ") + Json.asText(c, "metric") + (CarriedConditions.ABOVE.equals(Json.asText(c, "op")) ? " > " : " < ")
                     + number(Json.asDouble(c, "level")) + " — " + Json.asText(c, "status")
-                    + (Json.asDouble(c, "current") == null ? ""
-                            : (Json.asBoolean(c, STALE) ? "(이전 값 " : IntradayValues.DECISION.equals(Json.asText(c, VALUE_FROM)) ? "(결정 때 "
-                                    : "(지금 ") + number(Json.asDouble(c, "current")) + ")"));
+                    + (Json.asDouble(c, "current") == null ? "" : "(" + valueWhen(c) + " " + number(Json.asDouble(c, "current")) + ")"));
         }
         group(lines, "조건", conditions);
         return PaperTelegram.section(Json.asText(book, "label"), lines);
+    }
+
+    /** 조건을 매긴 값이 언제 것인지 — 이어받은 카드, 결정 때 값, 때를 적은 종목 가격(때를 모르면 '시각 모름'), 그 밖은 지금 값. */
+    private static String valueWhen(JsonNode condition) {
+        String from = Json.asText(condition, VALUE_FROM);
+        if (Json.asBoolean(condition, STALE)) {
+            return "이전 값";
+        }
+        if (from == null) {
+            return "지금";
+        }
+        if (IntradayValues.DECISION.equals(from)) {
+            return "결정 때";
+        }
+        String at = Json.asText(condition, VALUE_AT);
+        return at == null ? "시각 모름" : at;
     }
 
     private static void group(List<String> lines, String name, List<String> rows) {
