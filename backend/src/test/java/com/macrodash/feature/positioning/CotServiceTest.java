@@ -7,15 +7,18 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.ToDoubleFunction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -95,5 +98,110 @@ class CotServiceTest {
             assertThat((List<Map<String, Object>>) out.get("sides")).extracting(side -> side.get("rule")).containsExactly(
                     "비상업 순포지션이 과거 8주 중 상위 " + tail + "% 이내", "비상업 순포지션이 과거 8주 중 하위 " + tail + "% 이내");
         });
+    }
+
+    /**
+     * COT의 기준일 — 2023-10-31부터 화요일마다 주 1회(2025-11-11 휴일 주만 앞날인 월요일), 2026-12-14부터 월·수요일 주 2회. 2026-12-21까지면 운영 저장본과
+     * 같은 166행입니다.
+     */
+    private static List<LocalDate> reportDates(LocalDate last) {
+        List<LocalDate> dates = new ArrayList<>();
+        for (LocalDate tuesday = LocalDate.of(2023, 10, 31); !tuesday.isAfter(LocalDate.of(2026, 12, 8)); tuesday = tuesday.plusWeeks(1)) {
+            dates.add(tuesday.equals(LocalDate.of(2025, 11, 11)) ? tuesday.minusDays(1) : tuesday);
+        }
+        for (LocalDate monday = LocalDate.of(2026, 12, 14); !monday.isAfter(last); monday = monday.plusWeeks(1)) {
+            dates.add(monday);
+            if (!monday.plusDays(2).isAfter(last)) {
+                dates.add(monday.plusDays(2));
+            }
+        }
+        return dates;
+    }
+
+    private static ArrayNode rows(LocalDate last, ToDoubleFunction<LocalDate> net) {
+        ArrayNode rows = new ObjectMapper().createArrayNode();
+        reportDates(last).forEach(date -> rows.addObject().put("date", date.toString()).put("ncNet", net.applyAsDouble(date)));
+        return rows;
+    }
+
+    private static Map<String, Object> summary(LocalDate last, ToDoubleFunction<LocalDate> net) {
+        List<JsonNode> list = new ArrayList<>();
+        rows(last, net).forEach(list::add);
+        return new CotService(mock(StoreReader.class)).summarize("금", list);
+    }
+
+    /** 1·4·13주 변화가 견준 두 기준일 사이의 날 수 — 순포지션을 날짜 번호로 두면 변화 값이 곧 날 수입니다. */
+    private static List<Object> spans(LocalDate last) {
+        Map<String, Object> summary = summary(last, LocalDate::toEpochDay);
+        return List.of(summary.get("change1w"), summary.get("change4w"), summary.get("change13w"));
+    }
+
+    @Test
+    @Disabled("QA-1164 재현 — 한 행을 한 주로 세어 주 2회 발표에서 기간이 이름보다 짧다")
+    @DisplayName("QA-1164: 주 2회 발표에서도 1·4·13주 변화는 7·28·91일 앞에 가장 가까운 기준일과 견준다")
+    void changesSpanTheWeeksTheyName() {
+        assertThat(spans(LocalDate.of(2026, 12, 8))).as("주 1회였던 때").containsExactly(7.0, 28.0, 91.0);
+        assertThat(spans(LocalDate.of(2026, 12, 16))).as("12-08 · 11-17 · 09-15(화)와").containsExactly(8.0, 29.0, 92.0);
+        assertThat(spans(LocalDate.of(2026, 12, 21))).as("12-14(월) · 11-24 · 09-22(화)와").containsExactly(7.0, 27.0, 90.0);
+        assertThat(spans(LocalDate.of(2027, 6, 30))).as("주 2회만 남은 때").containsExactly(7.0, 28.0, 91.0);
+    }
+
+    @Test
+    @Disabled("QA-1164 재현 — 저장된 행을 모두 세어 156주보다 앞선 주와 같은 주의 두 번째 값이 섞인다")
+    @DisplayName("QA-1164: 3년 백분위는 최신 기준일에서 156주 앞까지, 한 주에 한 값으로만 센다")
+    void percentileCountsEachWeekOnceWithinThreeYears() {
+        // 156주보다 앞선 여덟 주와 같은 주의 수요일 값만 최신 값보다 큽니다 — 셈에 들면 100%가 아닙니다.
+        Map<String, Object> summary = summary(LocalDate.of(2026, 12, 21), date -> date.equals(LocalDate.of(2026, 12, 21)) ? 50
+                : date.isBefore(LocalDate.of(2023, 12, 22)) || date.equals(LocalDate.of(2026, 12, 16)) ? 100 : 0);
+
+        assertThat(summary.get("percentile")).isEqualTo(100.0);
+    }
+
+    /** 그 COT 행과, 앞뒤로 넉넉한 평일 종가가 있는 저장본으로 만든 금의 극단 성적(52주·상하위 5%). */
+    private static Map<String, Object> goldExtremes(ArrayNode rows) {
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode cot = mapper.createObjectNode();
+        cot.set("rows", rows);
+        ObjectNode history = mapper.createObjectNode();
+        ObjectNode gold = history.putObject("tickers").putObject("GLD");
+        ArrayNode dates = gold.putArray("dates");
+        ArrayNode closes = gold.putArray("close");
+        for (LocalDate day = LocalDate.of(2023, 10, 2); day.isBefore(LocalDate.of(2027, 6, 1)); day = day.plusDays(1)) {
+            if (day.getDayOfWeek() != DayOfWeek.SATURDAY && day.getDayOfWeek() != DayOfWeek.SUNDAY) {
+                dates.add(day.toString());
+                closes.add(100.0);
+            }
+        }
+        StoreReader store = mock(StoreReader.class);
+        when(store.read(anyString(), anyLong(), eq("cot_history")))
+                .thenReturn(Optional.of(new Snapshot("cot", cot, "json", "ok", null, Instant.now())));
+        when(store.read(anyString(), anyLong(), eq("sector_history")))
+                .thenReturn(Optional.of(new Snapshot("sector", history, "json", "ok", null, Instant.now())));
+        return new CotService(store).extremes("금", 95, 52);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> longSignals(Map<String, Object> extremes) {
+        return ((List<Map<String, Object>>) extremes.get("recentEvents")).stream()
+                .filter(event -> "극단 롱".equals(event.get("side"))).map(event -> String.valueOf(event.get("date"))).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int count(Map<String, Object> extremes, String column) {
+        Map<String, Object> longSide = ((List<Map<String, Object>>) extremes.get("sides")).getFirst();
+        return (int) ((Map<String, Object>) longSide.get(column)).get("count");
+    }
+
+    @Test
+    @Disabled("QA-1164 재현 — 같은 주의 극단을 두 번 센다")
+    @DisplayName("QA-1164: 같은 주의 월·수요일 값이 모두 극단이어도 신호는 한 번이고, 비교 기준 '아무 때나'도 한 주에 한 번 센다")
+    void aWeekIsOneSignal() {
+        // 줄곧 내려오다 마지막 두 주만 가장 높습니다 — 12-14(월)·12-16(수)·12-21(월).
+        Map<String, Object> out = goldExtremes(rows(LocalDate.of(2026, 12, 21),
+                date -> date.isBefore(LocalDate.of(2026, 12, 14)) ? -date.toEpochDay() : date.toEpochDay()));
+
+        assertThat(longSignals(out)).containsExactly("2026-12-21", "2026-12-14");
+        assertThat(count(out, "h4")).isEqualTo(2);
+        assertThat(count(out, "baseline4")).as("2023-10-31 주부터 2026-12-21 주까지").isEqualTo(165);
     }
 }
