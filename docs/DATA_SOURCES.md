@@ -130,7 +130,7 @@ crumb·쿠키를 받지 못하면 요청마다 다시 받아, 출처가 끊긴 �
 | `paper.quotes`·`sector.etf_history`·`equity.price_history`·`macro.fx_history`·`ticker.VIX.5y`·`ticker.MOVE.5y` | 미국 세션 S는 다음 날 뉴욕 01:00까지 |
 | FRED 일별 9개 | 마지막으로 끝난 미국 세션보다 4세션 이상 뒤 |
 | `NFCI`·`STLFSI4` / `CPF3M` | 16일 / 75일 초과 |
-| `liquidity.fed_net` | `componentDates`의 `WALCL`·`WTREGEN` 가운데 이른 날짜가 11일 초과 |
+| `liquidity.fed_net` | `componentDates`의 `WALCL`·`WTREGEN` 가운데 이른 날짜가 13일 초과(연휴로 발표가 다음 월요일로 밀린 주의 12일까지 정상) |
 | `cot.multi_asset` | 15일 초과 |
 | `paper.kr.quotes` | 한국 거래일 당일 23:30 KST까지 |
 | `kr.fsc_prices_meta` | 다음 한국 거래일 19:00 KST까지 |

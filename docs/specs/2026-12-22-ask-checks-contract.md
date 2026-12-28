@@ -424,7 +424,7 @@ public interface AccountAnswerSource {
 | `ticker.VIX.5y`·`ticker.MOVE.5y` | `points[-1].date`의 **앞 10글자**(시각과 시간대가 붙어 있음) | 같음 | 켬 |
 | FRED 일별 9개: `DGS2`·`DGS10`·`DGS30`·`DGS3MO`·`DFII10`·`T10Y3M`·`T10YIE`·`BAMLH0A0HYM2`·`BAMLC0A0CM` | `points[-1].date` | 마지막으로 끝난 미국 세션보다 4세션 이상 뒤 | 켬 |
 | `NFCI`·`STLFSI4` / `CPF3M` | 같음 | 16일 / 75일 | 켬 |
-| `liquidity.fed_net` | 새 칸 `componentDates: {"WALCL": "…", "WTREGEN": "…", "RRPONTSYD": "…"}`(채우기 전 원 시계열의 끝 날짜). `rows`는 앞 값으로 채워져 쓸 수 없음 | `WALCL`·`WTREGEN` 11일. `RRPONTSYD`는 날짜만 | 켬 |
+| `liquidity.fed_net` | 새 칸 `componentDates: {"WALCL": "…", "WTREGEN": "…", "RRPONTSYD": "…"}`(채우기 전 원 시계열의 끝 날짜). `rows`는 앞 값으로 채워져 쓸 수 없음 | `WALCL`·`WTREGEN` 13일(처음 11일 — 2026-12-28 고침, QA-1163). `RRPONTSYD`는 날짜만 | 켬 |
 | `cot.multi_asset` | `assets[n].rows[-1].date` 가운데 가장 이른 날짜(`isStale` 뺌) | 15일 | 켬 |
 | `paper.kr.quotes` | `codes[code].bars[-1].date`의 최빈값(`isStale` 뺌 — `session`은 받으려던 세션이라 쓰지 않음) | 한국 거래일 23:30까지(서버 실행 기록 11-09~12-22의 거래일 밤은 모두 21:23까지 한 번에 받음) | 켬 |
 | `kr.fsc_prices_meta` | `latestBasDt` | 다음 거래일 19:00까지 | 켬 |
