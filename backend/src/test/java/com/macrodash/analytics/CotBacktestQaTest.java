@@ -1,11 +1,13 @@
 package com.macrodash.analytics;
 
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,5 +77,50 @@ class CotBacktestQaTest {
         assertThat(ForwardReturns.forwardReturn(prices, LocalDate.of(2024, 8, 13), 13))
                 .as("8월 신호를 10-09 종가에서 출발시키면 안 됨")
                 .isNull();
+    }
+
+    /** 2025년 가을 연방정부 셧다운과 그해 연말 휴무로 늦게 공시된 주(기준일 → 공시일) — CFTC 특별 공지 2025-12-09, 12-23 기준분은 12-19 공지. */
+    private static final Map<LocalDate, LocalDate> LATE_2025 = Map.ofEntries(
+            late("2025-09-30", "2025-11-19"), late("2025-10-07", "2025-11-21"), late("2025-10-14", "2025-11-25"),
+            late("2025-10-21", "2025-12-02"), late("2025-10-28", "2025-12-05"), late("2025-11-04", "2025-12-09"),
+            late("2025-11-10", "2025-12-10"), late("2025-11-18", "2025-12-12"), late("2025-11-25", "2025-12-15"),
+            late("2025-12-02", "2025-12-17"), late("2025-12-09", "2025-12-19"), late("2025-12-16", "2025-12-23"),
+            late("2025-12-23", "2025-12-31"));
+
+    private static Map.Entry<LocalDate, LocalDate> late(String asOf, String release) {
+        return Map.entry(LocalDate.parse(asOf), LocalDate.parse(release));
+    }
+
+    @Test
+    @Disabled("QA-1166 재현 — 늦게 공시된 주도 기준일 4일 뒤에서 출발한다")
+    @DisplayName("QA-1166: 늦게 공시된 주는 공시 다음 날부터, 제때 공시된 주는 기준일 4일 뒤부터 출발한다")
+    void entryWaitsForLateReleases() {
+        LATE_2025.forEach((asOf, release) ->
+                assertThat(CotExtremes.entryDate(asOf)).as(asOf.toString()).isEqualTo(release.plusDays(1)));
+        assertThat(CotExtremes.entryDate(LocalDate.of(2025, 9, 23))).as("셧다운 직전 주").isEqualTo(LocalDate.of(2025, 9, 27));
+        assertThat(CotExtremes.entryDate(LocalDate.of(2026, 1, 6))).as("따라잡은 뒤").isEqualTo(LocalDate.of(2026, 1, 10));
+        assertThat(CotExtremes.entryDate(LocalDate.of(2026, 12, 14))).as("주 2회").isEqualTo(LocalDate.of(2026, 12, 18));
+    }
+
+    @Test
+    @Disabled("QA-1166 재현 — 늦게 공시된 주도 기준일 4일 뒤에서 출발한다")
+    @DisplayName("QA-1166: 공시가 밀린 사이의 움직임은 신호의 성과도, 비교 기준 '아무 때나'의 성과도 아니다")
+    void moveBeforeALateReleaseIsNotCounted() {
+        List<LocalDate> dates = new ArrayList<>();
+        for (int i = 59; i >= 0; i--) {
+            dates.add(LocalDate.of(2025, 10, 14).minusWeeks(i));
+        }
+        TreeMap<LocalDate, Double> prices = new TreeMap<>();
+        for (LocalDate day = LocalDate.of(2025, 10, 14); day.isBefore(LocalDate.of(2026, 2, 1)); day = day.plusDays(1)) {
+            // 10-14 기준분은 11-25(화)에 공시 — 그날까지 100, 다음 날부터 200, 그 4주 뒤(12-24)부터 220.
+            prices.put(day, !day.isAfter(LocalDate.of(2025, 11, 25)) ? 100.0 : day.isBefore(LocalDate.of(2025, 12, 24)) ? 200.0 : 220.0);
+        }
+
+        List<CotExtremes.Event> events = CotExtremes.findEvents(dates, netWithLastExtreme(), prices, 20, 95, 5, 4);
+
+        assertThat(events.getLast().date()).isEqualTo(LocalDate.of(2025, 10, 14));
+        assertThat(events.getLast().forwardReturns().get("4w"))
+                .as("200 → 220. 10-18에서 재면 100 → 100이라 0%").isEqualTo(10.0, within(1e-9));
+        assertThat(CotExtremes.baseline(List.of(LocalDate.of(2025, 10, 14)), prices, 4).mean()).isEqualTo(10.0, within(1e-9));
     }
 }
