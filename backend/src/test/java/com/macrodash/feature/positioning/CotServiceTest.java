@@ -239,6 +239,11 @@ class CotServiceTest {
         assertThat(((List<Map<String, Object>>) out.get("recentEvents")).stream().filter(event -> "2026-10-06".equals(event.get("date"))))
                 .as("앞 52주 가운데 아는 주 51 + 그 주").singleElement().extracting(event -> event.get("percentile")).isEqualTo(100.0 / 52);
         assertThat(goldExtremes(recent)).as("자리는 60주지만 아는 주는 59주").containsEntry("available", false);
+
+        List<JsonNode> list = new ArrayList<>();
+        rows.forEach(list::add);
+        assertThat(new CotService(mock(StoreReader.class)).summarize("금", list).get("percentile"))
+                .as("3년 백분위 — 최신 값과 그 앞 156주에서 빈 한 주를 뺀 156주 가운데 최신 값 이하가 131주").isEqualTo(131 / 156.0 * 100);
     }
 
     @Test
