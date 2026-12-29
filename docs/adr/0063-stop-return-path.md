@@ -80,4 +80,4 @@
   `FreeTimingDecisionTest`(`returnPathOnUsesTheSectionAndSchema`·`returnPathCountsOnlyAcceptedOrders`(`LOCKED_OUT` 포함)·`returnReasonFollowsTheSchema`·`returnPathReachesReplayAndFigureCheck`) ·
   `KrStartTest`(`krReturnPathOnChangesOnlyTheSecondAccountsDecisions` — 규칙 인용 켬·끔, `krReturnPathOnSurvivesACountingFailure`) · `ReviewServiceTest`·`KrReviewServiceTest`(ON 결정에만 칸과 설명) ·
   `PaperSettings*Test`(기본 OFF, 규칙 계좌 영향 없음) · `paperClaude.test.ts`·`paperClaude.test.tsx`(결정 상세 한 줄, SHADOW는 그리지 않음). 켠 판 고정본 일곱(`*-return-path*`, `decision-schema-forapi-*-return.json`)을 새로 만들었고 기존 고정본은 고치지 않았습니다.
-- 켠 기록은 [ADR 0018](0018-paper-trading-guardrails.md) 끝 절에 적습니다. 2026-12-25 현재 두 스위치 모두 OFF입니다.
+- 켠 기록은 [ADR 0018](0018-paper-trading-guardrails.md) 끝 절에 적습니다. 2026-12-29 17:10 KST부터 두 시장 모두 SHADOW입니다(설정 v41·v42). ON은 아직 켜지 않았습니다.
