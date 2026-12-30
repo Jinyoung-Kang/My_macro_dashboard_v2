@@ -983,8 +983,11 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
   - 01-11은 처음에 01-08(금)로 권했던 것입니다. 01-05와 같은 주라 '시장마다 한 주에 하나'에 어긋나 다음 주로 옮겼습니다. 규칙 계좌 재선정일(01-05·01-19)도 피합니다.
   - 01-21과 04-20은 2026-12-30 19:14에(사용자 "등록해") 등록했습니다. 등록하기 전 crontab은 서버 `backups/crontab-before-remind-20261230-evening.bak`에 있습니다.
     01-21만 밤에 보내는 까닭은 국면 기록이 23시에서 23시 30분 사이에 남기 때문입니다. 낮에 보내면 그날 기록을 아직 볼 수 없습니다.
-  - 서버의 Tailscale 접속 키는 2027-05-02(일) 00:19 KST에 끝납니다(2026-12-30에 읽음). 화면과 평소 쓰는 ssh가 Tailscale로 열려 있어, 끝나면 둘 다 끊길 것으로 봅니다(비상용 ssh는 다른 길).
-    만료일은 서버에서 `tailscale status --json`의 `Self.KeyExpiry`로 봅니다.
+  - 서버의 Tailscale 접속 키는 2027-05-02(일) 00:19 KST에 끝납니다(2026-12-30에 읽음). 끝나면 그 기기로 드나드는 Tailscale 연결이 멈추므로([공식 문서](https://tailscale.com/docs/features/access-control/key-expiry)) 화면과 평소 쓰는 ssh가 함께 끊깁니다. 비상용 ssh는 다른 길입니다.
+    - 만료일은 서버에서 `tailscale status --json`의 `Self.KeyExpiry`로 봅니다.
+    - 권하는 길은 사용자가 관리 화면 Machines의 서버 줄 메뉴에서 Disable Key Expiry를 누르는 것입니다. 공식 문서도 믿는 서버를 그 예로 듭니다.
+    - 다시 인증(`tailscale up --force-reauth`)은 접속이 끊길 수 있어, 공식 문서와 도움말이 다른 접속 길 없이 ssh로 하지 말라고 합니다. 하려면 비상용 ssh가 되는지 먼저 보고 사용자에게 확인받습니다.
+    - 기한을 넘겼으면 같은 메뉴의 Temporarily extend key가 30분을 늘려 줍니다. 그 안에 만료를 끄거나 다시 인증합니다.
   - 끝난 것: `2026-12-30-first-results-check`(12-30 16:10에 보냄)는 알림이 가리킨 확인을 마치고 그날 17시대에 지웠습니다(결과는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절과 [2026-12-28 기록](qa/2026-12-28-defects.md)의 '배포'). 지우기 전 crontab은 서버 `backups/crontab-before-remind-20261230.bak`, 글은 `backups/reminders-20261230/`에 있습니다.
   - 끝난 것: `2026-12-29-return-path-shadow`(복귀 기록을 켤지)와 `2026-12-29-deploy-four-fixes`(QA-1163 ~ 1166의 배포)는 둘 다 2026-12-29에 끝나 그날 17시대에 지웠습니다. 지우기 전 crontab은 서버 `backups/crontab-before-remind-20261229.bak`·`backups/crontab-before-remind-20261229-shadow.bak`, 글은 `backups/reminders-20261229/`에 있습니다.
   - 끝난 것: `2026-12-28-monday-check`(12-28 16:20에 보냄)는 알림이 가리킨 확인을 마치고 2026-12-28 21:04 KST에 지웠습니다([결과](qa/2026-12-28-defects.md)). 지우기 전 crontab은 서버 `backups/crontab-before-remind-20261228.bak`, 글은 `backups/reminders-20261228/`에 있습니다(12-26에 줄이기 전의 글과 crontab은 `backups/2026-12-28-monday-check.before-20261226.txt`·`backups/crontab-before-remind-20261226.bak`).
