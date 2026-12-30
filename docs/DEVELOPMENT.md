@@ -967,7 +967,7 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
 (crontab -l 2>/dev/null; echo '40 6,8 7 12 * /home/ubuntu/My_macro_dashboard_v2/scripts/vultr/remind.sh 2026-12-07-hold-release') | crontab -   # 12-07 15:40(·17:40) KST
 ```
 
-- **지금 예약**: 네 가지입니다. 시각은 KST이고, 같은 날 둘째 시각은 첫 번째가 못 보냈을 때만 보냅니다. 끝나면 줄과 글을 지웁니다.
+- **지금 예약**: 여섯 가지입니다. 시각은 KST이고, 같은 날 둘째 시각은 첫 번째가 못 보냈을 때만 보냅니다. 끝나면 줄과 글을 지웁니다.
 
   | 이름 | 보내는 때 | 무엇 |
   |---|---|---|
@@ -975,10 +975,16 @@ crontab -l > ~/My_macro_dashboard_v2/backups/crontab-before-remind-$(date +%Y%m%
   | `2027-01-05-kr-reading-latest` | 2027-01-05(화) 15:40 · 17:40 | `kr.info.latest`를 켤지 |
   | `2027-01-07-return-path-compare` | 2027-01-07(목) 16:00 · 18:00 | 손절 뒤 복귀 기록([ADR 0063](adr/0063-stop-return-path.md)의 SHADOW) 다섯 세션을 장부 손계산과 견줄 때(ON은 그 뒤 시장별로 다시 확인받음) |
   | `2027-01-11-kr-stop-fill-on` | 2027-01-11(월) 15:40 · 17:40 | 한국 장중 스탑 체결 기록([ADR 0045](adr/0045-kr-intraday-stop-fill.md))을 ON으로 켤지 |
+  | `2027-01-21-cot-regime-check` | 2027-01-21(목) 23:40 · 23:55 | COT 휴일 주 자료의 실제 기준일, 그날 밤 국면 기록이 NFCI가 묵어 '판정 불가'로 남았는지([2026-12-28 기록](qa/2026-12-28-defects.md)) |
+  | `2027-04-20-tailscale-key` | 2027-04-20(화) 16:00 · 18:00 | 운영 서버의 Tailscale 접속 키가 끝나기 전에 만료를 끄거나 다시 인증하기 |
 
-  - 01-05의 글과 조건 파일은 저장소에 있습니다(2026-12-24 21:24 등록). 나머지 셋의 글은 **서버에만 있는 추적하지 않는 파일**이라 같은 이름을 커밋하지 않습니다. 조건 파일은 01-05와 01-11에만 있어, 이미 켰으면 보내지 않습니다.
+  - 01-05의 글과 조건 파일은 저장소에 있습니다(2026-12-24 21:24 등록). 나머지 다섯의 글은 **서버에만 있는 추적하지 않는 파일**이라 같은 이름을 커밋하지 않습니다. 조건 파일은 01-05와 01-11에만 있어, 이미 켰으면 보내지 않습니다.
   - 01-04·01-11은 2026-12-26 19:07에(사용자 "모두 권장안대로"), 01-07은 2026-12-29 18:03에(사용자 "등록해") 등록했습니다. 01-04의 글에는 2026-12-28 21:04에 월요일 확인에서 넘긴 것과 COT 확인을 더했습니다.
   - 01-11은 처음에 01-08(금)로 권했던 것입니다. 01-05와 같은 주라 '시장마다 한 주에 하나'에 어긋나 다음 주로 옮겼습니다. 규칙 계좌 재선정일(01-05·01-19)도 피합니다.
+  - 01-21과 04-20은 2026-12-30 19:14에(사용자 "등록해") 등록했습니다. 등록하기 전 crontab은 서버 `backups/crontab-before-remind-20261230-evening.bak`에 있습니다.
+    01-21만 밤에 보내는 까닭은 국면 기록이 23시에서 23시 30분 사이에 남기 때문입니다. 낮에 보내면 그날 기록을 아직 볼 수 없습니다.
+  - 서버의 Tailscale 접속 키는 2027-05-02(일) 00:19 KST에 끝납니다(2026-12-30에 읽음). 화면과 평소 쓰는 ssh가 Tailscale로 열려 있어, 끝나면 둘 다 끊길 것으로 봅니다(비상용 ssh는 다른 길).
+    만료일은 서버에서 `tailscale status --json`의 `Self.KeyExpiry`로 봅니다.
   - 끝난 것: `2026-12-30-first-results-check`(12-30 16:10에 보냄)는 알림이 가리킨 확인을 마치고 그날 17시대에 지웠습니다(결과는 [ADR 0018](adr/0018-paper-trading-guardrails.md) 끝 절과 [2026-12-28 기록](qa/2026-12-28-defects.md)의 '배포'). 지우기 전 crontab은 서버 `backups/crontab-before-remind-20261230.bak`, 글은 `backups/reminders-20261230/`에 있습니다.
   - 끝난 것: `2026-12-29-return-path-shadow`(복귀 기록을 켤지)와 `2026-12-29-deploy-four-fixes`(QA-1163 ~ 1166의 배포)는 둘 다 2026-12-29에 끝나 그날 17시대에 지웠습니다. 지우기 전 crontab은 서버 `backups/crontab-before-remind-20261229.bak`·`backups/crontab-before-remind-20261229-shadow.bak`, 글은 `backups/reminders-20261229/`에 있습니다.
   - 끝난 것: `2026-12-28-monday-check`(12-28 16:20에 보냄)는 알림이 가리킨 확인을 마치고 2026-12-28 21:04 KST에 지웠습니다([결과](qa/2026-12-28-defects.md)). 지우기 전 crontab은 서버 `backups/crontab-before-remind-20261228.bak`, 글은 `backups/reminders-20261228/`에 있습니다(12-26에 줄이기 전의 글과 crontab은 `backups/2026-12-28-monday-check.before-20261226.txt`·`backups/crontab-before-remind-20261226.bak`).
