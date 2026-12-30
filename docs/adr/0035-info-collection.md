@@ -170,6 +170,7 @@
   기한을 넘긴 첫 거부에 한 통이 갑니다(위의 기한 규칙 그대로).
 - 버린 대안: 되풀이되는 출처만 골라 알림을 끄기 — 그 출처가 정말 막혀도 모릅니다. 끊김을 한나절 모아 한 통으로 — 손이 필요한 것(사람 확인·포기)까지 늦어집니다.
 - 배포: 2026-12-27 09:49 KST main@0319bd16a. 그 뒤 10:20까지 수집 실행 115건이 모두 성공이라, 첫 거부가 화면에만 남는 것과 두 번째 거부의 글은 아직 실제로 보지 못했습니다 — 다음 거부 때 봅니다.
+  2026-12-29 20:00 KST의 거부(Conversable Economist, HTTP 403, 응답 서버 nginx)가 첫 장면이었습니다. 실행 기록에 '첫 거부'로 남고 텔레그램과 알림 기록은 생기지 않았으며, 다음 실행(12-30 02:18)이 통과했습니다. 두 번째 거부의 글은 아직 보지 못했습니다.
   이 결정의 계기였던 Conversable Economist의 거부는 배포 전인 08:41 수집에서 스스로 풀렸습니다.
 - 정책 표를 거치지 않는 보호나라 수집은 사유에 이 표지가 없어 전처럼 첫 거부에 바로 알립니다.
 - 지키는 방법: `SourceAlertJobTest`의 `firstRejectionIsQuiet`·`secondRejectionIsTold`·`needsAPersonIsToldAtOnce`·`firstRejectionKeepsAnOpenIncident`·`openIncidentTurnsIntoBlockedOnTheSecond`·
